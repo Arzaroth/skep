@@ -1,0 +1,4 @@
+{
+  "brain/features/fits.md": ["src/admission.rs", "src/machine.rs", "src/bytes.rs", "src/cli.rs"],
+  "brain/architecture/shape.md": ["src/lib.rs"]
+}
