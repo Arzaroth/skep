@@ -1,0 +1,4 @@
+[tools]
+python = "3.12.14"
+rust = { version = "1.100.1", components = "rustfmt,clippy,llvm-tools" }
+"cargo:cargo-llvm-cov" = "0.9.1"
