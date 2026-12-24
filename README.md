@@ -25,6 +25,10 @@ RAM: wants 9 GiB, 12 GiB free, 4 GiB kept back
 $ skep run --ram 9G --max-wait 30m -- cargo build
 skep: waiting for 9 GiB of RAM (12 GiB left after the jobs before it, 4 GiB kept back)
 skep: running with at most 9 GiB of RAM, a process that goes over it is killed
+
+$ skep queue
+48213    running   12m  cargo in /home/me/app: 3.1 GiB used of 9 GiB of RAM
+48377    waiting    3m  npm in /home/me/site: needs 6 GiB of RAM (6.1 GiB left after the jobs before it, 4 GiB kept back)
 ```
 
 `run` keeps the command's output and exit code. It exits with 75 when
@@ -32,7 +36,8 @@ skep: running with at most 9 GiB of RAM, a process that goes over it is killed
 GPU memory but does not limit it.
 
 `fits` exits with 0 when the job fits, 1 when it does not and 2 on an error.
-`machine` and `fits` take `--json`. Sizes are binary, so `8G` is 8 GiB.
+`queue` names the program of a job and never its arguments, which can hold
+secrets. `machine`, `fits` and `queue` take `--json`. Sizes are binary, so `8G` is 8 GiB.
 `--path` picks the folder whose disk counts.
 
 Linux only for now, and `run` needs systemd 254 or newer. NVIDIA cards are read through `nvidia-smi`.

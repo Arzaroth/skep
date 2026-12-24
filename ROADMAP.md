@@ -13,7 +13,7 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
       Admitted jobs count at the size they asked for, since a job takes a while
       to reach it.
 - [x] Hold a job to what it asked for with a systemd scope and `MemoryMax`.
-- [ ] `skep queue` lists what runs and what waits, with the reason.
+- [x] `skep queue` lists what runs and what waits, with the reason.
 - [ ] `skep reserve` keeps the machine, or part of it, for its owner.
 - [ ] A skill that tells agents to run heavy commands through skep.
       _Open: whether a hook should also catch heavy commands that bypass it._

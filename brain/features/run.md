@@ -15,6 +15,15 @@ Jobs start in the order they arrived, with two adjustments:
 A size that could never fit is refused at once. A job that waits is a process
 that waits, so stopping it takes it out of the queue. There is no daemon.
 
+## Listing
+
+`skep queue` prints one line per job in the order they arrived: process number,
+state, time in that state, program, folder, then the RAM it uses or what it is
+short of. `about to start` means the job fits and has not checked again yet.
+
+The queue keeps the name of the program and never its arguments. Jobs left by an
+older skep still load, with `?` for what it did not record.
+
 ## Limits
 
 The command runs in a systemd scope under `skep.slice` with the RAM it asked for
@@ -35,6 +44,7 @@ A missing command exits with 1, from systemd-run. It needs systemd 254 or newer.
 ## Sources
 
 - [src/queue.rs](../../src/queue.rs) `short_for`, `update`
-- [src/run.rs](../../src/run.rs) `start`, `held`
+- [src/run.rs](../../src/run.rs) `start`, `held`, `list`
+- [src/cli.rs](../../src/cli.rs) `line`
 - [src/main.rs](../../src/main.rs)
 - [tests/cli.rs](../../tests/cli.rs)
