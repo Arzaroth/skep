@@ -447,6 +447,8 @@ fn the_binary_becomes_the_command() {
     let output = skep(&["/bin/sh", "-c", "echo $0 kept; exit 37", "$HOME"]);
     assert_eq!(output.status.code(), Some(37));
     assert_eq!(output.stdout, b"$HOME kept\n");
+    let output = skep(&["/bin/sh", "-c", "echo $SKEP_JOB"]);
+    assert_eq!(output.stdout, b"outer\n");
     let output = skep(&["/nonexistent/command"]);
     assert_eq!(output.status.code(), Some(125));
     assert!(String::from_utf8_lossy(&output.stderr).contains("/nonexistent/command"));
