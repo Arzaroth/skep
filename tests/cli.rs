@@ -29,6 +29,7 @@ impl Host {
         let sources = Sources {
             meminfo: self.path().join("meminfo"),
             nvidia_smi: self.path().join("nvidia-smi"),
+            ..Sources::default()
         };
         run(
             &Cli::try_parse_from([&["skep"], args].concat()).unwrap(),

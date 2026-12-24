@@ -1,13 +1,16 @@
 use std::{
-    fs,
+    env, fs,
     io::{Error, ErrorKind},
     path::{Path, PathBuf},
     process::Command,
+    time::Duration,
 };
 
 use serde::Serialize;
 
 use crate::{admission::Amounts, bytes::Bytes};
+
+pub const INSIDE_JOB: &str = "SKEP_JOB";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Machine {
@@ -28,6 +31,12 @@ pub struct Gpu {
 pub struct Sources {
     pub meminfo: PathBuf,
     pub nvidia_smi: PathBuf,
+    pub systemd_run: PathBuf,
+    pub processes: PathBuf,
+    pub cgroups: PathBuf,
+    pub runtime: Option<PathBuf>,
+    pub inside_job: bool,
+    pub poll: Duration,
 }
 
 impl Default for Sources {
@@ -35,6 +44,12 @@ impl Default for Sources {
         Self {
             meminfo: "/proc/meminfo".into(),
             nvidia_smi: "nvidia-smi".into(),
+            systemd_run: "systemd-run".into(),
+            processes: "/proc".into(),
+            cgroups: "/sys/fs/cgroup".into(),
+            runtime: env::var_os("XDG_RUNTIME_DIR").map(Into::into),
+            inside_job: env::var_os(INSIDE_JOB).is_some(),
+            poll: Duration::from_secs(1),
         }
     }
 }
