@@ -10,6 +10,7 @@ use clap::Parser;
 use skep::{
     cli::{Cli, Failure, Outcome, run},
     machine::Sources,
+    run::now,
 };
 use tempfile::TempDir;
 
@@ -252,10 +253,8 @@ fn a_command_counts_the_jobs_already_running() {
         "{text}"
     );
     let left: serde_json::Value = serde_json::from_str(&host.queue()).unwrap();
-    assert_eq!(
-        left,
-        serde_json::from_str::<serde_json::Value>(OTHER).unwrap()
-    );
+    assert_eq!(left.as_array().unwrap().len(), 1);
+    assert_eq!(left[0]["pid"], 42);
 
     fs::remove_dir_all(host.path().join("proc/42")).unwrap();
     assert!(host.run(&args, &mut |_| {}).is_ok());
@@ -271,6 +270,103 @@ fn an_earlier_job_waiting_for_the_gpu_is_not_overtaken_when_it_can_start() {
 
     host.queued(r#"[{"pid":42,"started":7,"ram":8589934592,"vram":15032385536,"running":false}]"#);
     assert!(host.run(&args, &mut |_| {}).is_ok());
+}
+
+#[test]
+fn the_queue_says_what_runs_and_why_the_rest_waits() {
+    let host = one_card();
+    assert_eq!(host.skep(&["queue"]).unwrap().text, "nothing runs or waits");
+
+    let ago = |seconds| now() - seconds;
+    let jobs = serde_json::json!([
+        {"pid": 42, "started": 7, "ram": 6u64 << 30, "vram": 4u64 << 30, "running": true,
+         "since": ago(7200), "program": "train", "folder": "/work/a"},
+        {"pid": 43, "started": 7, "ram": 9u64 << 30, "vram": 0, "running": false,
+         "since": ago(180), "program": "cargo", "folder": "/work/b\u{1b}[31m\n"},
+        {"pid": 44, "started": 7, "ram": 1u64 << 30, "vram": 0, "running": true,
+         "since": ago(200_000), "program": "npm", "folder": "/work/c"},
+    ]);
+    for pid in 42..45 {
+        host.process(pid);
+    }
+    let group = host.path().join("cgroup/skep-42-7.scope");
+    fs::create_dir_all(&group).unwrap();
+    fs::write(group.join("memory.stat"), "anon 2147483648\nshmem 0\n").unwrap();
+    fs::write(host.path().join("proc/42/cgroup"), "0::/skep-42-7.scope\n").unwrap();
+    host.queued(&jobs.to_string());
+
+    let text = host.skep(&["queue"]).unwrap().text;
+    assert_eq!(
+        text.lines().collect::<Vec<_>>(),
+        [
+            "42       running    2h  train in /work/a: 2 GiB used of 6 GiB of RAM, 4 GiB of VRAM",
+            "43       waiting    3m  cargo in /work/b?[31m?: needs 9 GiB of RAM \
+             (7 GiB left after the jobs before it, 4 GiB kept back)",
+            "44       running    2d  npm in /work/c: 0 KiB used of 1 GiB of RAM",
+        ]
+    );
+    assert_eq!(host.queue(), jobs.to_string());
+
+    let text = host.skep(&["queue", "--json"]).unwrap().text;
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(value[0]["ram_used"], 2u64 << 30);
+    assert_eq!(value[0]["short"], serde_json::json!([]));
+    assert_eq!(value[1]["program"], "cargo");
+    assert_eq!(value[1]["short"][0]["resource"], "RAM");
+
+    host.ram_free(40);
+    let text = host.skep(&["queue"]).unwrap().text;
+    assert!(text.contains(": about to start\n"), "{text}");
+}
+
+#[test]
+fn an_upgrade_reads_the_jobs_an_older_skep_left() {
+    let host = one_card();
+    host.queued(OTHER);
+    assert_eq!(host.skep(&["queue"]).unwrap().text, "nothing runs or waits");
+    host.process(42);
+    host.queued(OTHER);
+    assert_eq!(
+        host.skep(&["queue"]).unwrap().text,
+        "42       running     ?  ? in ?: 0 KiB used of 8 GiB of RAM"
+    );
+}
+
+#[test]
+fn a_waiting_job_survives_an_older_skep_rewriting_the_queue() {
+    let host = one_card();
+    host.ram_free(5);
+    let pid = process::id();
+    host.run(&["--ram", "2G", "--", "make"], &mut |line| {
+        if !line.starts_with("waiting") {
+            return;
+        }
+        host.queued(&format!(
+            r#"[{{"pid":{pid},"started":7,"ram":2147483648,"vram":0,"running":false}}]"#
+        ));
+        host.ram_free(6);
+    })
+    .unwrap();
+    assert!(host.queue().contains(r#""running":true"#));
+}
+
+#[test]
+fn the_queue_keeps_the_arguments_of_a_command_to_itself() {
+    let host = one_card();
+    let args = ["--ram", "1G", "--", "/opt/bin/deploy", "--token", "hunter2"];
+    host.run(&args, &mut |_| {}).unwrap();
+    assert!(!host.queue().contains("hunter2"));
+    let text = host.skep(&["queue"]).unwrap().text;
+    let folder = std::env::current_dir().unwrap();
+    let place = format!("s  deploy in {}: ", folder.display());
+    assert!(text.contains(&place), "{text}");
+}
+
+#[test]
+fn the_queue_is_an_error_when_memory_cannot_be_read() {
+    let host = one_card();
+    fs::remove_file(host.path().join("meminfo")).unwrap();
+    assert!(host.skep(&["queue"]).unwrap_err().contains("meminfo"));
 }
 
 #[test]

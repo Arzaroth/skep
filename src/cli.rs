@@ -7,7 +7,7 @@ use crate::{
     admission::{Amounts, KEEP_FREE, shortfalls},
     bytes::Bytes,
     machine::{Machine, Sources},
-    run::{Request, Start, start},
+    run::{Listed, Request, Start, explain, list, now, start},
 };
 
 #[derive(Parser)]
@@ -54,6 +54,11 @@ pub enum Action {
         max_wait: Option<Duration>,
         #[arg(last = true, required = true)]
         command: Vec<OsString>,
+    },
+    /// List the jobs that run and wait on this machine
+    Queue {
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -139,6 +144,19 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
                 Start::WaitedTooLong(reason) => Err(failed(WAITED_TOO_LONG)(reason)),
             }
         }
+        Action::Queue { json } => {
+            let jobs = list(sources)?;
+            let text = if *json {
+                json!(jobs).to_string()
+            } else if jobs.is_empty() {
+                "nothing runs or waits".to_owned()
+            } else {
+                let now = now();
+                let lines: Vec<_> = jobs.iter().map(|job| line(job, now)).collect();
+                lines.join("\n")
+            };
+            Ok(Outcome::Reply { text, code: 0 })
+        }
     }
 }
 
@@ -151,6 +169,36 @@ fn duration(text: &str) -> Result<Duration, String> {
             count.checked_mul(*seconds).map(Duration::from_secs)
         })
         .ok_or_else(|| format!("`{text}` is not a duration, write it like 90s, 30m or 2h"))
+}
+
+fn line(listed: &Listed, now: u64) -> String {
+    let job = &listed.job;
+    let state = if job.running { "running" } else { "waiting" };
+    let detail = if job.running {
+        let mut detail = format!("{} used of {} of RAM", listed.ram_used, job.ram);
+        if job.vram > Bytes(0) {
+            detail += &format!(", {} of VRAM", job.vram);
+        }
+        detail
+    } else if listed.short.is_empty() {
+        "about to start".to_owned()
+    } else {
+        format!("needs {}", explain(&listed.short))
+    };
+    let place = format!("{} in {}", job.program, job.folder).replace(char::is_control, "?");
+    let age = job
+        .since
+        .map_or("?".to_owned(), |since| age(now.saturating_sub(since)));
+    format!("{:<8} {state}  {age:>4}  {place}: {detail}", job.pid)
+}
+
+fn age(seconds: u64) -> String {
+    let units = [(86400, 'd'), (3600, 'h'), (60, 'm')];
+    let (size, unit) = units
+        .into_iter()
+        .find(|(size, _)| seconds >= *size)
+        .unwrap_or((1, 's'));
+    format!("{}{unit}", seconds / size)
 }
 
 fn describe(machine: &Machine) -> String {

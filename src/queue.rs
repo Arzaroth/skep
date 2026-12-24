@@ -19,11 +19,25 @@ pub struct Job {
     pub ram: Bytes,
     pub vram: Bytes,
     pub running: bool,
+    #[serde(default)]
+    pub since: Option<u64>,
+    #[serde(default = "unknown")]
+    pub program: String,
+    #[serde(default = "unknown")]
+    pub folder: String,
+}
+
+fn unknown() -> String {
+    "?".to_owned()
 }
 
 impl Job {
     pub fn unit(&self) -> String {
         format!("skep-{}-{}.scope", self.pid, self.started)
+    }
+
+    pub fn is(&self, other: &Self) -> bool {
+        (self.pid, self.started) == (other.pid, other.started)
     }
 
     pub fn wants(&self) -> Amounts {
@@ -45,7 +59,7 @@ pub fn short_for(
         free.ram = free.ram.minus(running.ram.minus(used(running)));
         free.vram = free.vram.minus(running.vram);
     }
-    let earlier = jobs.iter().take_while(|other| *other != job);
+    let earlier = jobs.iter().take_while(|other| !other.is(job));
     for waiting in earlier.filter(|other| !other.running) {
         let short = shortfalls(waiting.wants(), free, KEEP_FREE);
         let holds = |resource| short.is_empty() || short.iter().any(|s| s.resource == resource);
@@ -134,6 +148,9 @@ mod tests {
             ram: Bytes::gib(ram),
             vram: Bytes::gib(vram),
             running: false,
+            since: None,
+            program: "make".into(),
+            folder: "/work".into(),
         }
     }
 

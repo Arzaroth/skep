@@ -1,9 +1,13 @@
 use std::{
+    env,
     ffi::OsString,
+    path::Path,
     process::{self, Command},
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+use serde::Serialize;
 
 use crate::{
     admission::{Amounts, KEEP_FREE, Shortfall, shortfalls},
@@ -44,6 +48,12 @@ pub fn start(
         ram: request.ram,
         vram: request.vram,
         running: false,
+        since: Some(now()),
+        program: program(&request.command[0]),
+        folder: env::current_dir()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
     };
     update(sources, |jobs| {
         jobs.push(job.clone());
@@ -63,7 +73,7 @@ pub fn start(
             .is_some_and(|limit| since.elapsed() >= limit)
         {
             update(sources, |jobs| {
-                jobs.retain(|other| *other != job);
+                jobs.retain(|other| !other.is(&job));
                 Ok(())
             })?;
             return Ok(Start::WaitedTooLong(format!(
@@ -110,11 +120,49 @@ fn admit(job: &Job, jobs: &mut [Job], sources: &Sources) -> Result<Vec<Shortfall
     let free = free(jobs, sources)?;
     let short = short_for(job, jobs, free, |other| ram_used(sources, other));
     if short.is_empty() {
-        for mine in jobs.iter_mut().filter(|other| *other == job) {
+        for mine in jobs.iter_mut().filter(|other| other.is(job)) {
             mine.running = true;
+            mine.since = Some(now());
         }
     }
     Ok(short)
+}
+
+#[derive(Serialize)]
+pub struct Listed {
+    #[serde(flatten)]
+    pub job: Job,
+    pub ram_used: Bytes,
+    pub short: Vec<Shortfall>,
+}
+
+pub fn list(sources: &Sources) -> Result<Vec<Listed>, String> {
+    update(sources, |jobs| {
+        let free = free(jobs, sources)?;
+        let listed = jobs.iter().map(|job| {
+            let used = |other: &Job| ram_used(sources, other);
+            Listed {
+                job: job.clone(),
+                ram_used: used(job),
+                short: if job.running {
+                    Vec::new()
+                } else {
+                    short_for(job, jobs, free, used)
+                },
+            }
+        });
+        Ok(listed.collect())
+    })
+}
+
+pub fn now() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.unwrap_or_default().as_secs()
+}
+
+fn program(word: &OsString) -> String {
+    let name = Path::new(word).file_name().unwrap_or(word);
+    name.to_string_lossy().into_owned()
 }
 
 fn free(jobs: &[Job], sources: &Sources) -> Result<Amounts, String> {
@@ -134,7 +182,7 @@ fn vram(sources: &Sources, needed: bool, amount: fn(&Gpu) -> Bytes) -> Result<By
     }
 }
 
-fn explain(short: &[Shortfall]) -> String {
+pub fn explain(short: &[Shortfall]) -> String {
     short
         .iter()
         .map(|s| {
