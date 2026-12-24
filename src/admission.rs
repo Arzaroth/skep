@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::{bytes::Bytes, machine::Machine};
+use crate::bytes::Bytes;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Amounts {
@@ -23,11 +23,11 @@ pub struct Shortfall {
     pub kept: Bytes,
 }
 
-pub fn shortfalls(job: Amounts, machine: &Machine, keep: Amounts) -> Vec<Shortfall> {
+pub fn shortfalls(job: Amounts, free: Amounts, keep: Amounts) -> Vec<Shortfall> {
     [
-        ("RAM", job.ram, machine.ram_free, keep.ram),
-        ("VRAM", job.vram, machine.largest_free_vram(), keep.vram),
-        ("disk", job.disk, machine.disk_free, keep.disk),
+        ("RAM", job.ram, free.ram, keep.ram),
+        ("VRAM", job.vram, free.vram, keep.vram),
+        ("disk", job.disk, free.disk, keep.disk),
     ]
     .into_iter()
     .filter(|(_, wanted, free, kept)| *wanted > Bytes(0) && wanted.plus(*kept) > *free)
@@ -43,24 +43,15 @@ pub fn shortfalls(job: Amounts, machine: &Machine, keep: Amounts) -> Vec<Shortfa
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::machine::Gpu;
 
-    fn machine() -> Machine {
-        Machine {
-            threads: 16,
-            ram_total: Bytes::gib(64),
-            ram_free: Bytes::gib(12),
-            disk_free: Bytes::gib(100),
-            gpus: vec![Gpu {
-                name: "Card".into(),
-                vram_total: Bytes::gib(16),
-                vram_free: Bytes::gib(8),
-            }],
-        }
-    }
+    const FREE: Amounts = Amounts {
+        ram: Bytes::gib(12),
+        vram: Bytes::gib(8),
+        disk: Bytes::gib(100),
+    };
 
     fn short(job: Amounts) -> Vec<&'static str> {
-        shortfalls(job, &machine(), KEEP_FREE)
+        shortfalls(job, FREE, KEEP_FREE)
             .iter()
             .map(|short| short.resource)
             .collect()
@@ -88,14 +79,15 @@ mod tests {
 
     #[test]
     fn a_resource_the_job_does_not_use_never_blocks_it() {
-        let mut full = machine();
-        full.ram_free = Bytes(0);
-        full.gpus.clear();
+        let full = Amounts {
+            disk: Bytes::gib(100),
+            ..Amounts::default()
+        };
         let job = Amounts {
             disk: Bytes::gib(1),
             ..Amounts::default()
         };
-        assert!(shortfalls(job, &full, KEEP_FREE).is_empty());
+        assert!(shortfalls(job, full, KEEP_FREE).is_empty());
     }
 
     #[test]

@@ -71,7 +71,7 @@ pub fn run(cli: &Cli, sources: &Sources) -> Result<Reply, String> {
                 vram: *vram,
                 disk: *disk,
             };
-            let short = shortfalls(job, &Machine::read(sources, path)?, KEEP_FREE);
+            let short = shortfalls(job, Machine::read(sources, path)?.free(), KEEP_FREE);
             let text = if *json {
                 json!({ "fits": short.is_empty(), "short": short }).to_string()
             } else if short.is_empty() {

@@ -12,7 +12,7 @@
 
 **Why** The desktop has to stay usable while jobs run. Adding cards up would admit a job that fits on none of them. Treating a failed reading as free memory would admit work onto a full machine. A bare number could mean bytes or gigabytes.
 
-**Where** `src/admission.rs#KEEP_FREE`, `src/admission.rs#shortfalls`, `src/machine.rs#largest_free_vram`, `src/machine.rs#gpus`, `src/machine.rs#parse_meminfo`, `src/bytes.rs#from_str`, `tests/cli.rs`
+**Where** `src/admission.rs#KEEP_FREE`, `src/admission.rs#shortfalls`, `src/machine.rs#largest`, `src/machine.rs#gpus`, `src/machine.rs#parse_meminfo`, `src/bytes.rs#from_str`, `tests/cli.rs`
 
 **Tests** `src/admission.rs` covers the exact limit and unused resources. `src/machine.rs` covers several cards and unreadable output. `src/bytes.rs` covers refused sizes. `tests/cli.rs` covers exit codes and broken readings.
 
