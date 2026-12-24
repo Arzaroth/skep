@@ -4,7 +4,7 @@
 
 **Status** active
 
-**Who** The maintainer set the 98% line coverage floor and the shared baseline for every project. The agent chose the tool versions and the MIT licence. The maintainer chose the icon and has not reviewed the licence.
+**Who** The maintainer set the 98% line coverage floor and the shared baseline for every project. The agent chose the tool versions and the MIT licence. The maintainer chose the icon and confirmed the licence on 2026-12-24.
 
 **When** 2026-12-23
 
@@ -18,4 +18,4 @@
 
 **Evidence** Shared repository baseline and the configuration for private projects.
 
-**Revisit** Before the repository becomes public.
+**Revisit** When a tool version or a check gets in the way.
