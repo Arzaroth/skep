@@ -1,20 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="A woven straw beehive with a lit doorway">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Honeycomb cells filled to different levels, each with a server status light">
   <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b3038"/><stop offset="1" stop-color="#15181c"/></linearGradient>
-    <linearGradient id="straw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7d487"/><stop offset="1" stop-color="#cf9236"/></linearGradient>
-    <radialGradient id="door" cx=".5" cy=".85" r=".8"><stop offset="0" stop-color="#ffb43d"/><stop offset="1" stop-color="#4a2a10"/></radialGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#232a3a"/><stop offset="1" stop-color="#10131b"/></linearGradient>
+    <clipPath id="cell0"><polygon points="22.82,6.80 30.87,11.45 30.87,20.75 22.82,25.40 14.77,20.75 14.77,11.45"/></clipPath>
+    <clipPath id="cell3"><polygon points="32.00,22.70 40.05,27.35 40.05,36.65 32.00,41.30 23.95,36.65 23.95,27.35"/></clipPath>
+    <clipPath id="cell6"><polygon points="41.18,38.60 49.23,43.25 49.23,52.55 41.18,57.20 33.13,52.55 33.13,43.25"/></clipPath>
   </defs>
   <rect width="64" height="64" rx="14" fill="url(#tile)"/>
   <rect x=".5" y=".5" width="63" height="63" rx="13.5" fill="none" stroke="#fff" stroke-opacity=".09"/>
-  <rect x="11" y="45.7" width="42" height="7.6" rx="3.8" fill="url(#straw)"/>
-  <path d="M15.8 52l2.4-4.4M21.8 52l2.4-4.4M27.8 52l2.4-4.4M33.8 52l2.4-4.4M39.8 52l2.4-4.4M45.8 52l2.4-4.4" stroke="#8a5a1c" stroke-width="1.3" stroke-linecap="round"/>
-  <rect x="11.6" y="37.1" width="40.8" height="8" rx="4" fill="url(#straw)"/>
-  <path d="M17.2 43.6l2.4-4.4M24.0 43.6l2.4-4.4M30.8 43.6l2.4-4.4M37.6 43.6l2.4-4.4M44.4 43.6l2.4-4.4" stroke="#8a5a1c" stroke-width="1.3" stroke-linecap="round"/>
-  <rect x="13.8" y="28.7" width="36.4" height="8" rx="4" fill="url(#straw)"/>
-  <path d="M18.7 35.2l2.4-4.4M24.7 35.2l2.4-4.4M30.8 35.2l2.4-4.4M36.9 35.2l2.4-4.4M42.9 35.2l2.4-4.4" stroke="#8a5a1c" stroke-width="1.3" stroke-linecap="round"/>
-  <rect x="17.8" y="20.4" width="28.4" height="7.8" rx="3.9" fill="url(#straw)"/>
-  <path d="M22.3 26.8l2.4-4.4M28.0 26.8l2.4-4.4M33.6 26.8l2.4-4.4M39.3 26.8l2.4-4.4" stroke="#8a5a1c" stroke-width="1.3" stroke-linecap="round"/>
-  <rect x="23.8" y="12.4" width="16.4" height="7.4" rx="3.7" fill="url(#straw)"/>
-  <path d="M28.1 18.6l2.4-4.4M33.5 18.6l2.4-4.4" stroke="#8a5a1c" stroke-width="1.3" stroke-linecap="round"/>
-  <path d="M25.5 54.2V47a6.5 6.5 0 0 1 13 0v7.2Z" fill="url(#door)" stroke="#15181c" stroke-width="1.8" stroke-linejoin="round"/>
+  <polygon points="22.82,6.80 30.87,11.45 30.87,20.75 22.82,25.40 14.77,20.75 14.77,11.45" fill="#39435a"/>
+  <path clip-path="url(#cell0)" d="M12.82 20.38q5 -1.8 10 0t10 0V26.40H12.82Z" fill="#ffb52e"/>
+  <circle cx="22.82" cy="11.80" r="1.9" fill="#17b978" stroke="#1a1d26" stroke-width=".8"/>
+  <polygon points="41.18,6.80 49.23,11.45 49.23,20.75 41.18,25.40 33.13,20.75 33.13,11.45" fill="#39435a"/>
+  <circle cx="41.18" cy="11.80" r="1.9" fill="#17b978" stroke="#1a1d26" stroke-width=".8"/>
+  <polygon points="13.64,22.70 21.69,27.35 21.69,36.65 13.64,41.30 5.59,36.65 5.59,27.35" fill="#ffb52e"/>
+  <circle cx="13.64" cy="27.70" r="1.9" fill="#e5383b" stroke="#1a1d26" stroke-width=".8"/>
+  <polygon points="32.00,22.70 40.05,27.35 40.05,36.65 32.00,41.30 23.95,36.65 23.95,27.35" fill="#39435a"/>
+  <path clip-path="url(#cell3)" d="M22.00 32.56q5 -1.8 10 0t10 0V42.30H22.00Z" fill="#ffb52e"/>
+  <circle cx="32.00" cy="27.70" r="1.9" fill="#17b978" stroke="#1a1d26" stroke-width=".8"/>
+  <polygon points="50.36,22.70 58.41,27.35 58.41,36.65 50.36,41.30 42.31,36.65 42.31,27.35" fill="#39435a"/>
+  <circle cx="50.36" cy="27.70" r="1.9" fill="#17b978" stroke="#1a1d26" stroke-width=".8"/>
+  <polygon points="22.82,38.60 30.87,43.25 30.87,52.55 22.82,57.20 14.77,52.55 14.77,43.25" fill="#ffb52e"/>
+  <circle cx="22.82" cy="43.60" r="1.9" fill="#e5383b" stroke="#1a1d26" stroke-width=".8"/>
+  <polygon points="41.18,38.60 49.23,43.25 49.23,52.55 41.18,57.20 33.13,52.55 33.13,43.25" fill="#39435a"/>
+  <path clip-path="url(#cell6)" d="M31.18 45.67q5 -1.8 10 0t10 0V58.20H31.18Z" fill="#ffb52e"/>
+  <circle cx="41.18" cy="43.60" r="1.9" fill="#17b978" stroke="#1a1d26" stroke-width=".8"/>
 </svg>

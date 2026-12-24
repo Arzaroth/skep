@@ -4,7 +4,7 @@
 
 **Status** active
 
-**Who** The maintainer set the 98% line coverage floor and the shared baseline for every project. The agent chose the tool versions and the MIT licence. The maintainer has not reviewed the licence and rejected the first icon.
+**Who** The maintainer set the 98% line coverage floor and the shared baseline for every project. The agent chose the tool versions and the MIT licence. The maintainer chose the icon and has not reviewed the licence.
 
 **When** 2026-12-23
 
