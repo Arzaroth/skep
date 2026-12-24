@@ -8,7 +8,7 @@
 
 **When** 2026-12-23
 
-**What** Pin Python, Rust and cargo-llvm-cov in mise. Forbid unsafe code. Treat lint warnings as errors and hold line coverage at 98%. Report incomplete scans as warnings with the path and allow each scanner rule ten seconds per file. Compare the command line tests between both ends of a PR.
+**What** Pin Rust and cargo-llvm-cov in mise. The shared scripts use the Python of the machine, because the scanner job installs its tools without the project ones and fails on a pinned Python. Forbid unsafe code. Treat lint warnings as errors and hold line coverage at 98%. Report incomplete scans as warnings with the path and allow each scanner rule ten seconds per file. Compare the command line tests between both ends of a PR.
 
 **Why** The same versions locally and in CI make a failure reproducible. The licence matches the other small tools of the maintainer.
 
