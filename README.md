@@ -42,6 +42,15 @@ secrets. `machine`, `fits` and `queue` take `--json`. Sizes are binary, so `8G` 
 
 Linux only for now, and `run` needs systemd 254 or newer. NVIDIA cards are read through `nvidia-smi`.
 
+## Coding agents
+
+The [skep skill](skills/skep/SKILL.md) tells them which commands to run through
+skep, how to choose a size and what to do when a job waits or is killed.
+
+```sh
+npx skills add Arzaroth/skep -s skep -g
+```
+
 ## Develop
 
 `mise install`, then `mise run check` and `mise x -- .repo/test`. Read

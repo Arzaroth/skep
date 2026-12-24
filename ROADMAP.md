@@ -15,7 +15,7 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
 - [x] Hold a job to what it asked for with a systemd scope and `MemoryMax`.
 - [x] `skep queue` lists what runs and what waits, with the reason.
 - [ ] `skep reserve` keeps the machine, or part of it, for its owner.
-- [ ] A skill that tells agents to run heavy commands through skep.
+- [x] A skill that tells agents to run heavy commands through skep.
       _Open: whether a hook should also catch heavy commands that bypass it._
 
 ## M1 - Hub and page

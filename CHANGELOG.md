@@ -5,4 +5,5 @@
 - `skep machine` reports free RAM, disk and GPU memory.
 - `skep run` waits until a command fits, then runs it with that much RAM at most.
 - `skep queue` lists the jobs that run and wait, with what each waits for.
+- A skill tells coding agents to run heavy commands through skep.
 - `skep fits` says whether a job fits above the reserve, and what is short.

@@ -41,6 +41,12 @@ within the outer limit.
 
 A missing command exits with 1, from systemd-run. It needs systemd 254 or newer.
 
+## Coding agents
+
+The [skill](../../skills/skep/SKILL.md) is what makes agents use skep. Nothing
+stops a command that bypasses it. Change the skill together with the options and
+exit codes it describes.
+
 ## Sources
 
 - [src/queue.rs](../../src/queue.rs) `short_for`, `update`
