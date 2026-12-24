@@ -1,8 +1,14 @@
-use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::Path,
+    process::{self, Command},
+    time::Duration,
+};
 
 use clap::Parser;
 use skep::{
-    cli::{Cli, Reply, run},
+    cli::{Cli, Failure, Outcome, run},
     machine::Sources,
 };
 use tempfile::TempDir;
@@ -11,6 +17,12 @@ const MEMINFO: &str = "MemTotal: 67108864 kB\nMemAvailable: 12582912 kB\n";
 
 struct Host(TempDir);
 
+#[derive(Debug)]
+struct Reply {
+    text: String,
+    code: u8,
+}
+
 impl Host {
     fn new(smi: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
@@ -18,7 +30,52 @@ impl Host {
         let program = dir.path().join("nvidia-smi");
         fs::write(&program, format!("#!/bin/sh\n{smi}\n")).unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-        Self(dir)
+        let host = Self(dir);
+        host.process(process::id());
+        host
+    }
+
+    fn process(&self, pid: u32) {
+        let folder = self.path().join("proc").join(pid.to_string());
+        fs::create_dir_all(&folder).unwrap();
+        let zeros = "0 ".repeat(18);
+        fs::write(folder.join("stat"), format!("{pid} (job) S {zeros}7 0")).unwrap();
+    }
+
+    fn ram_free(&self, gib: u64) {
+        let text = format!("MemTotal: 67108864 kB\nMemAvailable: {} kB\n", gib << 20);
+        fs::write(self.path().join("meminfo"), text).unwrap();
+    }
+
+    fn queue(&self) -> String {
+        fs::read_to_string(self.path().join("run/skep/jobs.json")).unwrap()
+    }
+
+    fn queued(&self, jobs: &str) {
+        fs::create_dir_all(self.path().join("run/skep")).unwrap();
+        fs::write(self.path().join("run/skep/jobs.json"), jobs).unwrap();
+    }
+
+    fn sources(&self) -> Sources {
+        Sources {
+            meminfo: self.path().join("meminfo"),
+            nvidia_smi: self.path().join("nvidia-smi"),
+            systemd_run: "systemd-run".into(),
+            processes: self.path().join("proc"),
+            cgroups: self.path().join("cgroup"),
+            runtime: Some(self.path().join("run")),
+            inside_job: false,
+            poll: Duration::from_millis(1),
+        }
+    }
+
+    fn run(&self, args: &[&str], tell: &mut dyn FnMut(&str)) -> Result<Vec<String>, (u8, String)> {
+        let cli = Cli::try_parse_from([&["skep", "run"], args].concat()).unwrap();
+        match run(&cli, &self.sources(), tell) {
+            Ok(Outcome::Become(command)) => Ok(words(&command)),
+            Ok(Outcome::Reply { .. }) => panic!("run printed a reply"),
+            Err(Failure { text, code }) => Err((code, text)),
+        }
     }
 
     fn path(&self) -> &Path {
@@ -26,16 +83,21 @@ impl Host {
     }
 
     fn skep(&self, args: &[&str]) -> Result<Reply, String> {
-        let sources = Sources {
-            meminfo: self.path().join("meminfo"),
-            nvidia_smi: self.path().join("nvidia-smi"),
-            ..Sources::default()
-        };
-        run(
-            &Cli::try_parse_from([&["skep"], args].concat()).unwrap(),
-            &sources,
-        )
+        let cli = Cli::try_parse_from([&["skep"], args].concat()).unwrap();
+        match run(&cli, &self.sources(), &mut |_| {}) {
+            Ok(Outcome::Reply { text, code }) => Ok(Reply { text, code }),
+            Ok(Outcome::Become(_)) => panic!("a report started a command"),
+            Err(failure) => Err(failure.text),
+        }
     }
+}
+
+fn words(command: &Command) -> Vec<String> {
+    [command.get_program()]
+        .into_iter()
+        .chain(command.get_args())
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect()
 }
 
 fn one_card() -> Host {
@@ -129,4 +191,167 @@ fn the_binary_separates_a_refusal_from_a_mistake() {
     let output = skep(&["machine", "--path", "/nonexistent/folder"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).starts_with("skep: "));
+}
+
+const OTHER: &str = r#"[{"pid":42,"started":7,"ram":8589934592,"vram":0,"running":true}]"#;
+
+#[test]
+fn a_command_that_fits_starts_held_to_its_memory() {
+    let host = one_card();
+    let mut said = Vec::new();
+    let words = host
+        .run(&["--ram", "8G", "--", "make", "-j", "$$"], &mut |line| {
+            said.push(line.to_owned())
+        })
+        .unwrap();
+    assert_eq!(words[0], "systemd-run");
+    for option in [
+        "--property=MemoryMax=8589934592",
+        "--property=MemorySwapMax=0",
+        "--property=OOMPolicy=continue",
+        "--expand-environment=no",
+        "--description=skep job",
+    ] {
+        assert!(words.iter().any(|word| word == option), "{words:?}");
+    }
+    assert!(words.ends_with(&["--", "make", "-j", "$$"].map(String::from)));
+    assert_eq!(
+        said,
+        ["running with at most 8 GiB of RAM, a process that goes over it is killed"]
+    );
+    assert!(host.queue().contains(r#""running":true"#));
+}
+
+#[test]
+fn a_command_waits_until_memory_is_free() {
+    let host = one_card();
+    host.ram_free(5);
+    let mut said = Vec::new();
+    host.run(&["--ram", "2G", "--", "make"], &mut |line| {
+        said.push(line.to_owned());
+        host.ram_free(6);
+    })
+    .unwrap();
+    assert_eq!(
+        said[0],
+        "waiting for 2 GiB of RAM (5 GiB left after the jobs before it, 4 GiB kept back)"
+    );
+    assert_eq!(said.len(), 2);
+}
+
+#[test]
+fn a_command_counts_the_jobs_already_running() {
+    let host = one_card();
+    host.process(42);
+    host.queued(OTHER);
+    let args = ["--ram", "2G", "--max-wait", "0s", "--", "make"];
+    let (code, text) = host.run(&args, &mut |_| {}).unwrap_err();
+    assert_eq!(code, 75);
+    assert!(
+        text.starts_with("gave up waiting for 2 GiB of RAM (4 GiB left"),
+        "{text}"
+    );
+    let left: serde_json::Value = serde_json::from_str(&host.queue()).unwrap();
+    assert_eq!(
+        left,
+        serde_json::from_str::<serde_json::Value>(OTHER).unwrap()
+    );
+
+    fs::remove_dir_all(host.path().join("proc/42")).unwrap();
+    assert!(host.run(&args, &mut |_| {}).is_ok());
+}
+
+#[test]
+fn an_earlier_job_waiting_for_the_gpu_is_not_overtaken_when_it_can_start() {
+    let host = one_card();
+    host.process(42);
+    host.queued(r#"[{"pid":42,"started":7,"ram":8589934592,"vram":4294967296,"running":false}]"#);
+    let args = ["--ram", "2G", "--max-wait", "0s", "--", "make"];
+    assert_eq!(host.run(&args, &mut |_| {}).unwrap_err().0, 75);
+
+    host.queued(r#"[{"pid":42,"started":7,"ram":8589934592,"vram":15032385536,"running":false}]"#);
+    assert!(host.run(&args, &mut |_| {}).is_ok());
+}
+
+#[test]
+fn a_command_that_can_never_fit_is_refused_at_once() {
+    let host = one_card();
+    let refused = |args: &[&str]| {
+        host.run(&[args, &["--", "make"]].concat(), &mut |_| {})
+            .unwrap_err()
+    };
+    assert_eq!(
+        refused(&["--ram", "61G"]),
+        (
+            125,
+            "61 GiB of RAM never fits here, a job can have 60 GiB at most".into()
+        )
+    );
+    assert!(
+        refused(&["--ram", "1G", "--vram", "16G"])
+            .1
+            .contains("15.5 GiB at most")
+    );
+    assert!(refused(&["--ram", "0k"]).1.contains("--ram"));
+    fs::remove_dir_all(host.path().join("proc")).unwrap();
+    assert!(refused(&["--ram", "1G"]).1.contains("started"));
+}
+
+#[test]
+fn a_command_started_by_a_job_runs_inside_it() {
+    let host = one_card();
+    let sources = Sources {
+        inside_job: true,
+        ..host.sources()
+    };
+    let cli = Cli::try_parse_from(["skep", "run", "--ram", "900T", "--", "make", "all"]).unwrap();
+    let Ok(Outcome::Become(command)) = run(&cli, &sources, &mut |_| {}) else {
+        panic!("the inner command did not start");
+    };
+    assert_eq!(words(&command), ["make", "all"]);
+}
+
+#[test]
+fn a_wait_needs_a_unit_and_a_command_needs_its_separator() {
+    let parses = |args: &[&str]| Cli::try_parse_from([&["skep", "run"], args].concat()).is_ok();
+    for wait in ["90s", "30m", "2h"] {
+        assert!(parses(&["--ram", "1G", "--max-wait", wait, "--", "make"]));
+    }
+    for wait in [
+        "90",
+        "m",
+        "-1m",
+        "1.5h",
+        "99999999999999999999h",
+        "9999999999999999999h",
+    ] {
+        assert!(!parses(&[
+            "--ram",
+            "1G",
+            &format!("--max-wait={wait}"),
+            "--",
+            "make"
+        ]));
+    }
+    assert!(!parses(&["--ram", "1G", "make"]));
+    assert!(!parses(&["--ram", "1G"]));
+    assert!(!parses(&["--", "make"]));
+}
+
+#[test]
+fn the_binary_becomes_the_command() {
+    let skep = |command: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_skep"))
+            .args(["run", "--ram", "1G", "--"])
+            .args(command)
+            .env("SKEP_JOB", "outer")
+            .output()
+            .unwrap()
+    };
+    let output = skep(&["/bin/sh", "-c", "echo $0 kept; exit 37", "$HOME"]);
+    assert_eq!(output.status.code(), Some(37));
+    assert_eq!(output.stdout, b"$HOME kept\n");
+    let output = skep(&["/nonexistent/command"]);
+    assert_eq!(output.status.code(), Some(125));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("/nonexistent/command"));
 }
