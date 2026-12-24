@@ -107,12 +107,7 @@ fn refuse_the_impossible(request: &Request, sources: &Sources) -> Result<(), Str
 }
 
 fn admit(job: &Job, jobs: &mut [Job], sources: &Sources) -> Result<Vec<Shortfall>, String> {
-    let needed = jobs.iter().any(|other| other.vram > Bytes(0));
-    let free = Amounts {
-        ram: memory(sources)?.1,
-        vram: vram(sources, needed, |gpu| gpu.vram_free)?,
-        disk: Bytes(0),
-    };
+    let free = free(jobs, sources)?;
     let short = short_for(job, jobs, free, |other| ram_used(sources, other));
     if short.is_empty() {
         for mine in jobs.iter_mut().filter(|other| *other == job) {
@@ -120,6 +115,15 @@ fn admit(job: &Job, jobs: &mut [Job], sources: &Sources) -> Result<Vec<Shortfall
         }
     }
     Ok(short)
+}
+
+fn free(jobs: &[Job], sources: &Sources) -> Result<Amounts, String> {
+    let needed = jobs.iter().any(|job| job.vram > Bytes(0));
+    Ok(Amounts {
+        ram: memory(sources)?.1,
+        vram: vram(sources, needed, |gpu| gpu.vram_free)?,
+        disk: Bytes(0),
+    })
 }
 
 fn vram(sources: &Sources, needed: bool, amount: fn(&Gpu) -> Bytes) -> Result<Bytes, String> {
