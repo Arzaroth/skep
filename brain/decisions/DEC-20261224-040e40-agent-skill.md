@@ -10,7 +10,7 @@
 
 **What** The skill is `skills/skep` in this repository. It asks agents to queue any command likely to need 2 GB of RAM or a GPU, in the background with a longest wait, and never to go around the queue or stop a job of another agent.
 
-**Why** skep only helps when agents use it. The skill describes the options and exit codes, so it changes with them. The public skills repository is no place for a private tool.
+**Why** skep only helps when agents use it. The skill describes the options and exit codes, so it changes with them. Kept apart, in the general skills repository, the two would drift.
 
 **Where** `skills/skep/SKILL.md`
 
