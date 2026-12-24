@@ -1,4 +1,5 @@
 {
   "brain/features/fits.md": ["src/admission.rs", "src/machine.rs", "src/bytes.rs", "src/cli.rs"],
+  "brain/features/run.md": ["src/queue.rs", "src/run.rs", "src/main.rs"],
   "brain/architecture/shape.md": ["src/lib.rs"]
 }

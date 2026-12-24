@@ -8,11 +8,11 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
 
 - [x] Report free RAM, disk and GPU memory (`skep machine`).
 - [x] Say whether a job fits above the reserve (`skep fits`).
-- [ ] `skep run --ram 8G --vram 12G -- <command>` waits for room, then runs.
+- [x] `skep run --ram 8G --vram 12G -- <command>` waits for room, then runs.
       The command keeps its output and exit code. A longest wait can be set.
       Admitted jobs count at the size they asked for, since a job takes a while
       to reach it.
-- [ ] Hold a job to what it asked for with a systemd scope and `MemoryMax`.
+- [x] Hold a job to what it asked for with a systemd scope and `MemoryMax`.
 - [ ] `skep queue` lists what runs and what waits, with the reason.
 - [ ] `skep reserve` keeps the machine, or part of it, for its owner.
 - [ ] A skill that tells agents to run heavy commands through skep.

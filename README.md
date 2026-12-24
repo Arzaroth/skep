@@ -7,8 +7,8 @@ machine runs out of memory. skep shares the machines you own between them.
 
 A skep is a woven straw beehive.
 
-**Status** Early. Today it reports what one machine has free and says whether a
-job would fit. The queue comes next. See the [roadmap](ROADMAP.md).
+**Status** Early. Today it queues jobs on one machine and holds them to the memory
+they asked for. See the [roadmap](ROADMAP.md).
 
 ## Use
 
@@ -21,13 +21,21 @@ GPU   8 GiB free of 16 GiB (NVIDIA GeForce RTX 4080 SUPER)
 
 $ skep fits --ram 9G --vram 6G
 RAM: wants 9 GiB, 12 GiB free, 4 GiB kept back
+
+$ skep run --ram 9G --max-wait 30m -- cargo build
+skep: waiting for 9 GiB of RAM (12 GiB left after the jobs before it, 4 GiB kept back)
+skep: running with at most 9 GiB of RAM, a process that goes over it is killed
 ```
 
+`run` keeps the command's output and exit code. It exits with 75 when
+`--max-wait` runs out and 125 when it cannot run the command. `--vram` waits for
+GPU memory but does not limit it.
+
 `fits` exits with 0 when the job fits, 1 when it does not and 2 on an error.
-Both commands take `--json`. Sizes are binary, so `8G` is 8 GiB.
+`machine` and `fits` take `--json`. Sizes are binary, so `8G` is 8 GiB.
 `--path` picks the folder whose disk counts.
 
-Linux only for now. NVIDIA cards are read through `nvidia-smi`.
+Linux only for now, and `run` needs systemd 254 or newer. NVIDIA cards are read through `nvidia-smi`.
 
 ## Develop
 

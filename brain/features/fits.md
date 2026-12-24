@@ -12,7 +12,7 @@ A machine without `nvidia-smi` has no GPU. If the tool is there and fails, or
 prints something unreadable, the command fails with 2.
 
 The answer describes one moment. Two callers can both be told that a job fits,
-which is why the queue has to count what it already admitted.
+which is why [`skep run`](run.md) counts what it already admitted.
 
 ## Sources
 

@@ -3,9 +3,12 @@
 One binary with three roles. Only the command line exists, see
 [M0 to M2](../../ROADMAP.md).
 
-- **Command line**: submits, lists and reserves.
-- **Agent**, on each machine: owns that machine's queue, runs its jobs and reads
-  local tools. It connects out to the hub, so those tools stay on localhost.
+- **Command line**: queues and runs a job, lists and reserves. The
+  [queue](../features/run.md) is a file shared by the waiting commands, so it
+  needs no agent.
+- **Agent**, on each machine: reports its queue, starts jobs sent from elsewhere
+  and reads local tools. It connects out to the hub, so those tools stay on
+  localhost.
 - **Hub**: keeps history, serves the page and picks a machine for a job. When it
   is down, each machine's own queue keeps working.
 
