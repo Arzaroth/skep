@@ -3,14 +3,18 @@ use std::{
     env,
     ffi::OsString,
     fs,
-    io::{Error, ErrorKind},
+    io::{self, BufRead, BufReader, Error, ErrorKind, IsTerminal, Read},
+    os::fd::AsFd,
     path::{Path, PathBuf},
     process::Command,
     thread::{available_parallelism, sleep},
     time::Duration,
 };
 
-use rustix::thread::{CpuSet, sched_getaffinity};
+use rustix::{
+    termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr},
+    thread::{CpuSet, sched_getaffinity},
+};
 use serde::Serialize;
 
 use crate::{admission::Amounts, bytes::Bytes, queue::Disk};
@@ -55,6 +59,7 @@ pub struct Sources {
     pub space: fn(&Path) -> Result<Space, String>,
     pub threads: Vec<usize>,
     pub card_chosen: bool,
+    pub secret: fn(&str, Asked) -> Result<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +97,7 @@ impl Default for Sources {
             space,
             threads: threads(),
             card_chosen: env::var_os(CARD).is_some(),
+            secret,
             inside_job: env::var_os(INSIDE_JOB).is_some(),
             poll: Duration::from_secs(1),
         }
@@ -126,6 +132,40 @@ fn space(folder: &Path) -> Result<Space, String> {
         total: bytes(space.f_blocks),
         free: bytes(space.f_bavail),
     })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asked {
+    Once,
+    Twice,
+}
+
+fn secret(question: &str, asked: Asked) -> Result<String, String> {
+    let ask = |question| answer(question, io::stdin()).map_err(|e| e.to_string());
+    let first = ask(question)?;
+    if asked == Asked::Twice && io::stdin().is_terminal() && ask("The same again")? != first {
+        return Err("the two answers differ".into());
+    }
+    Ok(first)
+}
+
+fn answer(question: &str, input: impl AsFd + Read) -> Result<String, Error> {
+    let before = tcgetattr(&input).ok();
+    if let Some(before) = &before {
+        eprint!("{question}: ");
+        let mut quiet = before.clone();
+        quiet.local_modes.remove(LocalModes::ECHO);
+        tcsetattr(&input, OptionalActions::Now, &quiet)?;
+    }
+    let mut input = BufReader::new(input);
+    let mut line = String::new();
+    let read = input.read_line(&mut line);
+    if let Some(before) = &before {
+        let _ = tcsetattr(input.get_ref(), OptionalActions::Now, before);
+        eprintln!();
+    }
+    read?;
+    Ok(line.trim_end_matches(['\r', '\n']).to_owned())
 }
 
 fn threads() -> Vec<usize> {
@@ -304,6 +344,10 @@ fn parse_gpu(line: &str) -> Option<Gpu> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+
+    use rustix::pty::{OpenptFlags, openpt, ptsname, unlockpt};
+
     use super::*;
 
     #[test]
@@ -345,6 +389,32 @@ mod tests {
         let cards = [card(3), card(9), card(5)];
         assert_eq!(largest(&cards, |gpu| gpu.vram_free), Bytes::gib(9));
         assert_eq!(largest(&[], |gpu| gpu.vram_free), Bytes(0));
+    }
+
+    #[test]
+    fn a_secret_is_not_shown_while_it_is_typed() {
+        let screen = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+        unlockpt(&screen).unwrap();
+        let name = ptsname(&screen, Vec::new()).unwrap();
+        let keyboard = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(name.to_str().unwrap())
+            .unwrap();
+        let shows = |keyboard: &fs::File| {
+            let modes = tcgetattr(keyboard).unwrap().local_modes;
+            modes.contains(LocalModes::ECHO)
+        };
+        let typed = keyboard.try_clone().unwrap();
+        let asking = std::thread::spawn(move || answer("Password", typed).unwrap());
+        while shows(&keyboard) {
+            sleep(Duration::from_millis(1));
+        }
+        fs::File::from(screen.try_clone().unwrap())
+            .write_all(b"hush\n")
+            .unwrap();
+        assert_eq!(asking.join().unwrap(), "hush");
+        assert!(shows(&keyboard));
     }
 
     #[test]

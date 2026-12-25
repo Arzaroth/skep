@@ -1,0 +1,322 @@
+pub mod attention;
+pub mod auth;
+pub mod history;
+
+use std::{
+    collections::BTreeMap,
+    io::Read,
+    path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard},
+    thread,
+};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tiny_http::{Header, Method, Request, Response, Server};
+
+use crate::{machine::Sources, report::Report, run::now, store};
+use attention::alerts;
+use auth::Auth;
+use history::{History, Sample, peaks};
+
+pub const REPORT_EVERY: u64 = 10;
+const HANDLERS: usize = 64;
+const MOST_BYTES: u64 = 4 << 20;
+const MOST_LOGIN_BYTES: u64 = 4 << 10;
+const HOUR: u64 = 3600;
+const POINTS: u64 = 240;
+const COOKIE: &str = "skep_session";
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Seen {
+    pub at: u64,
+    pub report: Report,
+}
+
+pub struct Hub {
+    folder: PathBuf,
+    pub auth: Auth,
+    history: History,
+    seen: Mutex<BTreeMap<String, Seen>>,
+}
+
+#[derive(Debug, Default)]
+pub struct Ask {
+    pub method: String,
+    pub path: String,
+    pub query: String,
+    pub token: Option<String>,
+    pub session: Option<String>,
+    pub body: String,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Answer {
+    pub status: u16,
+    pub kind: &'static str,
+    pub body: String,
+    pub cookie: Option<String>,
+}
+
+impl Answer {
+    fn json(status: u16, value: &Value) -> Self {
+        Self {
+            status,
+            kind: "application/json",
+            body: value.to_string(),
+            cookie: None,
+        }
+    }
+
+    fn refused(status: u16, why: &str) -> Self {
+        Self::json(status, &json!({ "error": why }))
+    }
+}
+
+pub fn folder(sources: &Sources) -> Result<PathBuf, String> {
+    let state = sources.state.as_ref();
+    let state = state.ok_or("neither XDG_STATE_HOME nor HOME is set")?;
+    Ok(state.join("skep/hub"))
+}
+
+impl Hub {
+    pub fn open(folder: &Path) -> Result<Self, String> {
+        Ok(Self {
+            folder: folder.to_path_buf(),
+            auth: Auth::new(folder),
+            history: History::new(folder),
+            seen: Mutex::new(store::read(folder, "seen")?),
+        })
+    }
+
+    fn seen(&self) -> MutexGuard<'_, BTreeMap<String, Seen>> {
+        self.seen.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn answer(&self, ask: &Ask) -> Answer {
+        self.route(ask).unwrap_or_else(|error| {
+            eprintln!("skep: {} {}: {error}", ask.method, ask.path);
+            Answer::refused(500, "the hub failed, its log says why")
+        })
+    }
+
+    fn route(&self, ask: &Ask) -> Result<Answer, String> {
+        match (ask.method.as_str(), ask.path.as_str()) {
+            ("POST", "/api/report") => return self.take_report(ask),
+            ("POST", "/api/login") => return self.log_in(ask),
+            _ => {}
+        }
+        let session = ask.session.as_deref().unwrap_or_default();
+        if ask.path.starts_with("/api/") && !self.auth.is_logged_in(session)? {
+            return Ok(Answer::refused(401, "log in first"));
+        }
+        match (ask.method.as_str(), ask.path.as_str()) {
+            ("POST", "/api/logout") => {
+                self.auth.log_out(session)?;
+                let mut answer = Answer::json(200, &json!({}));
+                answer.cookie = Some(cookie("", 0));
+                Ok(answer)
+            }
+            ("GET", "/api/state") => self.state(now()),
+            ("GET", "/api/history") => self.past(&ask.query, now()),
+            _ => Ok(Answer::refused(404, "there is nothing here")),
+        }
+    }
+
+    fn take_report(&self, ask: &Ask) -> Result<Answer, String> {
+        let token = ask.token.as_deref().unwrap_or_default();
+        let Some(machine) = self.auth.machine(token)? else {
+            return Ok(Answer::refused(401, "this token is not known"));
+        };
+        let report: Report = match serde_json::from_str(&ask.body) {
+            Ok(report) => report,
+            Err(error) => return Ok(Answer::refused(400, &error.to_string())),
+        };
+        let at = now();
+        let sample = report
+            .error
+            .is_none()
+            .then(|| Sample::of(&machine, at, &report));
+        let last = Seen { at, report };
+        let mut seen = self.seen();
+        let before = seen.insert(machine.clone(), last.clone());
+        if before.is_none_or(|before| before.at / 60 != at / 60) {
+            drop(seen);
+            if let Some(sample) = &sample {
+                self.history.add(sample)?;
+            }
+            store::update(&self.folder, "seen", |kept: &mut BTreeMap<_, _>| {
+                kept.insert(machine, last);
+                Ok(())
+            })?;
+        }
+        Ok(Answer::json(200, &json!({ "every": REPORT_EVERY })))
+    }
+
+    fn knows(&self, ask: &Ask) -> bool {
+        let token = ask.token.as_deref().unwrap_or_default();
+        self.auth.machine(token).is_ok_and(|name| name.is_some())
+    }
+
+    fn log_in(&self, ask: &Ask) -> Result<Answer, String> {
+        let body: Value = serde_json::from_str(&ask.body).unwrap_or_default();
+        let password = body["password"].as_str().unwrap_or_default();
+        Ok(match self.auth.log_in(password)? {
+            Ok(session) => {
+                let mut answer = Answer::json(200, &json!({}));
+                answer.cookie = Some(cookie(&session, 30 * 86400));
+                answer
+            }
+            Err(pause) if pause.is_zero() => Answer::refused(403, "wrong password"),
+            Err(pause) => {
+                let wait = format!("too many tries, wait {} seconds", pause.as_secs() + 1);
+                Answer::refused(429, &wait)
+            }
+        })
+    }
+
+    fn state(&self, now: u64) -> Result<Answer, String> {
+        let seen = self.seen().clone();
+        let known = self.auth.machines()?;
+        let last_hour = self.history.since(now.saturating_sub(HOUR), now)?;
+        let machines = known.iter().map(|name| {
+            let mine: Vec<_> = last_hour
+                .iter()
+                .filter(|sample| sample.machine == *name)
+                .cloned()
+                .collect();
+            let peak = peaks(&mine, now.saturating_sub(HOUR), now, 1)
+                .pop()
+                .flatten();
+            let seen = seen.get(name);
+            json!({
+                "name": name,
+                "seen": seen.map(|seen| seen.at),
+                "report": seen.map(|seen| &seen.report),
+                "peak": peak,
+            })
+        });
+        let machines: Vec<_> = machines.collect();
+        let known: BTreeMap<_, _> = seen
+            .into_iter()
+            .filter(|(name, _)| known.contains(name))
+            .collect();
+        Ok(Answer::json(
+            200,
+            &json!({ "now": now, "machines": machines, "attention": alerts(&known, now) }),
+        ))
+    }
+
+    fn past(&self, query: &str, now: u64) -> Result<Answer, String> {
+        let field = |name| {
+            let mut fields = query.split('&').filter_map(|field| field.split_once('='));
+            fields.find(|(key, _)| *key == name).map(|(_, value)| value)
+        };
+        let hours = field("hours").and_then(|hours| hours.parse::<u64>().ok());
+        let hours = hours.unwrap_or(1).clamp(1, history::DAYS_KEPT * 24);
+        let start = now.saturating_sub(hours * HOUR);
+        let points = POINTS.min(hours * 60);
+        let machine = field("machine").unwrap_or_default();
+        let mut samples = self.history.since(start, now)?;
+        samples.retain(|sample| sample.machine == machine);
+        let points = peaks(&samples, start, now, points);
+        Ok(Answer::json(
+            200,
+            &json!({ "start": start, "end": now, "points": points }),
+        ))
+    }
+}
+
+fn cookie(session: &str, seconds: u64) -> String {
+    format!("{COOKIE}={session}; Path=/; HttpOnly; SameSite=Strict; Max-Age={seconds}")
+}
+
+pub fn serve(hub: &Hub, listen: &str, tell: &mut dyn FnMut(&str)) -> Result<(), String> {
+    let server = Server::http(listen).map_err(|e| format!("{listen}: {e}"))?;
+    tell(&format!(
+        "the hub listens on http://{}",
+        server.server_addr()
+    ));
+    thread::scope(|scope| {
+        for _ in 0..HANDLERS {
+            scope.spawn(|| {
+                while let Ok(request) = server.recv() {
+                    respond(hub, request);
+                }
+            });
+        }
+    });
+    Err("the hub stopped listening".into())
+}
+
+pub fn respond(hub: &Hub, mut request: Request) {
+    let ask = read(hub, &mut request);
+    let answer = ask.map_or_else(
+        |status| Answer::refused(status, "cannot read this request"),
+        |ask| hub.answer(&ask),
+    );
+    let mut response = Response::from_string(answer.body).with_status_code(answer.status);
+    let headers = [
+        ("Content-Type", answer.kind),
+        ("Cache-Control", "no-store"),
+        ("X-Content-Type-Options", "nosniff"),
+        ("X-Frame-Options", "DENY"),
+        ("Referrer-Policy", "no-referrer"),
+        (
+            "Content-Security-Policy",
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
+             font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'",
+        ),
+    ];
+    for (name, value) in headers {
+        response = add(response, name, value);
+    }
+    if let Some(cookie) = &answer.cookie {
+        response = add(response, "Set-Cookie", cookie);
+    }
+    let _ = request.respond(response);
+}
+
+fn add<R: Read>(response: Response<R>, name: &str, value: &str) -> Response<R> {
+    match Header::from_bytes(name, value) {
+        Ok(header) => response.with_header(header),
+        Err(()) => response,
+    }
+}
+
+fn read(hub: &Hub, request: &mut Request) -> Result<Ask, u16> {
+    let method = match request.method() {
+        Method::Get => "GET",
+        Method::Post => "POST",
+        _ => "",
+    };
+    let (path, query) = request.url().split_once('?').unwrap_or((request.url(), ""));
+    let header = |name: &'static str| {
+        let mut headers = request.headers().iter();
+        let found = headers.find(|header| header.field.equiv(name));
+        found.map(|header| header.value.as_str().to_owned())
+    };
+    let cookies = header("Cookie").unwrap_or_default();
+    let mut ask = Ask {
+        method: method.to_owned(),
+        path: path.to_owned(),
+        query: query.to_owned(),
+        token: header("Authorization")
+            .and_then(|value| Some(value.strip_prefix("Bearer ")?.to_owned())),
+        session: cookies
+            .split("; ")
+            .find_map(|cookie| Some(cookie.strip_prefix(COOKIE)?.strip_prefix('=')?.to_owned())),
+        body: String::new(),
+    };
+    let most = match ask.path.as_str() {
+        "/api/login" => MOST_LOGIN_BYTES,
+        "/api/report" if hub.knows(&ask) => MOST_BYTES,
+        _ => return Ok(ask),
+    };
+    let mut body = request.as_reader().take(most + 1);
+    match body.read_to_string(&mut ask.body) {
+        Ok(size) if size as u64 <= most => Ok(ask),
+        Ok(_) => Err(413),
+        Err(_) => Err(400),
+    }
+}

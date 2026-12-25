@@ -1,3 +1,6 @@
+#[path = "cli/hub.rs"]
+mod hub;
+
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -116,6 +119,7 @@ impl Host {
             },
             threads: (0..8).collect(),
             card_chosen: false,
+            secret: |_, _| Ok("correct horse battery".into()),
         }
     }
 
@@ -954,6 +958,27 @@ impl ModelServer {
         let args = ["--ram", "2G", "--max-wait", most, "--", "make"];
         let ran = self.host.run(&args, &mut |line| said.push(line.to_owned()));
         (said, ran.is_ok())
+    }
+}
+
+#[test]
+fn a_model_that_would_not_make_room_is_not_named() {
+    let server = ModelServer::new();
+    for wants in [
+        ["--ram", "1G", "--vram", "10G"],
+        ["--ram", "1G", "--disk", "50G"],
+        ["--ram", "12G", "--cpus", "1"],
+    ] {
+        let mut said = Vec::new();
+        let args = [&["--max-wait", "1s"][..], &wants, &["--", "make"]].concat();
+        let ran = server
+            .host
+            .run(&args, &mut |line| said.push(line.to_owned()));
+        assert_eq!(ran.unwrap_err().0, 75);
+        assert!(
+            !said.iter().any(|line| line.contains("strata/big")),
+            "{said:?}"
+        );
     }
 }
 

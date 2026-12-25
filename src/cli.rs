@@ -5,10 +5,12 @@ use serde_json::json;
 
 use crate::{
     admission::{Amounts, shortfalls},
+    agent::{join, keep_reporting, link, send},
     bytes::Bytes,
     enter::{enter, follow, watch},
     holders::{self, holders},
-    machine::{Machine, Sources},
+    hub::{Hub, folder, serve},
+    machine::{Asked, Machine, Sources},
     room::{age, explain, left, threads},
     run::{Listed, Request, Start, list, now, start},
     settings::{Reservation, duration, kept, reservation, reserve},
@@ -111,6 +113,22 @@ pub enum Action {
         #[arg(long)]
         json: bool,
     },
+    /// Serve the page that shows every machine
+    Hub {
+        #[command(subcommand)]
+        command: HubAction,
+    },
+    /// Link this machine to a hub with the token `skep hub add` printed
+    Join {
+        /// Where the hub is, like http://hub.example:7077
+        url: String,
+    },
+    /// Report this machine to its hub, until stopped
+    Agent {
+        /// Report once and stop
+        #[arg(long)]
+        once: bool,
+    },
     #[command(name = "__enter", hide = true)]
     Enter {
         #[arg(long, value_delimiter = ',')]
@@ -122,6 +140,22 @@ pub enum Action {
     Watch { pid: u32 },
     #[command(name = "__follow", hide = true)]
     Follow { job: String },
+}
+
+#[derive(Subcommand)]
+pub enum HubAction {
+    /// Answer machines and browsers, until stopped
+    Serve {
+        /// Address and port to listen on
+        #[arg(long, default_value = "127.0.0.1:7077")]
+        listen: String,
+    },
+    /// Set the password of the page, which logs everyone out
+    Password,
+    /// Let a machine report and print its token
+    Add { name: String },
+    /// Refuse a machine from now on
+    Remove { name: String },
 }
 
 pub enum Outcome {
@@ -285,6 +319,23 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
             };
             Ok(Outcome::Reply { text, code: 0 })
         }
+        Action::Hub { command } => Ok(hub(command, sources, tell)?),
+        Action::Join { url } => {
+            let token = (sources.secret)("Token of this machine", Asked::Once)?;
+            join(sources, url, &token)?;
+            Ok(said(format!(
+                "linked to {url}, `skep agent` keeps reporting"
+            )))
+        }
+        Action::Agent { once } => {
+            if *once {
+                let link = link(sources)?;
+                send(sources, &link)?;
+                return Ok(said(format!("reported to {}", link.url)));
+            }
+            keep_reporting(sources, tell)?;
+            Ok(silent(()))
+        }
         Action::Enter { threads, command } => {
             Ok(Outcome::Become(enter(sources, threads, command, tell)))
         }
@@ -312,6 +363,37 @@ fn owned(kept: &Reservation) -> String {
         parts.join(", "),
         left(kept.left())
     )
+}
+
+fn hub(
+    command: &HubAction,
+    sources: &Sources,
+    tell: &mut dyn FnMut(&str),
+) -> Result<Outcome, String> {
+    let hub = Hub::open(&folder(sources)?)?;
+    match command {
+        HubAction::Serve { listen } => {
+            if !hub.auth.has_password()? {
+                return Err("set a password first with `skep hub password`".into());
+            }
+            serve(&hub, listen, tell)?;
+            Ok(silent(()))
+        }
+        HubAction::Password => {
+            hub.auth
+                .set_password(&(sources.secret)("New password", Asked::Twice)?)?;
+            Ok(said("the password is set".into()))
+        }
+        HubAction::Add { name } => Ok(said(hub.auth.add_machine(name)?)),
+        HubAction::Remove { name } => {
+            hub.auth.remove_machine(name)?;
+            Ok(said(format!("{name} can no longer report")))
+        }
+    }
+}
+
+fn said(text: String) -> Outcome {
+    Outcome::Reply { text, code: 0 }
 }
 
 fn renew(replace: bool, sources: &Sources) -> Result<Outcome, String> {

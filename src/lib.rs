@@ -1,8 +1,10 @@
 pub mod admission;
+pub mod agent;
 pub mod bytes;
 pub mod cli;
 pub mod enter;
 pub mod holders;
+pub mod hub;
 pub mod kiln;
 pub mod machine;
 pub mod queue;

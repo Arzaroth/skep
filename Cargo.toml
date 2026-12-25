@@ -7,13 +7,17 @@ license = "MIT"
 publish = false
 
 [dependencies]
+argon2 = "0.6.0"
 clap = { version = "4.6", features = ["derive"] }
-rustix = { version = "1.1", features = ["fs", "process", "thread"] }
+rustix = { version = "1.1", features = ["fs", "process", "termios", "thread"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11.3"
+tiny_http = { version = "0.12.0", default-features = false }
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 
 [dev-dependencies]
+rustix = { version = "1.1", features = ["pty"] }
 tempfile = "3"
 
 [lints.rust]
@@ -21,3 +25,9 @@ unsafe_code = "forbid"
 
 [profile.dev]
 debug = 0
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

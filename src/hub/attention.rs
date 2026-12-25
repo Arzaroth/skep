@@ -1,0 +1,242 @@
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    hub::Seen,
+    report::{Ended, Report},
+    room::age,
+};
+
+pub const SILENT_AFTER: u64 = 120;
+const WAITS_TOO_LONG: u64 = 30 * 60;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Alert {
+    pub key: String,
+    pub machine: String,
+    pub title: String,
+    pub detail: String,
+    pub since: u64,
+    pub is_urgent: bool,
+}
+
+pub fn alerts(seen: &BTreeMap<String, Seen>, now: u64) -> Vec<Alert> {
+    let mut alerts = Vec::new();
+    for (machine, seen) in seen {
+        let mut add = |kind: &str, is_urgent, since, title: String, detail: String| {
+            alerts.push(Alert {
+                key: format!("{machine}/{kind}"),
+                machine: machine.clone(),
+                title,
+                detail,
+                since,
+                is_urgent,
+            });
+        };
+        if now.saturating_sub(seen.at) > SILENT_AFTER {
+            let title = format!("{machine} stopped reporting");
+            let detail = "Its last figures are shown until it is back.".to_owned();
+            add("silent", true, seen.at, title, detail);
+            continue;
+        }
+        let report = &seen.report;
+        if let Some(error) = &report.error {
+            let title = format!("{machine} cannot be read");
+            add("error", true, seen.at, title, error.clone());
+            continue;
+        }
+        if report.ram_free < report.ram_kept {
+            let title = format!("{machine} is short of memory");
+            let detail = format!(
+                "{} free, {} should stay free",
+                report.ram_free, report.ram_kept
+            );
+            add("ram", true, seen.at, title, detail);
+        }
+        for disk in &report.disks {
+            if let Some(error) = &disk.error {
+                let title = format!("{} cannot be read on {machine}", disk.folder);
+                add(
+                    &format!("disk {}", disk.device),
+                    true,
+                    seen.at,
+                    title,
+                    error.clone(),
+                );
+                continue;
+            }
+            if disk.free >= report.disk_kept {
+                continue;
+            }
+            let title = format!("{} is almost full on {machine}", disk.folder);
+            let detail = format!("{} free of {}", disk.free, disk.total);
+            add(
+                &format!("disk {}", disk.device),
+                true,
+                seen.at,
+                title,
+                detail,
+            );
+        }
+        for job in report.jobs.iter().filter(|job| job.state == "waiting") {
+            let since = job.since.unwrap_or(now);
+            let waited = now.saturating_sub(since);
+            if waited >= WAITS_TOO_LONG {
+                let title = format!("{} has waited {} on {machine}", job.program, age(waited));
+                let detail = format!("{}: needs {}", job.folder, job.why);
+                add(
+                    &format!("wait {} {since}", job.pid),
+                    false,
+                    since,
+                    title,
+                    detail,
+                );
+            }
+        }
+        for run in killed(report) {
+            let title = format!("{} was killed on {machine}", run.program);
+            let detail = format!("{}: it needed more than {}", run.project, run.asked);
+            add(
+                &format!("killed {} {}", run.command, run.project),
+                false,
+                run.at,
+                title,
+                detail,
+            );
+        }
+        for (name, tool) in &report.tools {
+            if let Some(error) = &tool.error {
+                let title = format!("{name} fails on {machine}");
+                add(
+                    &format!("tool {name}"),
+                    false,
+                    tool.read_at,
+                    title,
+                    error.clone(),
+                );
+            }
+        }
+    }
+    alerts.sort_by_key(|alert| (!alert.is_urgent, std::cmp::Reverse(alert.since)));
+    alerts
+}
+
+fn killed(report: &Report) -> Vec<&Ended> {
+    let is_same = |a: &Ended, b: &Ended| (a.command, &a.project) == (b.command, &b.project);
+    let newest = report.ended.iter().filter(|run| {
+        !report
+            .ended
+            .iter()
+            .any(|other| is_same(run, other) && other.at > run.at)
+    });
+    newest.filter(|run| run.killed).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        bytes::Bytes,
+        report::{DiskSpace, Job, Tool},
+    };
+
+    fn titles(report: Report, now: u64) -> Vec<String> {
+        let seen = BTreeMap::from([("tower".to_owned(), Seen { at: 10_000, report })]);
+        alerts(&seen, now)
+            .into_iter()
+            .map(|alert| alert.title)
+            .collect()
+    }
+
+    fn run(at: u64, killed: bool) -> Ended {
+        Ended {
+            program: "cargo".into(),
+            at,
+            killed,
+            ..Ended::default()
+        }
+    }
+
+    #[test]
+    fn a_healthy_machine_needs_nothing() {
+        let report = Report {
+            ram_free: Bytes::gib(5),
+            ram_kept: Bytes::gib(4),
+            jobs: vec![Job {
+                state: "waiting".into(),
+                since: Some(9_000),
+                ..Job::default()
+            }],
+            ended: vec![run(5, true), run(9, false)],
+            ..Report::default()
+        };
+        assert!(titles(report, 10_000).is_empty());
+    }
+
+    #[test]
+    fn the_worst_comes_first() {
+        let report = Report {
+            ram_free: Bytes::gib(3),
+            ram_kept: Bytes::gib(4),
+            disk_kept: Bytes::gib(20),
+            disks: vec![DiskSpace {
+                folder: "/".into(),
+                free: Bytes::gib(19),
+                ..DiskSpace::default()
+            }],
+            jobs: vec![Job {
+                program: "make".into(),
+                state: "waiting".into(),
+                since: Some(2_000),
+                ..Job::default()
+            }],
+            ended: vec![run(5, false), run(9, true)],
+            tools: BTreeMap::from([(
+                "Kiln".into(),
+                Tool {
+                    error: Some("no answer".into()),
+                    ..Tool::default()
+                },
+            )]),
+            ..Report::default()
+        };
+        assert_eq!(
+            titles(report, 10_000),
+            [
+                "tower is short of memory",
+                "/ is almost full on tower",
+                "make has waited 2h on tower",
+                "cargo was killed on tower",
+                "Kiln fails on tower",
+            ]
+        );
+    }
+
+    #[test]
+    fn what_cannot_be_read_is_not_shown_as_fine() {
+        let report = Report {
+            error: Some("nvidia-smi: exit status: 9".into()),
+            ..Report::default()
+        };
+        assert_eq!(titles(report, 10_000), ["tower cannot be read"]);
+        let report = Report {
+            disks: vec![DiskSpace {
+                folder: "/data".into(),
+                error: Some("denied".into()),
+                ..DiskSpace::default()
+            }],
+            ..Report::default()
+        };
+        assert_eq!(titles(report, 10_000), ["/data cannot be read on tower"]);
+    }
+
+    #[test]
+    fn a_silent_machine_says_only_that() {
+        let report = Report {
+            ram_kept: Bytes::gib(4),
+            ..Report::default()
+        };
+        assert_eq!(titles(report, 10_121), ["tower stopped reporting"]);
+    }
+}
