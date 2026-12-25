@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Building skep from source needs npm.
+
 ## 0.3.0 - 2026-12-25
 
 - `[search] exclude` leaves projects out of the search by the git server they use, like

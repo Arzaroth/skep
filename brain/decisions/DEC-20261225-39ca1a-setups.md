@@ -12,7 +12,7 @@
 
 **Why** The best setup is the one in use somewhere, so a machine is a better baseline than a copy that has to be kept up to date. Text is needed to show what differs, and instructions are written to be read. Settings hold keys, so what is not known to be harmless is only compared. skep does not copy files between machines, because a difference can be meant.
 
-**Where** `src/setups.rs`, `src/secrets.rs`, `src/agent.rs`, `src/hub/mod.rs`, `src/settings.rs`, `src/cli.rs`, `src/lib.rs`, `web/src/app.js`, `web/src/app.css`, `brain/impact.json`, `Cargo.toml`, `Cargo.lock`
+**Where** `src/setups.rs`, `src/secrets.rs`, `src/agent.rs`, `src/hub/mod.rs`, `src/settings.rs`, `src/cli.rs`, `src/lib.rs`, `web/src/*`, `brain/impact.json`, `Cargo.toml`, `Cargo.lock`
 
 **Tests** `tests/cli/setups.rs` compares made-up machines, also through a hub. `src/secrets.rs` lists what is hidden and what is not.
 

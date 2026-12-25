@@ -74,7 +74,8 @@ tokens and the sessions), `seen.json` (last reports, to start again with),
 - [src/hub/history.rs](../../src/hub/history.rs) `History`, `peaks`
 - [src/hub/attention.rs](../../src/hub/attention.rs) `alerts`
 - [web/src/app.js](../../web/src/app.js) `render`
-- [web/src/lib/comb.js](../../web/src/lib/comb.js) `parts`, `share`
+- [web/src/lib/comb.ts](../../web/src/lib/comb.ts) `parts`, `share`
+- [build.rs](../../build.rs), which builds the page
 - [src/hub/notify.rs](../../src/hub/notify.rs) `notify`
 - [src/agent.rs](../../src/agent.rs) `join`, `keep_reporting`
 - [src/tools.rs](../../src/tools.rs) `tools`
