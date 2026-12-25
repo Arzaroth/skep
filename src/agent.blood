@@ -89,9 +89,11 @@ pub fn keep_reporting(sources: skep.Sources) needs { std.sys.Fs, std.sys.Process
     scope {
         let sharing = fork { keep_sharing(sources, link, shared) }
         let searching = fork { keep_searching(sources) }
+        let working = fork { skep.worker.keep_working(sources, link) }
         keep_sending(sources, link, shared)
         std.tasks.Task.join_ok(move sharing)
         std.tasks.Task.join_ok(move searching)
+        std.tasks.Task.join_ok(move working)
     }
     let _ = std.sync.Mutex.into_inner(move shared)
 }

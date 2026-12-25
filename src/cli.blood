@@ -58,14 +58,20 @@ pub struct Run {
     vram: Size,
     @cli.Command(help: "Disk the command will fill", default: "0k")
     disk: Size,
-    @cli.Command(help: "Folder it fills", default: ".")
-    path: str,
+    @cli.Command(help: "Folder it fills")
+    path: Option<str>,
     @cli.Command(help: "Processor threads to use, kept apart from the jobs that also ask for some", default: "0")
     cpus: u64,
     @cli.Command(help: "Run with no other job beside it, for a measurement")
     alone: bool,
     @cli.Command(help: "Give up with 75 after this long, like 90s, 30m or 2h")
     max_wait: Option<Time>,
+    @cli.Command(help: "Run on another machine, by name, or on `any` that has room", conflicts: "path")
+    on: Option<str>,
+    @cli.Command(help: "Bring this file or folder back from the other machine", require: "on")
+    bring: std.Vec<str>,
+    @cli.Command(hidden: true)
+    sandbox: Option<str>,
     @cli.Command(positional: true, help: "What to run, after `--`")
     command: std.Vec<str>,
 }

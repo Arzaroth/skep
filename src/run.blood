@@ -10,6 +10,7 @@ pub struct Request {
     cpus: u64 = 0,
     alone: bool = false,
     max_wait: Option<u64> = .None,
+    sandbox: Option<skep.sandbox.Sandbox> = .None,
     command: std.Vec<str>,
 }
 
@@ -57,7 +58,8 @@ pub fn start(request: Request, sources: skep.Sources) -> Start needs { std.sys.F
         std.sys.Clock.sleep(std.time.Duration { ns: sources.poll.to_i64() })
     }
     say("running with at most ${job.ram} of RAM, a process that goes over it is killed")
-    .Ready { next: held(job, request.command, sources) }
+    let words = if request.sandbox is .Some(sandbox) { sandbox.hold(sources, request.command)? } else { request.command.clone() }
+    .Ready { next: held(job, words, sources) }
 }
 
 fn asked(request: Request, sources: skep.Sources) -> skep.queue.Job needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Refused, skep.store.BadFile } {
@@ -78,6 +80,7 @@ fn asked(request: Request, sources: skep.Sources) -> skep.queue.Job needs { std.
         program: name(request.command[0]),
         folder: std.sys.Fs.resolve(".") ?? "",
         command: .Some(fingerprint(request.command)),
+        contained: request.sandbox is .Some(_),
     }
 }
 

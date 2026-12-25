@@ -20,7 +20,7 @@ pub struct Report {
     ended: std.Vec<Ended> = std.Vec.new(),
     tools: std.Map<str, skep.readings.Tool> = std.Map.new(),
     storage: Option<skep.storage.Storage> = .None,
-    takes: Option<Takes> = .None,
+    takes: Option<skep.orders.Takes> = .None,
 }
 
 @derive(std.Json)
@@ -65,15 +65,6 @@ pub struct Ended {
     killed: bool = false,
 }
 
-/// The jobs a machine runs for others.
-@derive(std.Json)
-pub struct Takes {
-    projects: std.Vec<str> = std.Vec.new(),
-    ram: Option<skep.Bytes> = .None,
-    cpus: Option<u64> = .None,
-    known: std.Map<str, std.Vec<str>> = std.Map.new(),
-}
-
 /// A machine that cannot be read says so, and gives no number at all.
 pub fn report(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) -> Report needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } {
     try { read(sources, tools)? } catch {
@@ -95,6 +86,7 @@ fn read(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) -> Repor
         held: skep.holders.holders(sources),
         ended: ended(sources)?,
         tools: tools.clone(),
+        takes: skep.worker.takes(sources)?,
     }
     for gpu in skep.machine.gpus(sources)? { report.cards.push(Card { name: gpu.name.clone(), total: gpu.vram_total, free: gpu.vram_free }) }
     for one in skep.machine.disks(sources)? {

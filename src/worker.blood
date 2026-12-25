@@ -1,0 +1,321 @@
+namespace skep.worker
+
+/// What a machine keeps of a project between two jobs.
+@derive(std.Json)
+struct Known { project: str = "", commits: std.Vec<str> = std.Vec.new() }
+
+const STEP: u64 = 200000000;
+const GIVE_UP_AFTER: u64 = 60;
+const BEAT: u64 = 5;
+
+fn refused(why: str) -> skep.run.Refused { skep.run.Refused { why: why.clone() } }
+
+fn unusable(error: std.sys.IoError) -> skep.run.Refused { skep.run.Refused { why: "${error}" } }
+
+fn bad_file(error: skep.store.BadFile) -> skep.run.Refused {
+    let skep.store.BadFile.Unusable { path, why } = error
+    skep.run.Refused { why: "${path}: ${why}" }
+}
+
+fn rest(sources: skep.Sources) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.Duration { ns: std.num.min(STEP, sources.poll).to_i64() }) }
+
+fn places(sources: skep.Sources) -> str fails { skep.store.BadFile } { "${sources.state_folder()?}/work" }
+
+pub fn takes(sources: skep.Sources) -> Option<skep.orders.Takes> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let jobs = skep.settings.settings(sources)?.jobs
+    if jobs.projects.is_empty() { return .None }
+    let takes = skep.orders.Takes { projects: jobs.projects.clone(), ram: jobs.ram, cpus: jobs.cpus }
+    let folder = places(sources)?
+    let found = std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => return .Some(takes) }
+    for place in found {
+        let known = skep.store.read<Known>("${folder}/${place.name}", "known", Known {}) catch { _ => continue }
+        if known.project != "" && skep.project.accepts(jobs.projects, known.project) { takes.known.insert(known.project, known.commits.clone()) }
+    }
+    .Some(takes)
+}
+
+/// How many jobs of other machines go on at once. The hub gives up on one more after a minute.
+const MOST_JOBS: u64 = 32;
+
+/// Takes jobs of the other machines until it is stopped, each beside the others.
+pub fn keep_working(sources: skep.Sources, link: skep.agent.Link) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, skep.machine.Disks } {
+    while !is_open(sources) { pause(sources) catch { std.tasks.Cancelled { .. } => return () } }
+    let asking = std.sync.Mutex.new(())
+    scope {
+        let hands = std.Vec.new<std.tasks.Task<(), std.tasks.NoError>>()
+        for _ in 0..MOST_JOBS { hands.push(fork { keep_taking(sources, link, asking) }) }
+        std.Vec.drain_with(move hands, { move hand => std.tasks.Task.join_ok(move hand) })
+    }
+    let _ = std.sync.Mutex.into_inner(move asking)
+}
+
+fn is_open(sources: skep.Sources) -> bool needs { std.sys.Fs } { try { !skep.settings.settings(sources)?.jobs.projects.is_empty() } catch { _ => false } }
+
+fn pause(sources: skep.Sources) needs { std.tasks.Tasks } fails { std.tasks.Cancelled } { std.tasks.sleep(std.time.Duration { ns: (sources.poll * 10).to_i64() })? }
+
+/// Only one asks the hub at a time.
+fn keep_taking(sources: skep.Sources, link: skep.agent.Link, asking: std.sync.Mutex<()>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, skep.machine.Disks } {
+    while !std.tasks.scope_cancelled() {
+        let found = asking.with({ mut _one => wait_for_order(sources, link) })
+        if found is .Some(order) { work(sources, link, order) }
+    }
+}
+
+fn wait_for_order(sources: skep.Sources, link: skep.agent.Link) -> Option<skep.orders.Order> needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
+    while !std.tasks.scope_cancelled() {
+        if is_open(sources) {
+            let is_reached = true
+            let order: Option<skep.orders.Order> = next(sources, link) catch { _ => { is_reached = false; .None } }
+            if is_reached { return order }
+        }
+        pause(sources) catch { std.tasks.Cancelled { .. } => break }
+    }
+    .None
+}
+
+/// The next job for this machine, once the hub has one or is tired of waiting.
+pub fn next(sources: skep.Sources, link: skep.agent.Link) -> Option<skep.orders.Order> needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+    let answer = skep.agent.call(sources, link, "/api/work", .Nothing, .None, .Seconds { most: 40 }) catch { error => fail refused(error.text()) }
+    std.json.decode<Option<skep.orders.Order>>(std.text.from_utf8_lossy(answer.view_of())) catch { std.json.Bad { .. } => fail refused("${link.url}: this is not the answer of a hub") }
+}
+
+/// Does one job, and tells the hub what it writes and how it ends.
+pub fn work(sources: skep.Sources, link: skep.agent.Link, order: skep.orders.Order) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, skep.machine.Disks } {
+    let project = order.snapshot.project
+    if !skep.project.is_project(project) || order.id == "" || order.id.contains("/") || order.id.contains(".") { return skep.run.say("the hub sent a job that cannot be read") }
+    skep.run.say("job of ${project} from ${skep.on_one_line(order.from)}")
+    try {
+        let place = "${places(sources)?}/${std.text.replace(project, "/", "~")}"
+        let folder = "${place}/jobs/${order.id}"
+        std.sys.Fs.make_dir_all(folder)?
+        defer std.sys.Fs.remove_tree(folder) ?? ()
+        let task = Task { sources: sources.clone(), link: link.clone(), order: order.clone(), place, folder: folder.clone(), log: "${folder}/log" }
+        std.sys.write_text(task.log, "")?
+        let state = std.sync.Mutex.new(State {})
+        scope {
+            let sending = fork { task.keep_sending(state) }
+            let end = task.carry_out(state) catch { skep.run.Refused { why } => skep.orders.End { code: 125, error: .Some(why) } }
+            task.write(state, skep.orders.END, std.json.encode(end))
+            state.with({ mut now => now.ended = true })
+            std.tasks.Task.join_ok(move sending)
+        }
+        let _ = std.sync.Mutex.into_inner(move state)
+    } catch {
+        std.sys.IoError { kind, path } => skep.run.say("${path}: ${kind}"),
+        skep.store.BadFile.Unusable { path, why } => skep.run.say("${path}: ${why}"),
+    }
+}
+
+/// `ended` once the last frame is written, `stopped` once nobody reads them any more.
+struct State { ended: bool = false, stopped: bool = false }
+
+struct Task { sources: skep.Sources, link: skep.agent.Link, order: skep.orders.Order, place: str, folder: str, log: str }
+
+fn is_stopped(state: std.sync.Mutex<State>) -> bool { state.with({ mut now => now.stopped }) }
+
+fn stop(state: std.sync.Mutex<State>) { state.with({ mut now => now.stopped = true }) }
+
+fn Task.write(task: Task, state: std.sync.Mutex<State>, kind: u8, bytes: [u8]) needs { std.sys.Fs } {
+    try {
+        let file = std.sys.Fs.open(task.log, .Append)?
+        defer std.sys.Fs.close(move file) ?? ()
+        std.sys.Fs.write_all(file, skep.orders.framed(kind, bytes).view_of())?
+    } catch { std.sys.IoError { .. } => stop(state) }
+}
+
+fn Task.keep_sending(task: Task, state: std.sync.Mutex<State>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let at = 0u64
+    let heard = std.sys.Clock.now()
+    loop {
+        let has_ended = state.with({ mut now => now.ended })
+        let chunk = task.read(at)
+        let is_last = has_ended && chunk.len() < skep.orders.MOST_CHUNK
+        let since = std.sys.Clock.now() - heard
+        if chunk.len() == 0 && !is_last && since < task.sources.poll * BEAT { rest(task.sources); continue }
+        let failed: Option<skep.web.Failed> = try { task.send(at, chunk, is_last)?; .None } catch { error => .Some(error) }
+        match failed {
+            .None => {
+                if is_last { return () }
+                at += chunk.len()
+                heard = std.sys.Clock.now()
+            },
+            .Some(.Lost { .. }) if since < task.sources.poll * GIVE_UP_AFTER => std.sys.Clock.sleep(std.time.Duration { ns: task.sources.poll.to_i64() }),
+            .Some(_) => return stop(state),
+        }
+    }
+}
+
+fn Task.read(task: Task, at: u64) -> std.bytes.Bytes needs { std.sys.Fs } {
+    let chunk = std.bytes.Bytes.new()
+    try {
+        let file = std.sys.Fs.open(task.log, .Read)?
+        defer std.sys.Fs.close(move file) ?? ()
+        while chunk.len() < skep.orders.MOST_CHUNK {
+            if std.sys.Fs.read_at(file, at + chunk.len(), skep.orders.MOST_CHUNK - chunk.len(), mut chunk)? == 0 { break }
+        }
+    } catch { std.sys.IoError { .. } => () }
+    chunk
+}
+
+fn Task.send(task: Task, at: u64, chunk: std.bytes.Bytes, is_last: bool) needs { std.sys.Fs, std.sys.Process } fails { skep.web.Failed } {
+    let part = "${task.folder}/log.part"
+    std.sys.Fs.write_os(std.path.OsPath.from_str(part), std.bytes.Bytes.into_vec(chunk.clone())) catch { std.sys.IoError { kind, path } => fail skep.web.Failed.Lost { text: "${path}: ${kind}" } }
+    let end = if is_last { "&end=1" } else { "" }
+    let _ = skep.agent.call(task.sources, task.link, "/api/jobs/${task.order.id}/log?at=${at}${end}", .File { path: part }, .None, .Seconds { most: 30 })?
+}
+
+fn Task.call(task: Task, what: str, send: skep.web.Send, save: Option<str>) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+    let _ = skep.agent.call(task.sources, task.link, "/api/jobs/${task.order.id}/${what}", send, save, .WhileItMoves) catch { error => fail refused(error.text()) }
+}
+
+fn Task.carry_out(task: Task, state: std.sync.Mutex<State>) -> skep.orders.End needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { skep.run.Refused } {
+    let jobs = skep.settings.settings(task.sources) catch { error => fail bad_file(error) }
+    let jobs = jobs.jobs.clone()
+    let (order, project) = (task.order.clone(), task.order.snapshot.project.clone())
+    if !skep.project.accepts(jobs.projects, project) { fail refused("this machine does not take jobs of ${project}") }
+    if jobs.ram is .Some(most) { if order.ram > most { fail refused("this machine gives a job ${most} of RAM at most") } }
+    let bring = std.Vec.new<str>()
+    for path in order.bring { bring.push(skep.project.below(path)?) }
+
+    let lock = std.sys.Fs.open("${task.place}/lock", .ReadWriteCreate) catch { error => fail unusable(error) }
+    defer std.sys.Fs.close(move lock) ?? ()
+    task.take_turn(state, lock)?
+    let names = std.text.split(project, "/")
+    let sandbox = skep.sandbox.Sandbox {
+        code: "${task.place}/code/${names[names.len() - 1]}",
+        folder: skep.project.below(order.snapshot.folder)?,
+        home: "${task.place}/home",
+        network: jobs.network,
+        gpu: order.vram.count > 0,
+    }
+    for path in jobs.read { sandbox.read.push(skep.settings.at_home(task.sources, path)) }
+    std.sys.Fs.make_dir_all(sandbox.home) catch { error => fail unusable(error) }
+    task.fetch(sandbox.code)?
+
+    let cpus = order.cpus
+    if jobs.cpus is .Some(most) {
+        let here = skep.machine.threads(task.sources) catch { error => fail bad_file(error) }
+        cpus = std.num.min(most, if cpus == 0 { here.len() } else { cpus })
+    }
+    let code = task.run(state, sandbox, cpus)?
+    if bring.is_empty() { return skep.orders.End { code } }
+    let is_whole = task.give_back(state, sandbox, bring)?
+    if is_whole { return skep.orders.End { code, files: true } }
+    skep.orders.End { code: if code == 0 { 125 } else { code }, error: .Some("not everything could be brought back"), files: true }
+}
+
+/// Waits until no other job of this project runs here, since they share its folder.
+fn Task.take_turn(task: Task, state: std.sync.Mutex<State>, lock: std.os.Fd) needs { std.sys.Fs, std.sys.Clock } fails { skep.run.Refused } {
+    let is_told = false
+    loop {
+        let is_mine = try { std.sys.Fs.lock(lock, .ExclusiveNonBlocking)?; true } catch {
+            std.sys.IoError { kind: .WouldBlock, .. } => false,
+            error => fail unusable(error),
+        }
+        if is_mine { return () }
+        if is_stopped(state) { fail refused("stopped") }
+        if !is_told { task.write(state, skep.orders.ERR, "skep: waiting for another job of this project on ${task.order.on}\n") }
+        is_told = true
+        rest(task.sources)
+    }
+}
+
+fn Task.fetch(task: Task, code: str) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+    let pack = "${task.folder}/code"
+    task.call("code", .Nothing, .Some(pack.clone()))?
+    let known = "${task.place}/known.json"
+    std.sys.Fs.remove(known) ?? ()
+    let snapshot = task.order.snapshot
+    skep.project.unpack(task.sources, code, pack, snapshot)?
+    std.sys.Fs.remove(pack) ?? ()
+    let commits = Known { project: snapshot.project.clone(), commits: [snapshot.head.clone(), snapshot.files.clone()].to_vec() }
+    std.sys.write_text(known, std.json.encode(commits)) catch { error => fail unusable(error) }
+}
+
+fn Task.run(task: Task, state: std.sync.Mutex<State>, sandbox: skep.sandbox.Sandbox, cpus: u64) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { skep.run.Refused } {
+    let order = task.order
+    let command = std.sys.command("nice")
+    let words = [
+        "-n", "10", task.sources.program.clone(), "run", "--ram", order.ram.as_option(), "--vram", order.vram.as_option(),
+        "--disk", order.disk.as_option(), "--cpus", "${cpus}", "--sandbox", std.json.encode(sandbox),
+    ].to_vec()
+    if order.alone { words.push("--alone") }
+    if order.max_wait is .Some(wait) {
+        words.push("--max-wait")
+        words.push("${wait}s")
+    }
+    words.push("--")
+    for word in words { std.sys.arg(mut command, word) }
+    for word in order.command { std.sys.arg(mut command, word) }
+    std.sys.in_dir(mut command, "${sandbox.code}/${sandbox.folder}")
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: false, reset_sigpipe: true }
+    let child = std.sys.spawn_io(command, options) catch { error => fail unusable(error) }
+    let why = ""
+    let code = task.follow(state, mut child, sandbox.code) catch { skep.run.Refused { why: said } => { why = said; 125u8 } }
+    if why != "" {
+        std.sys.IoChild.abort(move child)
+        fail refused(why)
+    }
+    let _ = std.sys.IoChild.close_exit(move child) catch { std.sys.IoError { .. } => std.sys.Exit.Unknown }
+    code
+}
+
+/// Passes on what the job writes until it ends, unless nobody wants it or it fills the disk.
+fn Task.follow(task: Task, state: std.sync.Mutex<State>, mut child: std.sys.IoChild, code: str) -> u8 needs { std.sys.Fs, std.sys.Clock, skep.machine.Disks } fails { skep.run.Refused } {
+    let keep = skep.settings.settings(task.sources) catch { error => fail bad_file(error) }
+    let kinds = [skep.orders.OUT, skep.orders.ERR]
+    let is_open = [true, true]
+    let looked: Option<u64> = .None
+    loop {
+        if is_stopped(state) { fail refused("stopped") }
+        let now = std.sys.Clock.now()
+        if looked is .None || now - (looked ?? 0) >= STEP {
+            let space = skep.machine.Disks.space(code) catch { error => fail bad_file(error) }
+            let kept = keep.keep_free.disk_of(space.total)
+            if space.free < kept { fail refused("stopped, only ${space.free} of disk is left and ${kept} is kept free") }
+            looked = .Some(now)
+        }
+        if !is_open[0] && !is_open[1] {
+            let exit = child.wait_within(std.num.min(STEP, task.sources.poll)) catch { error => fail unusable(error) }
+            match exit {
+                .None => continue,
+                .Some(.Code { code }) => return code,
+                .Some(.Signal { number }) => return 128 + number,
+                .Some(.Unknown) => return 125,
+            }
+        }
+        let is_quiet = true
+        for index in 0..2 {
+            if !is_open[index] { continue }
+            let bytes = std.bytes.Bytes.new()
+            let within: u64 = if is_quiet && (index == 1 || !is_open[1]) { 20000000 } else { 0 }
+            let size: Option<u64> = try {
+                .Some(if index == 0 { child.read_stdout_within(mut bytes, within)? } else { child.read_stderr_within(mut bytes, within)? })
+            } catch {
+                std.sys.IoError { kind: .TimedOut, .. } => .None,
+                error => fail unusable(error),
+            }
+            if bytes.len() > 0 {
+                task.write(state, kinds[index], bytes.view_of())
+                is_quiet = false
+            } else if size == .Some(0) { is_open[index] = false }
+        }
+    }
+}
+
+/// Sends what was asked for, packed from inside the sandbox, and says whether all of it was there.
+fn Task.give_back(task: Task, state: std.sync.Mutex<State>, sandbox: skep.sandbox.Sandbox, bring: std.Vec<str>) -> bool needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+    let sandbox = skep.sandbox.Sandbox { network: false, gpu: false, ..sandbox.clone() }
+    let path = "${task.folder}/files"
+    let words = ["tar", "-czf", "-", "--"].to_vec()
+    for one in bring { words.push(one.clone()) }
+    let held = sandbox.hold(task.sources, words)?
+    let command = std.sys.command(held[0])
+    for index in 1..held.len() { std.sys.arg(mut command, held[index]) }
+    std.sys.in_dir(mut command, "${sandbox.code}/${sandbox.folder}")
+    command.stdout = .File { path: path.clone() }
+    let packed = std.sys.Process.run_status(command) catch { error => fail unusable(error) }
+    task.write(state, skep.orders.ERR, packed.stderr)
+    task.call("files", .File { path }, .None)?
+    packed.status is .Code { code: 0 }
+}

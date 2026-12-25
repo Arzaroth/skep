@@ -1,0 +1,142 @@
+namespace skep.remote
+
+const GIVE_UP_AFTER: u64 = 60;
+
+@derive(std.Json)
+struct Chosen { id: str, machine: str, known: Option<std.Vec<str>> = .None }
+
+/// What a job on another machine is sent with. `spare` is a folder only this command uses.
+struct Sending { sources: skep.Sources, link: skep.agent.Link, folder: str, spare: str }
+
+fn refused(why: str) -> skep.run.Refused { skep.run.Refused { why: why.clone() } }
+
+fn unusable(error: std.sys.IoError) -> skep.run.Refused { skep.run.Refused { why: "${error}" } }
+
+/// Runs a command on another machine of the hub, with this project and its output here.
+pub fn send(sources: skep.Sources, folder: str, order: skep.orders.Order) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { skep.run.Refused } {
+    let link = skep.agent.link(sources) catch { skep.agent.Unlinked { why } => fail refused(why) }
+    for path in order.bring { let _ = skep.project.below(path)? }
+    let state = sources.state_folder() catch { skep.store.BadFile.Unusable { path, why } => fail refused("${path}: ${why}") }
+    let spare = "${state}/sending/${std.sys.Process.pid()}"
+    std.sys.Fs.remove_tree(spare) ?? ()
+    std.sys.Fs.make_dir_all(spare) catch { error => fail unusable(error) }
+    defer std.sys.Fs.remove_tree(spare) ?? ()
+    Sending { sources: sources.clone(), link, folder: folder.clone(), spare: spare.clone() }.send(order)?
+}
+
+fn Sending.send(sending: Sending, order: skep.orders.Order) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { skep.run.Refused } {
+    let work = skep.project.snapshot(sending.sources, sending.folder, "${sending.spare}/index")?
+    let order = skep.orders.Order { snapshot: work.snapshot.clone(), ..order.clone() }
+    let answer = sending.call("/api/jobs", .Text { text: std.json.encode(order) })?
+    let chosen = std.json.decode<Chosen>(std.text.from_utf8_lossy(answer.view_of())) catch { std.json.Bad { .. } => fail refused("${sending.link.url}: this is not the answer of a hub") }
+    let job = "/api/jobs/${chosen.id}"
+    defer { let _ = sending.call("${job}/stop", .Text { text: "{}" }) catch { _ => std.bytes.Bytes.new() } }
+    let end = sending.follow(work, chosen, job)?
+    if end.files { sending.bring(job, order.bring)? }
+    if end.error is .Some(error) { skep.run.say("${chosen.machine}: ${error}") }
+    end.code
+}
+
+fn Sending.follow(sending: Sending, work: skep.project.Work, chosen: Chosen, job: str) -> skep.orders.End needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { skep.run.Refused } {
+    let file = "${sending.spare}/code"
+    skep.project.pack(sending.sources, work, chosen.known ?? std.Vec.new<str>(), file)?
+    let _ = sending.call("${job}/code", .File { path: file }, .None, .WhileItMoves)?
+    let changed = if work.changed == 0 { "" } else if work.changed == 1 { " with 1 changed file" } else { " with ${work.changed} changed files" }
+    skep.run.say("sent to ${chosen.machine}${changed}")
+
+    let at = 0u64
+    let waiting = std.bytes.Bytes.new()
+    let heard = std.sys.Clock.now()
+    loop {
+        let bytes: Option<std.bytes.Bytes> = try { .Some(sending.link_call("${job}/log?from=${at}", .Nothing, .None, .Seconds { most: 40 })?) } catch {
+            skep.web.Failed.Refused { text } => fail refused(text),
+            skep.web.Failed.Lost { text } => {
+                if std.sys.Clock.now() - heard >= sending.sources.poll * GIVE_UP_AFTER { fail refused(text) }
+                .None
+            },
+        }
+        if bytes is .Some(found) {
+            at += found.len()
+            waiting.push_bytes(found.view_of())
+            heard = std.sys.Clock.now()
+        } else { std.sys.Clock.sleep(std.time.Duration { ns: sending.sources.poll.to_i64() }) }
+        let read = 0u64
+        while skep.orders.next_frame(waiting, mut read) is .Some(frame) {
+            if frame.kind == skep.orders.END {
+                return std.json.decode<skep.orders.End>(std.text.from_utf8_lossy(frame.bytes.view_of())) catch { std.json.Bad { .. } => fail refused("${chosen.machine} did not say how the job ended") }
+            }
+            try {
+                if frame.kind == skep.orders.OUT { std.sys.Stdio.write_out(frame.bytes.view_of())? } else { std.sys.Stdio.write_err_bytes(frame.bytes.view_of())? }
+            } catch { std.sys.IoError { kind, .. } => fail refused("cannot show the output: ${kind}") }
+        }
+        let rest = std.bytes.Bytes.new()
+        rest.push_bytes(waiting.view_range(read, waiting.len()))
+        waiting = rest
+    }
+}
+
+fn Sending.link_call(sending: Sending, path: str, send: skep.web.Send, save: Option<str>, wait: skep.web.Wait) -> std.bytes.Bytes needs { std.sys.Fs, std.sys.Process } fails { skep.web.Failed } {
+    skep.agent.call(sending.sources, sending.link, path, send, save, wait)?
+}
+
+fn Sending.call(sending: Sending, path: str, send: skep.web.Send, save: Option<str> = .None, wait: skep.web.Wait = skep.web.Wait.Seconds { most: 20 }) -> std.bytes.Bytes needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+    sending.link_call(path, send, save, wait) catch { error => fail refused(error.text()) }
+}
+
+/// Puts what the job made where it was asked for, and nothing else.
+fn Sending.bring(sending: Sending, job: str, wanted: std.Vec<str>) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+    let file = "${sending.spare}/files"
+    let _ = sending.call("${job}/files", .Nothing, .Some(file.clone()), .WhileItMoves)?
+    let beside = "${sending.folder}/.skep-${std.sys.Process.pid()}"
+    std.sys.Fs.make_dir_all(beside) catch { error => fail unusable(error) }
+    defer std.sys.Fs.remove_tree(beside) ?? ()
+    let command = std.sys.command("tar")
+    for word in ["-xzf", file, "-C", beside.clone()] { std.sys.arg(mut command, word) }
+    let done = std.sys.Process.run_status(command) catch { error => fail unusable(error) }
+    if !(done.status is .Code { code: 0 }) { fail refused("cannot unpack the results: ${std.text.trim(done.stderr)}") }
+    for path in wanted {
+        let path = skep.project.below(path)?
+        if kind_of("${beside}/${path}") is .Some(_) { move_in(beside, sending.folder, path)? }
+    }
+}
+
+/// Moves one path from the unpacked results into the project, through plain folders only.
+pub fn move_in(from: str, to: str, path: str) needs { std.sys.Fs } fails { skep.run.Refused } {
+    let (from, to) = (from.clone(), to.clone())
+    if path != "" {
+        for part in std.text.split(path, "/") {
+            if kind_of(from) is .Some(.Symlink) { fail refused("${path} came back as a link") }
+            make_plain(to)?
+            from = "${from}/${part}"
+            to = "${to}/${part}"
+        }
+    }
+    merge(from, to)?
+}
+
+fn kind_of(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } { try { .Some(std.sys.Fs.stat(path)?.kind) } catch { std.sys.IoError { .. } => .None } }
+
+fn merge(from: str, to: str) needs { std.sys.Fs } fails { skep.run.Refused } {
+    try {
+        if !(std.sys.Fs.stat(from)?.kind is .Dir) { return std.sys.Fs.rename(from, to)? }
+        make_plain(to)?
+        let found = std.sys.Fs.list_lossless(from)?
+        for name in found.invalid {
+            let (new, old) = (std.path.OsPath.from_str(from).join(name.view_of()), std.path.OsPath.from_str(to).join(name.view_of()))
+            if std.sys.Fs.stat_os(new)?.kind is .Dir && std.sys.Fs.exists_os(old)? { fail refused("${old.display_safe()} is already there, and its name is not UTF-8") }
+            std.sys.Fs.rename_os(new, old)?
+        }
+        for one in found.entries { merge("${from}/${one.name}", "${to}/${one.name}")? }
+    } catch {
+        std.sys.IoError { kind, path } => fail unusable(std.sys.io(kind, path)),
+        skep.run.Refused { why } => fail refused(why),
+    }
+}
+
+fn make_plain(folder: str) needs { std.sys.Fs } fails { skep.run.Refused } {
+    match kind_of(folder) {
+        .Some(.Dir) => (),
+        .Some(_) => fail refused("${folder} is not a plain folder, so results are not put there"),
+        .None => std.sys.Fs.create_dir_mode(folder, 511) catch { error => fail unusable(error) },
+    }
+}

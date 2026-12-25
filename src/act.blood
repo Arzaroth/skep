@@ -134,15 +134,34 @@ fn fits(asked: Fits, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.s
 }
 
 fn run(asked: Run, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, skep.machine.Disks } fails { Failure } {
+    let max_wait: Option<u64> = if asked.max_wait is .Some(time) { .Some(time.seconds) } else { .None }
+    if asked.on is .Some(on) {
+        let order = skep.orders.Order {
+            on: on.clone(),
+            command: asked.command.clone(),
+            bring: asked.bring.clone(),
+            ram: asked.ram.bytes,
+            vram: asked.vram.bytes,
+            disk: asked.disk.bytes,
+            cpus: asked.cpus,
+            alone: asked.alone,
+            max_wait,
+        }
+        let code = skep.remote.send(sources, ".", order) catch { skep.run.Refused { why } => fail Failure { text: why, code: 125 } }
+        return .Reply { text: "", code }
+    }
     let request = skep.run.Request {
         ram: asked.ram.bytes,
         vram: asked.vram.bytes,
         disk: asked.disk.bytes,
-        path: asked.path.clone(),
+        path: if asked.path is .Some(folder) { folder.clone() } else { "." },
         cpus: asked.cpus,
         alone: asked.alone,
-        max_wait: if asked.max_wait is .Some(time) { .Some(time.seconds) } else { .None },
+        max_wait,
         command: asked.command.clone(),
+    }
+    if asked.sandbox is .Some(text) {
+        request.sandbox = .Some(std.json.decode<skep.sandbox.Sandbox>(text) catch { std.json.Bad { .. } => fail Failure { text: "this is not a sandbox", code: 2 } })
     }
     let started = skep.run.start(request, sources) catch {
         skep.run.Refused { why } => fail Failure { text: why, code: 125 },

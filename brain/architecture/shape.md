@@ -23,8 +23,8 @@ The binary is written in Rust and is being
 [rewritten in Blood](../decisions/DEC-20261225-a090fc-blood-port.md). Both are in
 `src/`, one `.blood` file next to the `.rs` file it replaces. The Blood one has
 `machine`, `fits`, `run`, `queue`, `reserve`, `release`, `sizes`, `storage`,
-`join`, `agent` and `drift`, on Linux. Its `agent` reports to the hub but takes no
-jobs from other machines. It is not released.
+`join`, `agent` and `drift`, on Linux. It sends jobs to other machines and takes
+theirs, through a hub of the Rust version. It is not released.
 
 ## Sources
 
