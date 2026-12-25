@@ -20,7 +20,7 @@ A machine shows its RAM as a honeycomb where every cell is the same amount, its 
 
 **Where** `web/**`, `build.rs`, `.gitignore`, `src/hub/mod.rs`, `icon.svg`, `.github/page.png`, `.mise.toml`, `.repo/test`, `.repo/lint`
 
-**Tests** `web/tests.test.ts` covers the comb, the chart lines, the addresses, the state of the tools and the ban on HTML. The Svelte checker covers the types and accessibility warnings. `tests/cli/hub.rs` checks that the hub serves the app, every file it asks for and each view.
+**Tests** `web/tests.test.ts` covers the comb, the chart lines, the addresses, the state of the tools, failed readings, a log out during a reading and the ban on HTML. The Svelte checker covers the types and accessibility warnings. `tests/cli/hub.rs` checks that the hub serves the app, every file it asks for and each view.
 
 **Evidence** The chart colours pass the colour-blindness and contrast checks on both backgrounds. The font is Familjen Grotesk under the SIL Open Font License, reduced to Latin letters.
 
