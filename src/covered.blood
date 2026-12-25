@@ -2,7 +2,7 @@ namespace skep.covered
 
 /// Runs the checks as a program, since `blood test` builds without line information. It links the
 /// real program without running it, so that code no check reaches still counts.
-fn checks() needs { std.sys.Host, skep.machine.LibcDisks } fails { skep.BadSize, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
+fn checks() needs { std.sys.Host, skep.machine.LibcDisks, skep.enter.LibcThreads } fails { skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
     if std.os.args().len() > 0 { provide { skep.machine.Disks.Live } { return skep.run()? } }
     skep.checks.reads_sizes_in_binary_units()?
     skep.checks.refuses_what_could_be_misread()?
@@ -26,7 +26,7 @@ fn checks() needs { std.sys.Host, skep.machine.LibcDisks } fails { skep.BadSize,
     skep.settings.a_home_folder_is_filled_in()
     skep.sizes.suggests_the_largest_peak_with_a_quarter_more()
     skep.sizes.suggests_more_after_a_kill_until_a_larger_run_lives()
-    for number in 0..30 {
+    for number in 0..33 {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         match number {
@@ -59,11 +59,14 @@ fn checks() needs { std.sys.Host, skep.machine.LibcDisks } fails { skep.BadSize,
             26 => skep.checks.jobs_share_the_threads_the_disk_and_the_machine(tmp)?,
             27 => skep.checks.a_job_gets_the_freest_card_and_counts_what_it_uses_there(tmp)?,
             28 => skep.checks.an_owner_who_keeps_the_machine_holds_every_job(tmp)?,
+            29 => skep.checks.a_job_leaves_the_size_it_reached_for_the_next_one(tmp)?,
+            30 => skep.checks.a_job_that_cannot_be_watched_still_runs(tmp)?,
+            31 => skep.checks.a_watched_job_names_its_watcher(tmp)?,
             _ => provide { skep.checks.SomeDisks } { skep.checks.a_disk_is_named_after_its_shortest_folder(tmp)? },
         }
     }
 }
 
-pub fn main() needs { std.sys.Host } fails { skep.BadSize, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
-    provide { skep.machine.LibcDisks } { checks()? }
+pub fn main() needs { std.sys.Host } fails { skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
+    provide { skep.machine.LibcDisks, skep.enter.LibcThreads } { checks()? }
 }

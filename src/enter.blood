@@ -1,0 +1,101 @@
+namespace skep.enter
+
+@repr(C)
+@derive(Copy)
+pub struct Mask { words: [u64; 16] }
+
+pub extern service LibcThreads {
+    fn sched_setaffinity(process: i32, size: u64, mask: Mask) -> i32 fails { std.os.Errno } = "sched_setaffinity";
+}
+
+fn pin(threads: std.Vec<u64>) needs { LibcThreads } fails { std.os.Errno } {
+    let mask = Mask { words: [0; 16] }
+    for thread in threads { if thread < 1024 { mask.words[thread / 64] = mask.words[thread / 64] | (1u64 << (thread % 64)) } }
+    let _ = LibcThreads.sched_setaffinity(0, 128, mask)?
+}
+
+/// Runs inside the memory limit, just before the command replaces this process.
+pub fn enter(sources: skep.Sources, threads: std.Vec<u64>, words: std.Vec<str>) -> skep.run.Next needs { std.sys.Process, std.sys.Stdio, LibcThreads } {
+    if threads.len() > 0 { pin(threads) catch { std.os.Errno { code } => say("cannot keep this job on its threads: error ${code}") } }
+    let watch = quiet(sources, "__watch", "${std.sys.Process.pid()}")
+    let is_watched = try { std.sys.Process.run_status(watch)?.status is .Code { code: 0 } } catch { std.sys.IoError { .. } => false }
+    if !is_watched { say("cannot watch this job, its size will not be recorded") }
+    skep.run.Next { words: words.clone() }
+}
+
+fn say(line: str) needs { std.sys.Stdio } { skep.run.say(line) }
+
+fn quiet(sources: skep.Sources, action: str, word: str) -> std.sys.Command {
+    let command = std.sys.command(sources.program)
+    std.sys.arg(mut command, action)
+    std.sys.arg(mut command, word)
+    std.sys.in_dir(mut command, "/")
+    command.stdout = .Null
+    command.stderr = .Null
+    command
+}
+
+/// Starts the process that follows a job, in its own session, and writes it down with the job.
+pub fn watch(sources: skep.Sources, pid: u32) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused, skep.store.BadFile } {
+    let .Some(started) = skep.queue.started(sources, pid) else { fail skep.run.Refused { why: "cannot read when the job started" } }
+    let wanted = skep.queue.Process { pid, started }
+    let found = skep.queue.update(sources, { jobs => the_job(jobs, wanted) })?
+    let .Some(job) = found else { fail skep.run.Refused { why: "the job is not in the queue" } }
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+    let watcher = try {
+        let child = std.sys.spawn_io(quiet(sources, "__follow", std.json.encode(job)), options)?
+        match child.detach() {
+            .Ok { value } => value,
+            .Err { error } => {
+                let std.sys.IoDetachError { child: kept, error: _ } = move error
+                std.sys.IoChild.abort(move kept)
+                0u32
+            },
+        }
+    } catch { std.sys.IoError { kind, .. } => fail skep.run.Refused { why: "cannot follow the job: ${kind}" } }
+    let .Some(since) = skep.queue.started(sources, watcher) else { fail skep.run.Refused { why: "cannot read when the watcher started" } }
+    skep.queue.update(sources, { mut jobs =>
+        for index in 0..jobs.len() {
+            if jobs[index].job.pid == pid && jobs[index].job.started == started { jobs[index].job.watcher = .Some(skep.queue.Process { pid: watcher, started: since }) }
+        }
+    })?
+}
+
+fn the_job(jobs: std.Vec<skep.queue.Entry>, wanted: skep.queue.Process) -> Option<skep.queue.Job> {
+    for entry in jobs { if entry.job.pid == wanted.pid && entry.job.started == wanted.started { return .Some(entry.job.clone()) } }
+    .None
+}
+
+/// Measures a job until nothing of it is left, then writes down what it used.
+pub fn follow(sources: skep.Sources, text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { skep.run.Refused, skep.store.BadFile } {
+    let job = std.json.decode<skep.queue.Job>(text) catch { std.json.Bad { .. } => fail skep.run.Refused { why: "this is not a job" } }
+    let me = std.sys.Process.pid()
+    if skep.queue.started(sources, me) is .Some(since) { job.watcher = .Some(skep.queue.Process { pid: me, started: since }) }
+    let group = skep.queue.group(sources, job)
+    let since = std.sys.Clock.now()
+    let peak = skep.queue.ram_used(sources, job)
+    let took: Option<u64> = .None
+    loop {
+        if skep.queue.started(sources, job.pid) != .Some(job.started) {
+            if took is .None { took = .Some(std.sys.Clock.now() - since) }
+            if !has_others(group, me) { break }
+        }
+        std.sys.Clock.sleep(std.time.Duration { ns: std.num.min(sources.poll, 200000000).to_i64() })
+        let now = skep.queue.ram_used(sources, job)
+        if now > peak { peak = now }
+    }
+    let was_killed = if group is .Some(folder) {
+        let events = std.sys.Fs.read_text("${folder}/memory.events") catch { _ => "" }
+        (skep.queue.field(events, "oom_kill ") ?? 0) > 0
+    } else { false }
+    let time = took ?? 0
+    if !was_killed && (peak.count == 0 || time < std.num.min(sources.poll * 2, 2000000000)) { return () }
+    skep.sizes.record(sources, job, skep.sizes.Run { peak, asked: job.ram, killed: was_killed, seconds: time / 1000000000, ended: skep.settings.now() })?
+}
+
+fn has_others(group: Option<str>, me: u32) -> bool needs { std.sys.Fs } {
+    let .Some(folder) = group else { return false }
+    let members = std.sys.Fs.read_text("${folder}/cgroup.procs") catch { _ => "" }
+    for pid in std.text.lines(members) { if pid != "${me}" { return true } }
+    false
+}

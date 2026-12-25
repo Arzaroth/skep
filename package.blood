@@ -1,1 +1,1 @@
-Package { name: "skep", entry: "skep.main", deps: [Dep { name: "toml", source: .Blood }], ffi: .Some { value: Ffi { symbols: ["statvfs"] } } }
+Package { name: "skep", entry: "skep.main", deps: [Dep { name: "toml", source: .Blood }], ffi: .Some { value: Ffi { symbols: ["statvfs", "sched_setaffinity"] } } }

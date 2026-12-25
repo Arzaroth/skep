@@ -1,0 +1,25 @@
+namespace skep
+
+test "a job leaves the size it reached for the next one" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_job_leaves_the_size_it_reached_for_the_next_one(tmp)?
+    }
+}
+
+test "a job that cannot be watched still runs" {
+    provide { std.sys.Host, skep.enter.LibcThreads } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_job_that_cannot_be_watched_still_runs(tmp)?
+    }
+}
+
+test "a watched job names its watcher" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_watched_job_names_its_watcher(tmp)?
+    }
+}

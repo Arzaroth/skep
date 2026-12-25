@@ -1,0 +1,85 @@
+namespace skep.checks
+
+/// Every wait is two seconds. After the first one the job has ended, after the second one nothing of
+/// it is left.
+layer Ends(folder: str, me: u32): std.sys.Clock needs { std.sys.Fs } {
+    fn now() -> u64 { waits(folder) * 2000000000 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 1000000000000 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(_d: std.time.Duration) {
+        let count = waits(folder) + 1
+        std.sys.write_text("${folder}/waits", "${count}") ?? ()
+        if count == 1 {
+            std.sys.write_text("${folder}/cgroup/skep-42-7.scope/memory.stat", "anon 1024\nshmem 0\n") ?? ()
+            std.sys.Fs.remove_tree("${folder}/proc/42") ?? ()
+        } else {
+            std.sys.write_text("${folder}/cgroup/skep-42-7.scope/cgroup.procs", "${me}\n") ?? ()
+        }
+    }
+}
+
+fn waits(folder: str) -> u64 needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("${folder}/waits") catch { _ => return 0 }
+    std.num.parse_u64(text) ?? 0
+}
+
+fn the_job() -> str {
+    std.json.encode(skep.queue.Job { pid: 42, started: 7, ram: skep.Bytes.gib(8), vram: skep.Bytes.kib(0), running: true, folder: "/a", command: .Some(1) })
+}
+
+pub fn a_job_leaves_the_size_it_reached_for_the_next_one(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.run.Refused, skep.store.BadFile } {
+    let sources = host(tmp)?
+    let me = std.sys.Process.pid()
+    process(tmp, 42, "S", 7)?
+    uses(tmp, 42, 3 << 30)?
+    write(tmp, "proc/${me}/cgroup", "0::/skep-42-7.scope\n")?
+    write(tmp, "cgroup/skep-42-7.scope/cgroup.procs", "${me}\n43\n")?
+    let slow = skep.Sources { poll: 1000000000, ..sources.clone() }
+    provide { Ends(tmp.path(), me) } { skep.enter.follow(slow, the_job())? }
+    assert waits(tmp.path()) == 2
+    let run = skep.sizes.known(sources)?[0].runs[0]
+    assert run == skep.sizes.Run { peak: skep.Bytes.gib(3), asked: skep.Bytes.gib(8), killed: false, seconds: 2, ended: 1000 }
+
+    provide { Ends(tmp.path(), me) } { skep.enter.follow(slow, the_job())? }
+    assert skep.sizes.known(sources)?[0].runs.len() == 1
+    write(tmp, "cgroup/skep-42-7.scope/memory.events", "oom 1\noom_kill 1\n")?
+    provide { Ends(tmp.path(), me) } { skep.enter.follow(slow, the_job())? }
+    assert skep.sizes.known(sources)?[0].killed_at() == .Some(skep.Bytes.gib(8))
+    let said = try { skep.enter.follow(sources, "{}")?; "" } catch { skep.run.Refused { why } => why, skep.store.BadFile.Unusable { why, .. } => why }
+    assert said == "this is not a job"
+}
+
+pub fn a_job_that_cannot_be_watched_still_runs(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads } fails { std.sys.IoError, std.Malformed } {
+    let sources = host(tmp)?
+    for (program, told) in [("/bin/true", ""), ("/bin/false", "skep: cannot watch this job, its size will not be recorded\n"), ("/nonexistent/skep", "skep: cannot watch this job, its size will not be recorded\n")] {
+        provide { std.sys.Stdio.Capture } {
+            let next = skep.enter.enter(skep.Sources { program: program.clone(), ..sources.clone() }, std.Vec.new(), ["make", "all"].to_vec())
+            assert std.text.join(next.words, " ") == "make all"
+            assert std.sys.Stdio.CaptureControl.stderr_text()? == told
+        }
+    }
+    provide { std.sys.Stdio.Capture } {
+        let _ = skep.enter.enter(skep.Sources { program: "/bin/true", ..sources.clone() }, [999999u64].to_vec(), ["make"].to_vec())
+        assert std.sys.Stdio.CaptureControl.stderr_text()? == "skep: cannot keep this job on its threads: error 22\n"
+    }
+}
+
+fn refused(sources: skep.Sources, pid: u32) -> str needs { std.sys.Host } {
+    try { skep.enter.watch(sources, pid)?; "" } catch {
+        skep.run.Refused { why } => why,
+        skep.store.BadFile.Unusable { path, .. } => path,
+    }
+}
+
+pub fn a_watched_job_names_its_watcher(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.run.Refused, skep.store.BadFile } {
+    let sources = skep.Sources { processes: "/proc", program: "/bin/sleep", ..host(tmp)? }
+    let me = std.sys.Process.pid()
+    assert refused(sources, 4194305) == "cannot read when the job started"
+    assert refused(sources, me) == "the job is not in the queue"
+    let started = skep.queue.started(sources, me) ?? 0
+    queued(tmp, "[{\"pid\":${me},\"started\":${started},\"ram\":1,\"vram\":0,\"running\":true}]")?
+    assert refused(skep.Sources { program: "/nonexistent/skep", ..sources.clone() }, me).starts_with("cannot follow the job: ")
+    script(tmp, "bin/skep", "sleep 5")?
+    skep.enter.watch(skep.Sources { program: "${tmp.path()}/bin/skep", ..sources.clone() }, me)?
+    assert queue(tmp).contains("\"watcher\":[")
+}
