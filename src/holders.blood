@@ -1,0 +1,84 @@
+namespace skep.holders
+
+@derive(Eq, std.Json)
+pub struct Holder { name: str, ram: skep.Bytes }
+
+/// The processes that systemd or a container keeps together, named after the largest of them.
+pub struct Group { folder: str, program: str, pids: std.Vec<u32>, ram: skep.Bytes }
+
+fn unit(group: Group) -> str {
+    let ends = std.text.rsplit_once(group.folder, "/") catch { std.NotFound { .. } => return group.folder.clone() }
+    ends.after.clone()
+}
+
+fn Group.name(group: Group) -> str {
+    let unit = unit(group)
+    if unit.starts_with("docker-") || unit.starts_with("libpod-") { return "${group.program} in a container" }
+    if !unit.ends_with(".service") || unit.contains("@") { return group.program.clone() }
+    let name = unit[0..unit.len - 8].clone()
+    name.replace("\\x2d", "-")
+}
+
+/// Every group outside skep. One that ends while it is read is left out.
+pub fn groups(sources: skep.Sources) -> std.Vec<Group> needs { std.sys.Fs } {
+    let found = std.Vec.new<Group>()
+    let folders = [sources.cgroups.clone()].to_vec()
+    let next = 0u64
+    while next < folders.len() {
+        let folder = folders[next].clone()
+        next += 1
+        let entries = std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => continue }
+        for entry in entries { if entry.kind is .Dir && entry.name != "skep.slice" { folders.push("${folder}/${entry.name}") } }
+        if folder != sources.cgroups { if group(sources, folder) is .Some(one) { found.push(one.clone()) } }
+    }
+    found
+}
+
+fn group(sources: skep.Sources, folder: str) -> Option<Group> needs { std.sys.Fs } {
+    let members = std.sys.Fs.read_text("${folder}/cgroup.procs") catch { _ => return .None }
+    let pids = std.Vec.new<u32>()
+    let largest = 0u32
+    let most = 0u64
+    for line in std.text.lines(members) {
+        let pid = std.num.parse_u32(line) catch { _ => continue }
+        pids.push(pid)
+        let pages = resident(sources, pid)
+        if pages >= most { largest = pid; most = pages }
+    }
+    if pids.len() == 0 { return .None }
+    let program = std.sys.Fs.read_text("${sources.processes}/${largest}/comm") catch { _ => return .None }
+    let .Some(ram) = skep.queue.memory_of(folder) else { return .None }
+    .Some(Group { folder: folder.clone(), program: std.text.trim_end(program).clone(), pids, ram })
+}
+
+fn resident(sources: skep.Sources, pid: u32) -> u64 needs { std.sys.Fs } {
+    let sizes = std.sys.Fs.read_text("${sources.processes}/${pid}/statm") catch { _ => return 0 }
+    let fields = std.text.split(sizes, " ")
+    if fields.len() < 2 { return 0 }
+    std.num.parse_u64(fields[1]) ?? 0
+}
+
+/// What holds 512 MiB of memory or more outside skep: the five largest, by name.
+pub fn holders(sources: skep.Sources) -> std.Vec<Holder> needs { std.sys.Fs, skep.machine.Disks } {
+    let all = std.Vec.new<Holder>()
+    for group in groups(sources) { add(mut all, group.name(), group.ram) }
+    for (folder, used) in skep.machine.ram_folders(sources) { add(mut all, "files in ${folder}", used) }
+    all.sort_by_key({ one => one.name.clone() })
+    all.sort_by_key({ one => 18446744073709551615 - one.ram.count })
+    let named = std.Vec.new<Holder>()
+    for one in all { if one.ram >= skep.Bytes.mib(512) && named.len() < 5 { named.push(one.clone()) } }
+    named
+}
+
+fn add(mut all: std.Vec<Holder>, name: str, ram: skep.Bytes) {
+    for index in 0..all.len() {
+        if all[index].name == name { all[index].ram = all[index].ram.plus(ram); return () }
+    }
+    all.push(Holder { name: name.clone(), ram })
+}
+
+pub fn describe(holders: std.Vec<Holder>) -> str {
+    let texts = std.Vec.new<str>()
+    for one in holders { texts.push("${one.name} ${one.ram}") }
+    skep.printable(std.text.join(texts, ", "))
+}

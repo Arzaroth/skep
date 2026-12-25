@@ -1,0 +1,10 @@
+namespace skep
+
+/// Text from the machine as a terminal can show it, with `?` for every control character.
+pub fn printable(text: str) -> str {
+    let shown = ""
+    for char in text.chars() {
+        if char < 32 || (char >= 127 && char < 160) { std.text.push_byte(mut shown, 63u8) } else { std.text.push_char(mut shown, char) }
+    }
+    shown
+}

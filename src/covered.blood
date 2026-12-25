@@ -26,7 +26,7 @@ fn checks() needs { std.sys.Host, skep.machine.LibcDisks, skep.enter.LibcThreads
     skep.settings.a_home_folder_is_filled_in()
     skep.sizes.suggests_the_largest_peak_with_a_quarter_more()
     skep.sizes.suggests_more_after_a_kill_until_a_larger_run_lives()
-    for number in 0..33 {
+    for number in 0..34 {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         match number {
@@ -62,6 +62,7 @@ fn checks() needs { std.sys.Host, skep.machine.LibcDisks, skep.enter.LibcThreads
             29 => skep.checks.a_job_leaves_the_size_it_reached_for_the_next_one(tmp)?,
             30 => skep.checks.a_job_that_cannot_be_watched_still_runs(tmp)?,
             31 => skep.checks.a_watched_job_names_its_watcher(tmp)?,
+            32 => skep.checks.names_services_programs_and_folders_kept_in_ram(tmp)?,
             _ => provide { skep.checks.SomeDisks } { skep.checks.a_disk_is_named_after_its_shortest_folder(tmp)? },
         }
     }

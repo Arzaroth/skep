@@ -115,6 +115,20 @@ fn mounts(sources: skep.Sources) -> std.Vec<skep.queue.Disk> needs { std.sys.Fs 
     found
 }
 
+/// The folders that are kept in memory, and how much is in them.
+pub fn ram_folders(sources: skep.Sources) -> std.Vec<(str, skep.Bytes)> needs { std.sys.Fs, Disks } {
+    let found = std.Vec.new<(str, skep.Bytes)>()
+    let text = read(sources.mounts) catch { _ => return found }
+    for line in std.text.lines(text) {
+        if !line.contains(" - tmpfs ") { continue }
+        if mount(line) is .Some(one) {
+            let space = Disks.space(one.folder) catch { _ => continue }
+            found.push((one.folder.clone(), space.total.minus(space.free)))
+        }
+    }
+    found
+}
+
 pub struct ReadDisk { disk: skep.queue.Disk, space: Option<Space>, error: str }
 
 /// Every disk of 8 GiB or more, and those that cannot be read, in the order of their devices.

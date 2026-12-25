@@ -1,0 +1,9 @@
+namespace skep
+
+test "names services programs and folders kept in ram" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.names_services_programs_and_folders_kept_in_ram(tmp)?
+    }
+}
