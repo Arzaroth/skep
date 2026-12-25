@@ -175,6 +175,46 @@ fn what_cannot_be_read_is_not_called_the_same() {
 }
 
 #[test]
+fn a_machine_that_only_reports_learns_nothing() {
+    let (server, tower, guest) = (one_card(), machine(), machine());
+    let hub = hub(&server);
+    let url = format!("http://{hub}");
+    let add = |name: &str, more: &[&str]| {
+        let args = [&["hub", "add", name], more].concat();
+        server.skep(&args).unwrap().text
+    };
+    let tokens = [add("tower", &[]), add("guest", &["--only-reports"])];
+    for (host, token) in [&tower, &guest].into_iter().zip(&tokens) {
+        host.script("bin/curl", "PATH=/usr/bin:/bin exec curl \"$@\"");
+        fs::write(host.path().join("proc/stat"), "cpu  4 0 0 4 0 0 0 0\n").unwrap();
+        join(&host.sources(), &url, token).unwrap();
+        host.skep(&["agent", "--once"]).unwrap();
+    }
+    server.skep(&["hub", "baseline", "tower"]).unwrap();
+    let error = guest.skep(&["drift", "--lines"]).unwrap_err();
+    assert_eq!(error, format!("{url}: guest may only report to this hub"));
+    let token = |at: usize| format!("Authorization: Bearer {}\r\n", tokens[at]);
+    for asked in [
+        "GET /api/setup",
+        "GET /api/work",
+        "POST /api/work",
+        "POST /api/jobs",
+        "GET /api/jobs/a/log",
+    ] {
+        assert_eq!(ask(&hub, asked, &token(1), "{}").status, 403, "{asked}");
+    }
+    assert_eq!(ask(&hub, "GET /api/setup", &token(0), "").status, 200);
+    let page = ask(&hub, "GET /api/state", &log_in(&hub), "").body;
+    assert_eq!(page["machines"].as_array().unwrap().len(), 2);
+    let page = ask(&hub, "GET /api/setups", &log_in(&hub), "").body;
+    assert!(page["machines"]["guest"].is_object());
+
+    server.skep(&["hub", "remove", "guest"]).unwrap();
+    let trusted = format!("Authorization: Bearer {}\r\n", add("guest", &[]));
+    assert_eq!(ask(&hub, "GET /api/setup", &trusted, "").status, 200);
+}
+
+#[test]
 fn a_machine_learns_from_the_hub_how_it_differs() {
     let (server, tower, laptop) = (one_card(), machine(), machine());
     write(laptop.path(), ".claude/CLAUDE.md", "Be brief.\n");

@@ -208,7 +208,12 @@ pub enum HubAction {
     /// Set the password of the page, which logs everyone out
     Password,
     /// Let a machine report and print its token
-    Add { name: String },
+    Add {
+        name: String,
+        /// Take its reports, but show it nothing of the other machines and none of their jobs
+        #[arg(long)]
+        only_reports: bool,
+    },
     /// Send a test notification to `notify_url`
     Notify,
     /// Compare the agents of every machine with those of this one
@@ -525,7 +530,9 @@ fn hub(
             test(sources)?;
             Ok(said("sent".into()))
         }
-        HubAction::Add { name } => Ok(said(hub.auth.add_machine(name)?)),
+        HubAction::Add { name, only_reports } => {
+            Ok(said(hub.auth.add_machine(name, *only_reports)?))
+        }
         HubAction::Baseline { name } => {
             hub.set_baseline(name)?;
             Ok(said(format!("every machine is compared with {name}")))

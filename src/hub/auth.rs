@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::Read,
     os::unix::fs::PermissionsExt,
@@ -23,6 +23,8 @@ pub const SHORTEST_PASSWORD: usize = 12;
 struct Secrets {
     password: Option<String>,
     machines: BTreeMap<String, String>,
+    #[serde(default)]
+    only_report: BTreeSet<String>,
     sessions: BTreeMap<String, u64>,
 }
 
@@ -72,7 +74,7 @@ impl Auth {
         Ok(self.read()?.password.is_some())
     }
 
-    pub fn add_machine(&self, name: &str) -> Result<String, String> {
+    pub fn add_machine(&self, name: &str, only_reports: bool) -> Result<String, String> {
         let fine = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
         if name.is_empty() || name.len() > 64 || !name.chars().all(fine) {
             return Err(format!(
@@ -85,6 +87,9 @@ impl Auth {
                 return Err(format!("{name} is already known, remove it first"));
             }
             secrets.machines.insert(name.to_owned(), digest(&token));
+            if only_reports {
+                secrets.only_report.insert(name.to_owned());
+            }
             Ok(())
         })?;
         Ok(token)
@@ -93,6 +98,7 @@ impl Auth {
     pub fn remove_machine(&self, name: &str) -> Result<(), String> {
         self.change(|secrets| {
             let known = secrets.machines.remove(name);
+            secrets.only_report.remove(name);
             known
                 .map(|_| ())
                 .ok_or_else(|| format!("{name} is not known"))
@@ -110,6 +116,10 @@ impl Auth {
             .filter(|(_, hash)| *hash == wanted)
             .map(|(name, _)| name)
             .next())
+    }
+
+    pub fn only_reports(&self, name: &str) -> Result<bool, String> {
+        Ok(self.read()?.only_report.contains(name))
     }
 
     pub fn log_in(&self, password: &str) -> Result<Result<String, Duration>, String> {
@@ -234,7 +244,7 @@ mod tests {
         let file = dir.path().join("file");
         fs::write(&file, "").unwrap();
         let auth = Auth::new(&file);
-        assert!(auth.add_machine("tower").is_err());
+        assert!(auth.add_machine("tower", false).is_err());
         assert!(auth.log_in("wrong").is_err());
         assert!(auth.machines().is_err());
     }
@@ -243,12 +253,12 @@ mod tests {
     fn a_machine_is_known_by_its_token() {
         let dir = tempfile::tempdir().unwrap();
         let auth = Auth::new(dir.path());
-        let token = auth.add_machine("tower").unwrap();
+        let token = auth.add_machine("tower", false).unwrap();
         assert_eq!(auth.machine(&token).unwrap().as_deref(), Some("tower"));
         assert_eq!(auth.machine("").unwrap(), None);
-        assert!(auth.add_machine("tower").is_err());
+        assert!(auth.add_machine("tower", false).is_err());
         for wrong in ["", "a b", "../x", "é"] {
-            assert!(auth.add_machine(wrong).is_err());
+            assert!(auth.add_machine(wrong, false).is_err());
         }
         assert_eq!(auth.machines().unwrap(), ["tower"]);
         auth.remove_machine("tower").unwrap();

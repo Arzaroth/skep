@@ -204,10 +204,22 @@ impl Hub {
         })
     }
 
-    fn about_jobs(&self, ask: &Ask, body: &mut dyn Read) -> Result<Answer, String> {
+    fn trusted(&self, ask: &Ask) -> Result<Result<String, Answer>, String> {
         let token = ask.token.as_deref().unwrap_or_default();
         let Some(machine) = self.auth.machine(token)? else {
-            return Ok(Answer::refused(401, "this token is not known"));
+            return Ok(Err(Answer::refused(401, "this token is not known")));
+        };
+        if self.auth.only_reports(&machine)? {
+            let why = format!("{machine} may only report to this hub");
+            return Ok(Err(Answer::refused(403, &why)));
+        }
+        Ok(Ok(machine))
+    }
+
+    fn about_jobs(&self, ask: &Ask, body: &mut dyn Read) -> Result<Answer, String> {
+        let machine = match self.trusted(ask)? {
+            Ok(machine) => machine,
+            Err(refused) => return Ok(refused),
         };
         self.jobs
             .answer(&machine, ask, body, &|| self.known_machines())
@@ -277,9 +289,9 @@ impl Hub {
     }
 
     fn own_setup(&self, ask: &Ask) -> Result<Answer, String> {
-        let token = ask.token.as_deref().unwrap_or_default();
-        let Some(machine) = self.auth.machine(token)? else {
-            return Ok(Answer::refused(401, "this token is not known"));
+        let machine = match self.trusted(ask)? {
+            Ok(machine) => machine,
+            Err(refused) => return Ok(refused),
         };
         let mut compared = self.setups()?.compared();
         compared.machines.retain(|name, _| *name == machine);
