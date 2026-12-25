@@ -1,15 +1,12 @@
-use std::{
-    fs::{self, File},
-    io::ErrorKind,
-    path::PathBuf,
-};
+use std::{fs, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
     admission::{Amounts, KEEP_FREE, Shortfall, shortfalls},
     bytes::Bytes,
-    machine::{Sources, named},
+    machine::Sources,
+    store,
 };
 
 pub const PASSABLE_SECONDS: u64 = 10 * 60;
@@ -92,25 +89,10 @@ pub fn update<T>(
     sources: &Sources,
     change: impl FnOnce(&mut Vec<Job>) -> Result<T, String>,
 ) -> Result<T, String> {
-    let folder = folder(sources)?;
-    fs::create_dir_all(&folder).map_err(|e| named(&folder, e))?;
-    let lock = folder.join("lock");
-    let held = File::create(&lock).map_err(|e| named(&lock, e))?;
-    held.lock().map_err(|e| named(&lock, e))?;
-
-    let path = folder.join("jobs.json");
-    let mut jobs: Vec<Job> = match fs::read(&path) {
-        Ok(text) => serde_json::from_slice(&text).map_err(|e| named(&path, e.into()))?,
-        Err(error) if error.kind() == ErrorKind::NotFound => Vec::new(),
-        Err(error) => return Err(named(&path, error)),
-    };
-    jobs.retain(|job| started(sources, job.pid) == Some(job.started));
-    let result = change(&mut jobs)?;
-
-    let next = folder.join("jobs.next");
-    fs::write(&next, serde_json::json!(jobs).to_string()).map_err(|e| named(&next, e))?;
-    fs::rename(&next, &path).map_err(|e| named(&path, e))?;
-    Ok(result)
+    store::update(&folder(sources)?, "jobs", |jobs: &mut Vec<Job>| {
+        jobs.retain(|job| started(sources, job.pid) == Some(job.started));
+        change(jobs)
+    })
 }
 
 fn folder(sources: &Sources) -> Result<PathBuf, String> {
