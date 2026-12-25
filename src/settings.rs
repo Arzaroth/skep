@@ -1,4 +1,4 @@
-use std::{fs, io::ErrorKind, str::FromStr, time::Duration};
+use std::{fs, io::ErrorKind, path::PathBuf, str::FromStr, time::Duration};
 
 use serde::{Deserialize, Deserializer, Serialize, de::Error};
 
@@ -17,6 +17,25 @@ pub struct Settings {
     pub keep_free: KeepFree,
     pub kiln: Kiln,
     pub hub: Hub,
+    pub storage: Storage,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Storage {
+    pub look_in: Vec<PathBuf>,
+    #[serde(deserialize_with = "size")]
+    pub at_least: Bytes,
+}
+
+impl Default for Storage {
+    fn default() -> Self {
+        let usual = ["~/repos", "~/projects", "~/src", "~/code"];
+        Self {
+            look_in: usual.map(PathBuf::from).to_vec(),
+            at_least: Bytes::mib(256),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]

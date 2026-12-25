@@ -11,6 +11,7 @@ use crate::{
     run::{list, now},
     settings::{reservation, settings},
     sizes::known,
+    storage::{self, Storage},
 };
 
 const REMEMBERED: u64 = 24 * 3600;
@@ -35,6 +36,7 @@ pub struct Report {
     pub jobs: Vec<Job>,
     pub ended: Vec<Ended>,
     pub tools: BTreeMap<String, Tool>,
+    pub storage: Option<Storage>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -169,6 +171,7 @@ fn read(sources: &Sources, tools: BTreeMap<String, Tool>) -> Result<Report, Stri
         jobs: jobs(sources)?,
         ended: ended(sources)?,
         tools,
+        storage: Some(storage::last(sources)?).filter(|storage| storage.read_at > 0),
     })
 }
 

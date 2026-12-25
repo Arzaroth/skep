@@ -1,5 +1,7 @@
 #[path = "cli/hub.rs"]
 mod hub;
+#[path = "cli/storage.rs"]
+mod storage;
 
 use std::{
     fs,
@@ -104,6 +106,7 @@ impl Host {
             cgroups: self.path().join("cgroup"),
             runtime: Some(self.path().join("run")),
             state: Some(self.path().join("state")),
+            home: Some(self.path().join("home")),
             settings: Some(self.path().join("config.toml")),
             program: "skep".into(),
             path: self.path().join("bin").into(),

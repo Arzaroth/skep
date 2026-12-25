@@ -13,6 +13,7 @@ pub mod room;
 pub mod run;
 pub mod settings;
 pub mod sizes;
+pub mod storage;
 pub mod store;
 pub mod tools;
 pub mod update;

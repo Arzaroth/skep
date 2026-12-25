@@ -2,6 +2,7 @@ import { cellSize, hexagon, line, parts, places, share, short, size, span } from
 
 const REFRESH = 5000;
 const LATE = 60;
+const SHOWN_PLACES = 5;
 const RANGES = [
   [1, "Hour"],
   [24, "Day"],
@@ -246,6 +247,7 @@ function machine({ name, seen, report, peak }) {
     : [
         make("div", { class: "now" }, comb(name, report), facts(report, peak)),
         jobs(name, report),
+        storage(name, report.storage),
         past(name),
       ];
   return make("section", { class: isOld ? "machine old" : "machine" }, heading, body);
@@ -395,6 +397,43 @@ function jobs(name, report) {
           { id: `ended-${name}` },
           make("summary", {}, `${ended.length} ended in the last day`),
           make("table", {}, make("tbody", {}, ended)),
+        )
+      : null,
+  );
+}
+
+function storage(name, found) {
+  if (!found || (found.places.length === 0 && !found.error)) return null;
+  const total = found.places.reduce((sum, place) => sum + place.size, 0);
+  const rows = found.places.map((place) =>
+    make(
+      "tr",
+      {},
+      make("td", { class: "size" }, size(place.size)),
+      make("td", {}, make("strong", {}, short(place.folder))),
+      make("td", {}, place.what),
+      make("td", { class: "age" }, ago(place.used)),
+    ),
+  );
+  const table = (some) => make("table", {}, make("tbody", {}, some));
+  const rest = rows.slice(SHOWN_PLACES);
+  return make(
+    "div",
+    { class: "storage" },
+    make("h3", {}, "Worth cleaning"),
+    make(
+      "p",
+      { class: found.error ? "error" : "none" },
+      found.error ?? `${size(total)} in build output and merged worktrees, read `,
+      found.error ? null : ago(found.read_at),
+    ),
+    table(rows.slice(0, SHOWN_PLACES)),
+    rest.length
+      ? make(
+          "details",
+          { id: `storage-${name}` },
+          make("summary", {}, `${rest.length} smaller ${rest.length === 1 ? "one" : "ones"}`),
+          table(rest),
         )
       : null,
   );

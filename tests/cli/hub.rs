@@ -150,6 +150,13 @@ fn a_machine_reports_until_the_hub_refuses_it() {
     let (hears, running) = start(worker(&host), &["agent"]);
     let wait = Duration::from_secs(20);
     assert_eq!(hears.recv_timeout(wait).unwrap(), "reporting to the hub");
+    let storage = || {
+        let state = ask(&hub, "GET /api/state", &cookie, "").body;
+        state["machines"][0]["report"]["storage"]["read_at"].as_u64()
+    };
+    while storage().is_none() {
+        thread::sleep(Duration::from_millis(5));
+    }
     server.skep(&["hub", "remove", "tower"]).unwrap();
     assert!(hears.recv_timeout(wait).unwrap().contains("not known"));
     assert!(running.join().is_err());
@@ -413,6 +420,7 @@ fn nothing_is_shown_before_a_login() {
         ("POST /api/login", "", &login("wrong"), 403),
         ("POST /api/login", "", "not json", 403),
         ("GET /nothing", "", "", 404),
+        ("POST /nothing", "", "", 404),
     ];
     for (request, headers, body, status) in refused {
         let answer = ask(&hub, request, headers, body);

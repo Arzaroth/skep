@@ -40,6 +40,7 @@ pub struct Gpu {
     pub vram_free: Bytes,
 }
 
+#[derive(Clone)]
 pub struct Sources {
     pub meminfo: PathBuf,
     pub nvidia_smi: PathBuf,
@@ -52,6 +53,7 @@ pub struct Sources {
     pub cgroups: PathBuf,
     pub runtime: Option<PathBuf>,
     pub state: Option<PathBuf>,
+    pub home: Option<PathBuf>,
     pub settings: Option<PathBuf>,
     pub program: PathBuf,
     pub path: OsString,
@@ -91,6 +93,7 @@ impl Default for Sources {
             state: env::var_os("XDG_STATE_HOME")
                 .map(PathBuf::from)
                 .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".local/state"))),
+            home: env::var_os("HOME").map(PathBuf::from),
             settings: env::var_os("XDG_CONFIG_HOME")
                 .map(PathBuf::from)
                 .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".config")))

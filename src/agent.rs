@@ -1,18 +1,29 @@
 use std::{
-    collections::BTreeMap, fs, io::Write, os::unix::fs::OpenOptionsExt, path::PathBuf, thread,
+    collections::BTreeMap,
+    fs,
+    io::Write,
+    os::unix::fs::OpenOptionsExt,
+    path::PathBuf,
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
+use rustix::process::nice;
 use serde::{Deserialize, Serialize};
 
 use crate::{
     hub::REPORT_EVERY,
     machine::{Sources, named},
     report::{Tool, report},
+    run::now,
+    storage,
     tools::tools,
     web,
 };
 
+const LEAST_URGENT: i32 = 19;
 const READ_TOOLS_EVERY: u64 = 6;
+const SEARCH_AGAIN_AFTER: Duration = Duration::from_secs(3600);
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Link {
@@ -75,10 +86,12 @@ pub fn keep_reporting(sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<(
     let mut last = None;
     let mut read = BTreeMap::new();
     let mut turn = 0u64;
+    let mut search = None;
     loop {
         if turn.is_multiple_of(READ_TOOLS_EVERY) {
             read = tools(sources);
         }
+        look_for_storage(sources, &mut search);
         let error = send(sources, &link, &read).err();
         if last.as_ref() != Some(&error) {
             tell(error.as_deref().unwrap_or("reporting to the hub"));
@@ -86,6 +99,22 @@ pub fn keep_reporting(sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<(
         last = Some(error);
         turn = turn.wrapping_add(1);
         thread::sleep(sources.poll * REPORT_EVERY as u32);
+    }
+}
+
+fn look_for_storage(sources: &Sources, search: &mut Option<(Instant, JoinHandle<()>)>) {
+    let may_search = search.as_ref().is_none_or(|(began, search)| {
+        search.is_finished() && began.elapsed() >= SEARCH_AGAIN_AFTER
+    });
+    if may_search && storage::last(sources).is_ok_and(|last| storage::is_due(&last, now())) {
+        let sources = sources.clone();
+        let search_now = move || {
+            let _ = nice(LEAST_URGENT);
+            if let Err(error) = storage::read(&sources) {
+                eprintln!("skep: {error}");
+            }
+        };
+        *search = Some((Instant::now(), thread::spawn(search_now)));
     }
 }
 

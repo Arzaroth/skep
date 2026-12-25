@@ -477,6 +477,12 @@ td.age {
   color: var(--soft);
 }
 
+td.size {
+  width: 5.5rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 td.state {
   width: 5.5rem;
 }

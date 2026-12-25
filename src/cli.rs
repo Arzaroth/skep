@@ -15,6 +15,7 @@ use crate::{
     run::{Listed, Request, Start, list, now, start},
     settings::{Reservation, duration, kept, reservation, reserve},
     sizes::{Size, known, runs},
+    storage::{self, Place},
     tools::tools,
     update::{VERSION, newer, update},
 };
@@ -111,6 +112,12 @@ pub enum Action {
     Release,
     /// Show how much RAM past jobs used and what to ask for next time
     Sizes {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Find build output and merged worktrees that take disk space
+    Storage {
+        /// Print exact bytes for programs
         #[arg(long)]
         json: bool,
     },
@@ -322,6 +329,18 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
             };
             Ok(Outcome::Reply { text, code: 0 })
         }
+        Action::Storage { json } => {
+            let found = storage::read(sources)?;
+            if let Some(error) = found.error {
+                return Err(error.into());
+            }
+            let text = if *json {
+                json!(found.places).to_string()
+            } else {
+                describe_places(&found.places)
+            };
+            Ok(Outcome::Reply { text, code: 0 })
+        }
         Action::Hub { command } => Ok(hub(command, sources, tell)?),
         Action::Join { url } => {
             let token = (sources.secret)("Token of this machine", Asked::Once)?;
@@ -397,6 +416,19 @@ fn hub(
             Ok(said(format!("{name} can no longer report")))
         }
     }
+}
+
+fn describe_places(places: &[Place]) -> String {
+    if places.is_empty() {
+        return "nothing large to clean".into();
+    }
+    let lines = places.iter().map(|place| {
+        let unused = age(now().saturating_sub(place.used));
+        let size = place.size.to_string();
+        let what = &place.what;
+        format!("{size:>9}  {what}, used {unused} ago: {}", place.folder)
+    });
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 fn said(text: String) -> Outcome {
