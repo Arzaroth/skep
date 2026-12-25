@@ -295,7 +295,7 @@ fn owned(kept: &Reservation) -> String {
     format!(
         "{} for its owner, for {}",
         parts.join(", "),
-        age(kept.left())
+        left(kept.left())
     )
 }
 
