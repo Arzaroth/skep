@@ -95,8 +95,8 @@ pub fn a_folder_is_on_the_deepest_disk_that_holds_it(tmp: std.r#test.TempDir) ne
     assert skep.machine.disk_of(synthetic(tmp), "${base}/my homes")?.device == "/dev/sda"
     write(tmp, "mounts", "31 1 0:27 / / rw - overlay overlay rw\n")?
     assert skep.machine.disk_of(synthetic(tmp), base)?.device == "/"
-    write(tmp, "mounts", "")?
-    for folder in [base, "/nonexistent"] {
+    for (mounts, folder) in [("1 0 0:1 / / rw - btrfs /dev/sda rw\n", "/nonexistent"), ("", base)] {
+        write(tmp, "mounts", mounts)?
         let said = try { skep.machine.disk_of(synthetic(tmp), folder)?.device } catch { skep.store.BadFile.Unusable { path, why } => "${path}: ${why}" }
         assert said.starts_with("${folder}: ")
     }

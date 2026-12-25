@@ -145,7 +145,11 @@ pub fn disks(sources: skep.Sources) -> std.Vec<ReadDisk> needs { std.sys.Fs, Dis
 fn holds(folder: str, path: str) -> bool { folder == "/" || path == folder || path.starts_with("${folder}/") }
 
 pub fn disk_of(sources: skep.Sources, folder: str) -> skep.queue.Disk needs { std.sys.Fs } fails { skep.store.BadFile } {
-    let path = std.sys.Fs.resolve(folder) catch { std.sys.IoError { kind, .. } => fail unusable(folder, "${kind}") }
+    let path = try {
+        let path = std.sys.Fs.resolve(folder)?
+        let _ = std.sys.Fs.stat(path)?
+        path
+    } catch { std.sys.IoError { kind, .. } => fail unusable(folder, "${kind}") }
     let best: Option<skep.queue.Disk> = .None
     for mount in mounts(sources)? {
         let is_deeper = if best is .Some(known) { mount.folder.len >= known.folder.len } else { true }
