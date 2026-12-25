@@ -425,6 +425,7 @@ fn the_page_comes_with_all_it_needs() {
         "/quotas",
         "/models",
         "/agents",
+        "/search",
         "/setups",
         "/machines/a%20b",
     ] {

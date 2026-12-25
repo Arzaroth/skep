@@ -2,6 +2,7 @@
   import { hub } from "./lib/hub.svelte.ts";
   import { PAGES, type Page } from "./lib/route.ts";
   import { router } from "./lib/router.svelte.ts";
+  import { finder } from "./lib/search.svelte.ts";
   import Icon from "./parts/Icon.svelte";
   import Agents from "./views/Agents.svelte";
   import Jobs from "./views/Jobs.svelte";
@@ -11,6 +12,7 @@
   import Models from "./views/Models.svelte";
   import Overview from "./views/Overview.svelte";
   import Quotas from "./views/Quotas.svelte";
+  import Search from "./views/Search.svelte";
   import Storage from "./views/Storage.svelte";
   import Tokens from "./views/Tokens.svelte";
 
@@ -22,6 +24,10 @@
   const place = $derived(
     route.view === "machine" ? route.name : route.view in PAGES ? PAGES[route.view as Page] : undefined,
   );
+  $effect(() => {
+    if (hub.isOut) finder.forget();
+  });
+
   const isOn = (page: Page) => route.view === page || (page === "machines" && route.view === "machine");
 </script>
 
@@ -58,6 +64,8 @@
       <Jobs {machines} />
     {:else if route.view === "storage"}
       <Storage {machines} />
+    {:else if route.view === "search"}
+      <Search />
     {:else if route.view === "tokens"}
       <Tokens {machines} />
     {:else if route.view === "quotas"}
