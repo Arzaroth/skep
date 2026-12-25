@@ -42,6 +42,8 @@ except that:
 - The checkout and the home folder stay where they are on the disk. `HOME` and `TMPDIR`
   point into the second, with links to the folders in `read` that are below the real home.
 - `/opt`, the command line tools and Xcode can be read too.
+- With `network = true`, the `curl` of macOS only knows the certificates in
+  `/etc/ssl/cert.pem`, not those of the keychain. It refuses the few sites that need more.
 - Names, sizes and dates of files outside can be seen, but not what is in files or folders.
 - What a job leaves running is killed when its command ends.
 

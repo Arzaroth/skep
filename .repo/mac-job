@@ -90,7 +90,7 @@ expect 1 sent -- sh -c 'echo x >../.git/x'
 expect 1 sent -- sh -c "echo x >$work/x"
 expect 1 sent -- sh -c "kill -0 $$"
 expect 7 sent -- curl -s "$url"
-expect 0 sent -- /usr/bin/xcrun clang --version
+expect 0 sent -- sh -c 'echo "int main(void) { return 0; }" >a.c && cc a.c -o a && ./a'
 
 expect 0 sent -- sh -c '(sleep 3; echo late >../late) >/dev/null 2>&1 &'
 sleep 4
@@ -98,4 +98,5 @@ expect 1 sent -- cat ../late
 
 printf 'network = true\n' >>"$work/worker/config/skep/config.toml"
 expect 0 sent -- curl -s "$url"
+expect 0 sent -- curl -sSo /dev/null https://github.com
 echo "mac-job: all passed"
