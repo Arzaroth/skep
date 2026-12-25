@@ -99,7 +99,7 @@ pub fn a_request_is_read_however_it_is_sent(tmp: std.r#test.TempDir) needs { std
         assert exchange(port, "${chunked}1;a=b\r\n{\r\n1\r\n}\r\n0\r\nMore: x\r\n\r\n").contains("{\"every\":10}")
         for (request, wanted) in [
             ("", ""), ("nonsense\r\n\r\n", "400"), ("GET / HTTP/2\r\n\r\n", "400"), ("GET http://hub/ HTTP/1.1\r\n\r\n", "400"), ("GET / HTTP/1.1\r\nno colon\r\n\r\n", "400"),
-            ("GET / HTTP/1.1\r\nA: ${"a".repeat(20000)}\r\n\r\n", "431"), ("GET / HTTP/1.0\n\n", "200"),
+            ("GET / HTTP/1.1\r\nA: ${"a".repeat(20000)}\r\n\r\n", "431"), ("GET / HTTP/1.1\r\nA: ${"a".repeat(3000000)}\r\n\r\n", "431"), ("${chunked}0\r\n${"A: b\r\n".repeat(5000)}\r\n", "431"), ("GET / HTTP/1.0\n\n", "200"),
             ("${head}Content-Length: 1\r\nContent-Length: 1\r\n\r\n1", "400"), ("${head}Content-Length: x\r\n\r\n", "400"), ("${head}Transfer-Encoding: gzip\r\n\r\n", "501"),
             ("${chunked}zz\r\n", "400"), ("${chunked}1\r\n{}\r\n", "400"),
         ] { assert heard(exchange(port, request)).status == wanted }

@@ -95,11 +95,12 @@ pub fn since(folder: str, start: u64, now: u64) -> std.Vec<Sample> needs { std.s
 
 /// The most that was used in each of `points` equal parts of this time, with none where nothing was told.
 pub fn peaks(samples: std.Vec<Sample>, start: u64, now: u64, points: u64) -> std.Vec<Option<Sample>> {
-    let step = std.num.max(std.u64.saturating_sub(now, start) / std.num.max(points, 1), 1)
+    let points = std.num.max(points, 1)
+    let step = std.num.max(std.u64.saturating_sub(now, start) / points, 1)
     let peaks = std.Vec.new<Option<Sample>>()
     for _ in 0..points { peaks.push(.None) }
     for sample in samples {
-        let index = std.num.min(std.u64.saturating_sub(sample.at, start) / step, std.u64.saturating_sub(points, 1))
+        let index = std.num.min(std.u64.saturating_sub(sample.at, start) / step, points - 1)
         let peak = if peaks[index] is .Some(peak) { peak.clone() } else { sample.clone() }
         peak.raise(sample)
         peaks[index] = .Some(peak)

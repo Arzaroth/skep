@@ -16,7 +16,7 @@ pub struct Connection {
     at: u64 = 0,
     left: u64 = 0,
     is_chunked: bool = false,
-    is_over: bool = true,
+    is_over: bool = false,
     is_awaited: bool = false,
     is_head: bool = false,
     until: u64,
@@ -93,7 +93,7 @@ pub fn Connection.ask(mut c: Connection) -> Ask needs { std.sys.Net, std.sys.Clo
         let .Some(two) = skep.project.halves(line, ":") else { fail Unread { status: 400 } }
         ask.headers.push((std.text.ascii_lower_str(two.before), std.text.trim(two.after).clone()))
     }
-    c.is_awaited = ask.header("expect") is .Some(_)
+    c.is_awaited = std.text.ascii_lower_str(ask.header("expect") ?? "") == "100-continue"
     c.is_head = ask.method == "HEAD"
     let sizes = 0u64
     for (name, value) in ask.headers {
@@ -123,7 +123,12 @@ pub fn Connection.some(mut c: Connection, mut out: std.bytes.Bytes, most: u64) -
         let line = c.line(MOST_LINE)?
         c.left = std.num.parse_u64_radix(std.text.trim(std.text.split(line, ";")[0]), 16) catch { _ => fail Unread { status: 400 } }
         if c.left == 0 {
-            while c.line(MOST_LINE)? != "" {}
+            let most = MOST_HEAD
+            loop {
+                let line = c.line(most)?
+                if line == "" { break }
+                most = std.u64.saturating_sub(most, line.len + 1)
+            }
             c.is_over = true
             return 0
         }

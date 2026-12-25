@@ -90,7 +90,10 @@ fn is_newest(run: skep.report.Ended, all: std.Vec<skep.report.Ended>) -> bool {
 /// Quotas are of an account and not of a machine, so the newest reading speaks for all of them.
 fn used_up(seen: std.Map<str, Seen>, mut alerts: std.Vec<Alert>) {
     let newest: Option<skep.readings.Tool> = .None
-    for one in seen.values() {
+    let names = seen.keys()
+    names.sort()
+    for name in names {
+        let .Some(one) = seen.lookup(name) else { continue }
         let .Some(tool) = one.report.tools.get_view("TokenGauge") else { continue }
         if tool.error is .Some(_) || tool.value.is_null() { continue }
         let is_newer = if newest is .Some(known) { tool.read_at >= known.read_at } else { true }
