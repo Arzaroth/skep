@@ -1,7 +1,9 @@
 use std::{
     fs,
+    io::Write,
     os::unix::fs::symlink,
     path::Path,
+    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -15,7 +17,7 @@ use skep::{
 use crate::{
     Host,
     hub::{ask, hub, log_in, start},
-    one_card,
+    one_card, program,
 };
 
 fn write(root: &Path, name: &str, text: &str) {
@@ -285,4 +287,68 @@ Look in ~/repos.
     assert!(drift(&laptop, &[]).starts_with("no machine is the baseline"));
     server.skep(&["hub", "add", "tower"]).unwrap();
     assert!(drift(&laptop, &[]).starts_with("no machine is the baseline"));
+}
+
+#[test]
+fn the_binary_reports_and_compares_through_the_hub() {
+    let (server, tower, laptop) = (one_card(), machine(), machine());
+    write(laptop.path(), ".claude/CLAUDE.md", "Be brief.\n");
+    let hub = hub(&server);
+    let ask_for = |host: &Host, args: &[&str], typed: &str| {
+        host.script("bin/curl", "PATH=/usr/bin:/bin exec curl \"$@\"");
+        fs::copy(
+            host.path().join("nvidia-smi"),
+            host.path().join("bin/nvidia-smi"),
+        )
+        .unwrap();
+        let mut child = Command::new(program())
+            .args(args)
+            .env("HOME", host.path().join("home"))
+            .env("PATH", host.path().join("bin"))
+            .env("XDG_STATE_HOME", host.path().join("state"))
+            .env("XDG_CONFIG_HOME", host.path().join("config"))
+            .env_remove("SKEP_JOB")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(typed.as_bytes()).unwrap();
+        drop(stdin);
+        let output = child.wait_with_output().unwrap();
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            said,
+        )
+    };
+    let url = format!("http://{hub}");
+    for (name, host) in [("tower", &tower), ("laptop", &laptop)] {
+        let token = server.skep(&["hub", "add", name]).unwrap().text;
+        let (code, _, said) = ask_for(host, &["join", &url], &format!("{token}\n"));
+        assert_eq!(code, Some(0), "{said}");
+    }
+    server.skep(&["hub", "baseline", "tower"]).unwrap();
+    let (code, _, said) = ask_for(&tower, &["agent", "--once"], "");
+    assert_eq!(code, Some(0), "{said}");
+    let (_, told, said) = ask_for(&laptop, &["drift", "--lines"], "");
+    assert!(
+        told.starts_with("compared with tower, read "),
+        "{told}{said}"
+    );
+    assert!(
+        told.contains("  CLAUDE.md differs\n      - Look in ~/repos."),
+        "{told}"
+    );
+    let page = ask(&hub, "GET /api/state", &log_in(&hub), "").body;
+    let machines = page["machines"].as_array().unwrap();
+    let report = &machines.iter().find(|m| m["name"] == "tower").unwrap()["report"];
+    assert_eq!(report["error"], Value::Null, "{report}");
+    assert_eq!(report["cards"][0]["name"], "Card");
+    assert!(report["ram_free"].is_u64(), "{report}");
+
+    let (code, _, said) = ask_for(&laptop, &["join", &url], "made-up\n");
+    assert_eq!(code, Some(2), "{said}");
 }

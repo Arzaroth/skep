@@ -1,0 +1,33 @@
+namespace skep.checks
+
+pub fn a_value_stays_on_its_line_for_curl(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.web.Failed } {
+    script(tmp, "curl", "echo \"$$*\" > \"$$0.words\"; cat > \"$$0.asked\"; echo fine")?
+    let call = skep.web.Call { url: "http://hub/a", headers: ["A: b\nurl = c"], send: .Text { text: "a\"b\\c\nurl = x\r" } }
+    assert std.text.from_utf8_lossy(skep.web.ask("${tmp.path()}/curl", call)?.view_of()) == "fine\n"
+    assert (std.sys.Fs.read_text("${tmp.path()}/curl.words") ?? "") == "-sS --fail-with-body --config -\n"
+    let asked = std.sys.Fs.read_text("${tmp.path()}/curl.asked") ?? ""
+    assert asked == "url = \"http://hub/a\"\ndata-raw = \"a\\\"b\\\\c\\nurl = x\\r\"\nmax-time = 20\nheader = \"A: b url = c\"\n"
+    assert skep.web.post("${tmp.path()}/curl", "http://hub", std.Vec.new(), "") ? == "fine\n"
+}
+
+/// What comes of a call that sends one file and saves another, when curl ends like this.
+fn answered(tmp: std.r#test.TempDir, code: u8, said: str) -> str needs { std.sys.Host } fails { std.sys.IoError } {
+    script(tmp, "curl", "cat > \"$$0.asked\"; echo '${said}' > '${tmp.path()}/saved'; echo why >&2; exit ${code}")?
+    let call = skep.web.Call { url: "http://hub", send: .File { path: "/some/pack" }, save: .Some("${tmp.path()}/saved"), wait: .WhileItMoves }
+    try { "${skep.web.ask("${tmp.path()}/curl", call)?.len()} bytes" } catch {
+        skep.web.Failed.Refused { text } => "refused: ${text}",
+        skep.web.Failed.Lost { text } => "lost: ${text}",
+    }
+}
+
+pub fn a_file_is_sent_and_a_failed_download_leaves_none(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, std.Malformed } {
+    let saved = "${tmp.path()}/saved"
+    assert answered(tmp, 0, "whole")? == "0 bytes" && std.sys.Fs.read_text(saved)? == "whole\n"
+    let asked = std.sys.Fs.read_text("${tmp.path()}/curl.asked")?
+    assert asked.contains("request = POST\nupload-file = \"/some/pack\"\noutput = ") && asked.contains("connect-timeout = 20\n")
+    assert answered(tmp, 22, "{\"error\": \"no\"}")? == "refused: no" && !std.sys.Fs.exists(saved)?
+    assert answered(tmp, 22, "<html>")? == "lost: why" && answered(tmp, 22, "{}")? == "lost: why"
+    assert answered(tmp, 28, "half")? == "lost: why" && !std.sys.Fs.exists(saved)?
+    let why = try { let _ = skep.web.ask("/nonexistent/curl", skep.web.Call { url: "http://hub" })?; "" } catch { failed => failed.text() }
+    assert why == "/nonexistent/curl: No such file or directory"
+}

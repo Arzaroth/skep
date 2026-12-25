@@ -2,7 +2,7 @@ namespace skep.covered
 
 /// Runs the checks as a program, since `blood test` builds without line information. It links the
 /// real program without running it, so that code no check reaches still counts.
-fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.os.Libc, skep.enter.LibcThreads, std.tasks.Tasks } fails { regex.Refused, skep.setups.Unreadable, std.json.Bad, skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
+fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.os.Libc, skep.enter.LibcThreads, std.tasks.Tasks } fails { skep.web.Failed, skep.agent.Unlinked, regex.Refused, skep.setups.Unreadable, std.json.Bad, skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
     if std.os.args().len() > 0 { provide { skep.machine.Disks.Live, skep.storage.Files.Live } { let _ = skep.run(std.Vec.new()) } }
     skep.checks.reads_sizes_in_binary_units()?
     skep.checks.refuses_what_could_be_misread()?
@@ -35,7 +35,7 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.o
     skep.checks.a_setting_that_may_be_secret_is_only_compared()?
     skep.checks.only_the_lines_that_changed_are_listed()
     skep.checks.machines_are_compared_with_the_baseline()
-    for number in 0..56 {
+    for number in 0..62 {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         match number {
@@ -95,11 +95,17 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.o
             53 => skep.checks.every_kind_of_difference_is_named(tmp)?,
             54 => skep.checks.what_is_too_long_to_compare_says_so(tmp)?,
             55 => skep.checks.what_cannot_be_read_is_not_called_the_same(tmp)?,
+            56 => skep.checks.a_value_stays_on_its_line_for_curl(tmp)?,
+            57 => skep.checks.a_file_is_sent_and_a_failed_download_leaves_none(tmp)?,
+            58 => skep.checks.a_machine_is_linked_once_the_hub_took_its_report(tmp)?,
+            59 => skep.checks.a_report_holds_the_whole_machine(tmp)?,
+            60 => skep.checks.a_machine_says_how_it_differs(tmp)?,
+            61 => skep.checks.an_agent_reports_until_it_is_stopped(tmp)?,
             _ => assert false,
         }
     }
 }
 
-pub fn main() needs { std.sys.Host } fails { regex.Refused, skep.setups.Unreadable, std.json.Bad, skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
+pub fn main() needs { std.sys.Host } fails { skep.web.Failed, skep.agent.Unlinked, regex.Refused, skep.setups.Unreadable, std.json.Bad, skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
     provide { skep.machine.LibcDisks, std.os.Libc, skep.enter.LibcThreads, std.sys.ProcSys, std.tasks.PoolTasks } { checks()? }
 }

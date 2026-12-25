@@ -1,0 +1,147 @@
+namespace skep.checks
+
+/// A hub that answers with what stands in `answer`, or refuses with it when there is a `code`.
+fn hub(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError } {
+    script(tmp, "bin/curl", "cat >> \"$$0.asked\"; cat \"$$0.answer\" 2>/dev/null; exit $$(cat \"$$0.code\" 2>/dev/null || echo 0)")?
+}
+
+fn sent(tmp: std.r#test.TempDir) -> str needs { std.sys.Fs } {
+    let path = "${tmp.path()}/bin/curl.asked"
+    let text = std.sys.Fs.read_text(path) ?? ""
+    std.sys.Fs.remove(path) ?? ()
+    text
+}
+
+fn answers(tmp: std.r#test.TempDir, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { write(tmp, "bin/curl.answer", text)? }
+
+fn linked(tmp: std.r#test.TempDir) -> skep.Sources needs { std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked } {
+    let sources = host(tmp)?
+    hub(tmp)?
+    write(tmp, "home/.claude/CLAUDE.md", "Be brief.\n")?
+    provide { RoomyDisks } { skep.agent.join(sources, "http://hub:7077//", " secret-word\n")? }
+    sources
+}
+
+pub fn a_machine_is_linked_once_the_hub_took_its_report(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked } {
+    let sources = host(tmp)?
+    hub(tmp)?
+    assert skep_says(sources, "agent").ends_with("/link.json is not there, run `skep join <url>` first")
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.CaptureControl.feed_text("secret-word\r\nmore")
+        let token = skep.secret.ask("Token") catch { _ => "" }
+        assert token == "secret-word"
+    }
+    assert skep_says(sources, "join hub:7077") == "2: `hub:7077` is not an address like http://hub.example:7077"
+    write(tmp, "bin/curl.code", "7")?
+    assert skep_says(sources, "join http://hub:7077") == "2: http://hub:7077: "
+    assert !std.sys.Fs.exists("${tmp.path()}/state/skep/link.json")?
+    std.sys.Fs.remove("${tmp.path()}/bin/curl.code")?
+    assert skep_says(sources, "join http://hub:7077") == "linked to http://hub:7077, `skep agent` keeps reporting"
+    let _ = linked(tmp)?
+    let link = "${tmp.path()}/state/skep/link.json"
+    assert (std.sys.Fs.read_text(link) ?? "") == "{\"url\":\"http://hub:7077\",\"token\":\"secret-word\"}"
+    assert std.sys.Fs.stat(link)?.mode & 511 == 384
+    write(tmp, "state/skep/link.json", "{")?
+    assert skep_says(sources, "drift").ends_with("/link.json: it is not what skep wrote")
+    let homeless = skep.Sources { state: .None, ..sources.clone() }
+    assert skep_says(homeless, "drift").contains("XDG_STATE_HOME: ") && skep_says(homeless, "join http://hub:7077").contains("XDG_STATE_HOME: ")
+    write(tmp, "file", "")?
+    assert skep_says(skep.Sources { state: .Some("${tmp.path()}/file"), ..sources.clone() }, "join http://hub:7077").contains("/file")
+}
+
+pub fn a_report_holds_the_whole_machine(tmp: std.r#test.TempDir) needs { std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked, skep.store.BadFile } {
+    let sources = host(tmp)?
+    script(tmp, "bin/remuda", "echo '{\"credentials\":[{\"provider\":\"claude\",\"name\":\"work\",\"email\":\"me@example.com\"}]}'")?
+    script(tmp, "bin/tokengauge", "echo oops")?
+    script(tmp, "bin/kiln", "echo no docker >&2; exit 3")?
+    let ended = skep.settings.now() - 60
+    write(tmp, "state/skep/sizes.json", "[{\"program\":\"make\",\"project\":\"/a\",\"command\":1,\"runs\":[{\"peak\":1,\"asked\":2,\"killed\":true,\"seconds\":3,\"ended\":${ended}},{\"peak\":1,\"asked\":2,\"killed\":false,\"seconds\":3,\"ended\":5}]}]")?
+    write(tmp, "state/skep/storage/storage.json", "{\"read_at\":5,\"places\":[]}")?
+    write(tmp, "mounts", "1 0 0:1 / / rw - ext4 /dev/sda rw\n2 0 0:1 / /b rw - ext4 /dev/sdb rw\n")?
+    queued(tmp, "[{\"pid\":${std.sys.Process.pid()},\"started\":7,\"ram\":1,\"vram\":0,\"running\":false,\"program\":\"cargo\"}]")?
+    skep.settings.reserve(sources, .Some(skep.settings.Reservation { until: ended + 1000, ram: skep.Bytes.gib(1), vram: skep.Bytes { count: 0 }, cpus: 2 }))?
+    let tools = skep.readings.all(sources)
+    let text = provide { OneBrokenDisk } { std.json.encode(skep.report.report(sources, tools)) }
+    let parts = [
+        "\"version\":\"${skep.cli.version()}\"", "\"error\":null,\"threads\":8,\"processor\":0", "\"ram_kept\":4294967296,\"disk_kept\":21474836480",
+        "\"cards\":[{\"name\":\"Card\",\"total\":17179869184,\"free\":8589934592}]", "\"kept\":10737418240,\"error\":null}", "\"kept\":null,\"error\":\"it is gone\"}",
+        "\"whole\":false,\"ram\":1073741824,\"vram\":0,\"cpus\":2}", "\"program\":\"cargo\",\"folder\":\"?\",\"state\":\"waiting\"",
+        "\"at\":${ended},\"seconds\":3,\"asked\":2,\"peak\":1,\"killed\":true}]", "\"name\":\"work\",\"label\":null,\"active\":false}", "\"storage\":{\"read_at\":5", "\"takes\":null",
+    ]
+    for part in parts { assert text.contains(part) }
+    assert !text.contains("me@example.com") && text.contains("\"error\":\"cannot read it: ") && text.contains("\"error\":\"exit status: 3 no docker\"")
+    write(tmp, "proc/stat", "intr 1\n")?
+    let broken = provide { RoomyDisks } { skep.report.report(sources, tools) }
+    assert (broken.error ?? "").ends_with("/stat: no processor times") && broken.ram_free.count == 0 && broken.tools.is_empty()
+}
+
+/// The second disk cannot be read.
+layer OneBrokenDisk: skep.machine.Disks {
+    fn space(folder: str) -> skep.machine.Space fails { skep.store.BadFile } {
+        if folder == "/b" { fail skep.store.BadFile.Unusable { path: folder.clone(), why: "it is gone" } }
+        skep.machine.Space { total: skep.Bytes.gib(100), free: skep.Bytes.gib(60) }
+    }
+}
+
+pub fn a_machine_says_how_it_differs(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked } {
+    let sources = linked(tmp)?
+    let _ = sent(tmp)
+    answers(tmp, "{\"baseline\":null,\"baseline_at\":null,\"machines\":{}}")?
+    assert skep_says(sources, "drift").starts_with("no machine is the baseline")
+    let told = sent(tmp)
+    assert told.contains("header = \"Authorization: Bearer secret-word\"") && told.contains("Be brief.") && told.contains("url = \"http://hub:7077/api/setup\"")
+    answers(tmp, "{\"baseline\":\"tower\",\"baseline_at\":null,\"machines\":{}}")?
+    assert skep_says(sources, "drift").starts_with("tower is the baseline and has not")
+    answers(tmp, "{\"baseline\":\"tower\",\"baseline_at\":1,\"machines\":{}}")?
+    assert skep_says(sources, "drift").starts_with("this machine is the baseline")
+    answers(tmp, "{\"baseline\":\"tower\",\"baseline_at\":1,\"machines\":{\"a\":{\"at\":2,\"differences\":[]}}}")?
+    assert skep_says(sources, "drift") == "the same as tower"
+    let one = "{\"baseline\":\"tower\",\"baseline_at\":${skep.settings.now() - 120},\"machines\":{\"a\":{\"at\":2,\"differences\":[{\"agent\":\"Codex\",\"item\":\"AGENTS.md\",\"what\":\"differs\",\"parts\":[],\"lines\":[\"- a\"]}]}}}"
+    answers(tmp, one)?
+    assert skep_says(sources, "drift --lines") == "compared with tower, read 2m ago\nCodex\n  AGENTS.md differs\n      - a"
+    assert skep_says(sources, "drift --json") == one
+    answers(tmp, "<html>")?
+    assert skep_says(sources, "drift") == "2: http://hub:7077: this is not the answer of a hub"
+    write(tmp, "config.toml", "[setups]\nshare = false\n")?
+    let _ = sent(tmp)
+    assert skep_says(sources, "agent --once") == "reported to http://hub:7077" && !sent(tmp).contains("/api/setup")
+    write(tmp, "config.toml", "[")?
+    assert skep_says(sources, "drift").contains("/config.toml: line 1: ")
+    write(tmp, "config.toml", "")?
+    let homeless = skep.Sources { home: .None, ..sources.clone() }
+    assert skep_says(homeless, "drift") == "2: HOME is not set"
+    answers(tmp, "{\"error\":\"tower may only report to this hub\"}")?
+    write(tmp, "bin/curl.code", "22")?
+    assert skep_says(sources, "drift") == "2: http://hub:7077: tower may only report to this hub"
+}
+
+/// Waits up to ten seconds until the file holds this.
+fn waits_for(path: str, wanted: str) -> bool needs { std.sys.Host } {
+    for _turn in 0..1000 {
+        if (std.sys.Fs.read_text(path) ?? "").contains(wanted) { return true }
+        std.sys.Clock.sleep(std.time.Duration { ns: 10000000 })
+    }
+    false
+}
+
+pub fn an_agent_reports_until_it_is_stopped(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked, std.Malformed } {
+    let sources = linked(tmp)?
+    let _ = sent(tmp)
+    let path = "${tmp.path()}/bin/curl.asked"
+    provide { RoomyDisks, WholeFiles, std.sys.Stdio.Capture } {
+        scope {
+            let agent = fork { skep.agent.keep_reporting(sources) catch { _ => () } }
+            assert waits_for(path, "/api/setup") && waits_for("${tmp.path()}/state/skep/storage/storage.json", "\"read_at\":")
+            let _ = sent(tmp)
+            write(tmp, "home/.claude/CLAUDE.md", "Ask first.\n") ?? ()
+            assert waits_for(path, "Ask first.")
+            write(tmp, "home/.claude/CLAUDE.md", "Changed.\n") ?? ()
+            answers(tmp, "{\"error\":\"go away\"}") ?? ()
+            write(tmp, "bin/curl.code", "22") ?? ()
+            for _turn in 0..1000 { if (std.sys.Stdio.CaptureControl.stderr_text() ?? "").contains("go away") { break }; std.sys.Clock.sleep(std.time.Duration { ns: 10000000 }) }
+            std.tasks.scope_token().cancel()
+            std.tasks.Task.join_ok(move agent)
+        }
+        assert std.sys.Stdio.CaptureControl.stderr_text()? == "skep: reporting to the hub\nskep: http://hub:7077: go away\n"
+    }
+}

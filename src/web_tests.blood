@@ -1,0 +1,17 @@
+namespace skep
+
+test "a value stays on its line for curl" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_value_stays_on_its_line_for_curl(tmp)?
+    }
+}
+
+test "a file is sent and a failed download leaves none" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_file_is_sent_and_a_failed_download_leaves_none(tmp)?
+    }
+}
