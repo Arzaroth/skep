@@ -97,6 +97,8 @@ impl Host {
             nvidia_smi: self.path().join("nvidia-smi"),
             systemd_run: "systemd-run".into(),
             kiln: self.path().join("bin/kiln"),
+            remuda: self.path().join("bin/remuda"),
+            tokengauge: self.path().join("bin/tokengauge"),
             curl: self.path().join("bin/curl"),
             processes: self.path().join("proc"),
             cgroups: self.path().join("cgroup"),

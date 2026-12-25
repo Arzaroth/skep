@@ -13,8 +13,11 @@ use serde::{Deserialize, Serialize};
 use crate::{
     hub::REPORT_EVERY,
     machine::{Sources, named},
-    report::report,
+    report::{Tool, report},
+    tools::tools,
 };
+
+const READ_TOOLS_EVERY: u64 = 6;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Link {
@@ -41,7 +44,7 @@ pub fn join(sources: &Sources, url: &str, token: &str) -> Result<(), String> {
         url: url.trim_end_matches('/').to_owned(),
         token: token.trim().to_owned(),
     };
-    send(sources, &link)?;
+    send(sources, &link, &tools(sources))?;
     let path = path(sources)?;
     let folder = path.with_file_name("");
     fs::create_dir_all(&folder).map_err(|e| named(&folder, e))?;
@@ -66,8 +69,8 @@ pub fn link(sources: &Sources) -> Result<Link, String> {
     serde_json::from_slice(&text).map_err(|e| named(&path, e.into()))
 }
 
-pub fn send(sources: &Sources, link: &Link) -> Result<(), String> {
-    let report = report(sources, BTreeMap::new());
+pub fn send(sources: &Sources, link: &Link, tools: &BTreeMap<String, Tool>) -> Result<(), String> {
+    let report = report(sources, tools.clone());
     let body = serde_json::json!(report).to_string();
     post(sources, link, "/api/report", &body).map(|_| ())
 }
@@ -75,12 +78,18 @@ pub fn send(sources: &Sources, link: &Link) -> Result<(), String> {
 pub fn keep_reporting(sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<(), String> {
     let link = link(sources)?;
     let mut last = None;
+    let mut read = BTreeMap::new();
+    let mut turn = 0u64;
     loop {
-        let error = send(sources, &link).err();
+        if turn.is_multiple_of(READ_TOOLS_EVERY) {
+            read = tools(sources);
+        }
+        let error = send(sources, &link, &read).err();
         if last.as_ref() != Some(&error) {
             tell(error.as_deref().unwrap_or("reporting to the hub"));
         }
         last = Some(error);
+        turn = turn.wrapping_add(1);
         thread::sleep(sources.poll * REPORT_EVERY as u32);
     }
 }

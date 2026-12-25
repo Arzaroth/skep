@@ -15,6 +15,7 @@ use crate::{
     run::{Listed, Request, Start, list, now, start},
     settings::{Reservation, duration, kept, reservation, reserve},
     sizes::{Size, known, runs},
+    tools::tools,
     update::{VERSION, newer, update},
 };
 
@@ -330,7 +331,7 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
         Action::Agent { once } => {
             if *once {
                 let link = link(sources)?;
-                send(sources, &link)?;
+                send(sources, &link, &tools(sources))?;
                 return Ok(said(format!("reported to {}", link.url)));
             }
             keep_reporting(sources, tell)?;

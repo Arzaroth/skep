@@ -195,6 +195,54 @@ fn the_token_is_asked_for_and_kept() {
 }
 
 #[test]
+fn the_tools_of_a_machine_are_reported_without_what_is_private() {
+    let (server, host) = (one_card(), working());
+    host.script(
+        "bin/remuda",
+        r#"echo '{"store": "/x", "credentials": [{"provider": "claude", "name": "work",
+            "email": "me@example.com", "accountId": "secret-id", "active": true}]}'"#,
+    );
+    host.script(
+        "bin/tokengauge",
+        r#"echo '{"rows": [{"label": "Codex", "provider": "Codex", "overview": [
+            {"label": "Weekly", "fraction": 1.0, "value": "100%", "reset": "2d"},
+            {"label": "Session", "fraction": 0.5, "value": "50%", "reset": "1h"}]}],
+            "errors": [{"provider": "x", "display": "not signed in", "raw": "secret-id"}]}'"#,
+    );
+    host.script("bin/kiln", "echo 'no docker' >&2; exit 3");
+    let hub = hub(&server);
+    let token = server.skep(&["hub", "add", "tower"]).unwrap().text;
+    join(&worker(&host), &format!("http://{hub}"), &token).unwrap();
+    let state = ask(&hub, "GET /api/state", &log_in(&hub), "").body;
+    let tools = &state["machines"][0]["report"]["tools"];
+    assert_eq!(tools["Remuda"]["value"]["credentials"][0]["name"], "work");
+    assert_eq!(tools["TokenGauge"]["value"]["rows"][0]["label"], "Codex");
+    assert_eq!(tools["Kiln"]["value"], Value::Null);
+    let text = state.to_string();
+    assert!(!text.contains("secret-id") && !text.contains("me@example.com"));
+    let alerts = state["attention"].as_array().unwrap();
+    let titles: Vec<_> = alerts.iter().map(|alert| &alert["title"]).collect();
+    assert!(
+        titles.contains(&&json!("Codex has no quota left")),
+        "{titles:?}"
+    );
+    assert!(
+        titles.contains(&&json!("Kiln fails on tower")),
+        "{titles:?}"
+    );
+    assert_eq!(titles.len(), 2);
+
+    host.script("bin/remuda", "echo oops");
+    fs::remove_file(host.path().join("bin/kiln")).unwrap();
+    join(&worker(&host), &format!("http://{hub}"), &token).unwrap();
+    let state = ask(&hub, "GET /api/state", &log_in(&hub), "").body;
+    let tools = &state["machines"][0]["report"]["tools"];
+    let error = tools["Remuda"]["error"].as_str().unwrap();
+    assert!(error.starts_with("cannot read it"), "{error}");
+    assert_eq!(tools["Kiln"]["error"], Value::Null);
+}
+
+#[test]
 fn a_link_that_cannot_work_is_an_error() {
     let host = working();
     let error = host.skep(&["agent", "--once"]).unwrap_err();

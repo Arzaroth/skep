@@ -159,6 +159,8 @@ function render() {
       view.lost && make("p", { class: "lost", role: "status" }, `${view.lost}. These figures are old.`),
       attention(state.attention, state.machines),
       state.machines.map(machine),
+      quotas(state.machines),
+      models(state.machines),
     ),
   );
   for (const id of opened) document.getElementById(id)?.setAttribute("open", "");
@@ -341,7 +343,8 @@ function facts(report, peak) {
         "div",
         {},
         make("dt", {}, name),
-        make("dd", {}, value, note ? make("small", {}, note) : null),
+        make("dd", {}, value),
+        note ? make("dd", { class: "note" }, note) : null,
         share === null ? null : make("meter", {
               class: isLow ? "low" : undefined,
               min: 0,
@@ -394,6 +397,116 @@ function jobs(name, report) {
           make("table", {}, make("tbody", {}, ended)),
         )
       : null,
+  );
+}
+
+const readingsOf = (machines, tool) =>
+  machines
+    .map(({ name, report }) => ({ name, ...report?.tools?.[tool] }))
+    .filter((reading) => reading.read_at);
+
+function problems(tool, readings) {
+  const known = readings.map(({ name, error, value }) =>
+    error ? `${tool} fails on ${name}: ${error}` : value === null ? `${tool} is not installed on ${name}` : null,
+  );
+  return known.filter(Boolean).map((text) => make("p", { class: "none" }, `${text}.`));
+}
+
+function quotas(machines) {
+  const readings = readingsOf(machines, "TokenGauge");
+  const logins = readingsOf(machines, "Remuda");
+  if (readings.length + logins.length === 0) return null;
+  const known = readings.filter(({ value }) => value).sort((a, b) => b.read_at - a.read_at);
+  const newest = new Map();
+  for (const { value, read_at } of known) {
+    for (const row of value.rows) {
+      if (!newest.has(row.label)) newest.set(row.label, { ...row, read_at });
+    }
+  }
+  const active = logins.flatMap(({ name, value }) =>
+    (value?.credentials ?? []).filter((login) => login.active).map((login) => ({ ...login, machine: name })),
+  );
+  const cards = [...newest.values()].map((row) => quota(row, active));
+  const errors = known[0]?.value.errors.map(({ display }) => make("p", { class: "none" }, `${display}.`));
+  return make(
+    "section",
+    { class: "tools" },
+    make("h2", {}, "Quotas"),
+    make("div", { class: "quotas" }, cards.filter(Boolean)),
+    errors ?? null,
+    problems("TokenGauge", readings),
+    problems("Remuda", logins),
+  );
+}
+
+function quota(row, active) {
+  const windows = row.overview.filter((window) => window.fraction !== null);
+  if (windows.length === 0) return null;
+  const used = active
+    .filter((login) => login.provider.toLowerCase() === row.label.toLowerCase())
+    .map((login) => `${login.label ?? login.name} on ${login.machine}`);
+  const cost = row.cost?.monthly_usd;
+  return make(
+    "article",
+    { class: row.stale ? "stale" : undefined },
+    make("h3", {}, row.label, " ", make("small", {}, row.plan_label ?? "")),
+    make("dl", { class: "facts" }, windows.map(quotaWindow)),
+    cost ? make("p", {}, `${dollars(row.cost.today_usd)} today, ${dollars(cost)} this month`) : null,
+    used.length ? make("p", {}, `Signed in: ${used.join(", ")}`) : null,
+    make("p", { class: "none" }, row.stale ? `Old, ${row.stale_reason ?? "read "} ` : "Read ", ago(row.read_at)),
+  );
+}
+
+function quotaWindow(window) {
+  const pace = window.marker === null ? "" : `, an even pace is ${Math.round(window.marker * 100)}%`;
+  const meter = make("meter", {
+    class: window.fraction >= 1 ? "low" : undefined,
+    min: 0,
+    max: 1,
+    value: window.fraction,
+    "aria-label": window.label,
+  });
+  return make(
+    "div",
+    { title: window.tooltip },
+    make("dt", {}, window.label),
+    make("dd", {}, `${window.value} used`),
+    window.reset ? make("dd", { class: "note" }, `resets in ${window.reset}${pace}`) : null,
+    meter,
+  );
+}
+
+const dollars = (value) =>
+  `US$${(value ?? 0).toLocaleString("en-US", { maximumFractionDigits: value < 10 ? 2 : 0 })}`;
+
+function models(machines) {
+  const readings = readingsOf(machines, "Kiln").filter(({ value, error }) => value || error);
+  if (readings.length === 0) return null;
+  const groups = readings.map(({ name, value, read_at }) => {
+    if (!value) return null;
+    const loaded = value.models.filter((model) => model.loaded);
+    const broken = Object.entries(value.services).filter(
+      ([, service]) => service.running === false || service.health === "unhealthy",
+    );
+    const idle = value.models.length - loaded.length;
+    return make(
+      "article",
+      {},
+      make("h3", {}, name),
+      loaded.length
+        ? make("ul", {}, loaded.map((model) => make("li", { class: "loaded" }, model.id)))
+        : make("p", {}, "No model is loaded."),
+      make("p", {}, `${idle} ${idle === 1 ? "other is" : "others are"} installed`),
+      broken.map(([service]) => make("p", { class: "error" }, `${service} is down`)),
+      make("p", { class: "none" }, "Read ", ago(read_at)),
+    );
+  });
+  return make(
+    "section",
+    { class: "tools" },
+    make("h2", {}, "Models"),
+    make("div", { class: "quotas" }, groups),
+    problems("Kiln", readings),
   );
 }
 

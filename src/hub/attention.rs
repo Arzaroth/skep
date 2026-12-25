@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{
     hub::Seen,
@@ -118,7 +119,38 @@ pub fn alerts(seen: &BTreeMap<String, Seen>, now: u64) -> Vec<Alert> {
             }
         }
     }
+    alerts.extend(used_up(seen));
     alerts.sort_by_key(|alert| (!alert.is_urgent, std::cmp::Reverse(alert.since)));
+    alerts
+}
+
+fn used_up(seen: &BTreeMap<String, Seen>) -> Vec<Alert> {
+    let tools = seen
+        .values()
+        .filter_map(|seen| seen.report.tools.get("TokenGauge"));
+    let newest = tools
+        .filter(|tool| tool.error.is_none() && !tool.value.is_null())
+        .max_by_key(|tool| tool.read_at);
+    let Some(newest) = newest else {
+        return Vec::new();
+    };
+    let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let mut alerts = Vec::new();
+    for row in list(&newest.value["rows"]) {
+        let provider = text(&row["label"]);
+        let windows = list(&row["overview"]).into_iter();
+        for window in windows.filter(|window| window["fraction"].as_f64() >= Some(1.0)) {
+            let label = text(&window["label"]);
+            alerts.push(Alert {
+                key: format!("quota {provider} {label}"),
+                title: format!("{provider} has no quota left"),
+                detail: format!("{label}, resets in {}", text(&window["reset"])),
+                since: newest.read_at,
+                ..Alert::default()
+            });
+        }
+    }
     alerts
 }
 
@@ -135,6 +167,8 @@ fn killed(report: &Report) -> Vec<&Ended> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::{
         bytes::Bytes,
@@ -229,6 +263,33 @@ mod tests {
             ..Report::default()
         };
         assert_eq!(titles(report, 10_000), ["/data cannot be read on tower"]);
+    }
+
+    #[test]
+    fn a_machine_without_the_tool_does_not_hide_a_used_up_quota() {
+        let tool = |read_at, value| Seen {
+            at: 10_000,
+            report: Report {
+                tools: BTreeMap::from([(
+                    "TokenGauge".to_owned(),
+                    Tool {
+                        read_at,
+                        value,
+                        ..Tool::default()
+                    },
+                )]),
+                ..Report::default()
+            },
+        };
+        let rows = json!({"rows": [{"label": "Codex", "overview": [
+            {"label": "Weekly", "fraction": 1.0, "reset": "2d"}, {"fraction": null}]}]});
+        let seen = BTreeMap::from([
+            ("mini".to_owned(), tool(9_999, Value::Null)),
+            ("tower".to_owned(), tool(9_990, rows)),
+        ]);
+        let alerts = alerts(&seen, 10_000);
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(alerts[0].detail, "Weekly, resets in 2d");
     }
 
     #[test]
