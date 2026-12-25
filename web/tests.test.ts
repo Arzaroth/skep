@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { compileModule } from "svelte/compiler";
 
-import { cellSize, line, parts, places, share, short, size, span } from "./src/lib/comb.ts";
+import { cellSize, KEY, line, parts, places, share, short, size, span } from "./src/lib/comb.ts";
 import { machinePath, read } from "./src/lib/route.ts";
 import { problems, quotas, readings } from "./src/lib/tools.ts";
 
@@ -56,6 +56,15 @@ test("a large machine gets larger cells and not more of them", () => {
   assert.equal(cellSize(62 * GIB), GIB);
   assert.equal(cellSize(65 * GIB), 2 * GIB);
   assert.equal(cellSize(512 * GIB), 8 * GIB);
+});
+
+test("the key names every colour of a comb", () => {
+  const shown = parts(report);
+  const looks = KEY.flatMap(({ looks }) => looks.map((look) => look.replace(/-\d$/, "")));
+  assert.deepEqual([...new Set(looks)], [...new Set(shown.map((part) => part.kind))]);
+  for (const part of shown.filter(({ kind }) => kind !== "job" && kind !== "held")) {
+    assert.ok(KEY.some(({ name, looks }) => name === part.name && looks.includes(part.kind)));
+  }
 });
 
 test("a comb fills from the bottom", () => {

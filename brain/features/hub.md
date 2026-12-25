@@ -38,7 +38,8 @@ The page is a Svelte app, built into the binary. Each view has its own address:
 
 The RAM of a machine is a honeycomb: at most 64 cells of 1 GiB or a larger power of
 two, filled from the bottom by jobs, then by what else holds memory. Outlined cells
-were asked for by jobs but not used yet, or stay free. The page reads the hub every
+were asked for by jobs but not used yet, or stay free. Under the machines, `/` explains
+the colours. Pointing at cells names what they are. The page reads the hub every
 5 seconds while it is visible and fades a machine whose figures are over a minute old.
 
 Figures and machine names need a session, which lasts 30 days. Setting the

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The overview explains the colours of the hexagons and how much RAM one stands for. Pointing
+  at some shows what they are and their size.
+
 ## 0.4.0 - 2026-12-25
 
 - An agent started from inside a job, like a shell under `skep run`, ran the jobs of other
