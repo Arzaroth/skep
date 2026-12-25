@@ -448,6 +448,24 @@ mod tests {
     }
 
     #[test]
+    fn a_disk_that_cannot_be_found_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut sources = Sources {
+            mounts: dir.path().join("mounts"),
+            ..Sources::default()
+        };
+        let why =
+            |sources: &Sources, folder: &str| disk_of(sources, Path::new(folder)).unwrap_err();
+        assert!(why(&sources, "/").contains("/mounts: "));
+        assert!(disks(&sources).unwrap_err().contains("/mounts: "));
+        fs::write(&sources.mounts, "").unwrap();
+        assert_eq!(why(&sources, "/"), "/: no disk holds it");
+        assert!(why(&sources, "/nonexistent").contains("/nonexistent: "));
+        sources.state = None;
+        assert!(sources.keeps("hub").unwrap_err().contains("HOME"));
+    }
+
+    #[test]
     fn a_disk_is_named_after_its_shortest_folder() {
         let dir = tempfile::tempdir().unwrap();
         let mounts = dir.path().join("mounts");

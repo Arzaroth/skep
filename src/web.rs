@@ -123,6 +123,21 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_curl_is_named() {
+        let call = Call {
+            url: "http://hub",
+            headers: &[],
+            send: Send::Nothing,
+            save: None,
+            wait: Wait::Seconds(1),
+        };
+        let Err(Failed::Lost(why)) = ask(Path::new("/nonexistent/curl"), &call) else {
+            panic!("it was called");
+        };
+        assert!(why.starts_with("/nonexistent/curl: "), "{why}");
+    }
+
+    #[test]
     fn a_file_is_sent_and_a_failed_download_leaves_none() {
         let folder = tempfile::tempdir().unwrap();
         let (curl, saved) = (folder.path().join("curl"), folder.path().join("saved"));
