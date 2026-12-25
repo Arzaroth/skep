@@ -7,5 +7,5 @@
   "brain/features/search.md": ["src/search.rs", "src/transcripts.rs", "src/places.rs"],
   "brain/features/mac.md": ["src/mac.rs"],
   "brain/features/storage.md": ["src/storage.rs"],
-  "brain/architecture/shape.md": ["src/lib.rs", "src/store.rs"]
+  "brain/architecture/shape.md": ["src/lib.rs", "src/store.rs", "src/main.blood", "src/act.blood"]
 }

@@ -1,0 +1,4 @@
+{
+  "include": ["src/**/*.blood"],
+  "exclude": ["src/**/*_tests.blood", "src/**/*_checks.blood"]
+}
