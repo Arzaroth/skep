@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-25
+
 - `skep run --on <machine>` runs a job on another machine of the hub, with the project as
   it is here and the output as it comes. `--on any` picks one, `--bring` copies results
   back.
