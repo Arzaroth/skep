@@ -41,7 +41,7 @@ jobs:
       matrix:
         include:
           - { name: blood, runner: ubuntu-latest, packages: kcov }
-          - { name: blood-arm, runner: ubuntu-24.04-arm, options: --no-coverage }
+          - { name: blood-arm, runner: ubuntu-24.04-arm, options: target/skep-blood }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:

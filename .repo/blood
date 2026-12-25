@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Tests the Blood version, as the static program a release would hold, and keeps its
 # line coverage at 98%. It needs kcov, bubblewrap, musl or BLOOD_MUSL_SYSROOT, a user
-# session and 5 GiB of free RAM. With --no-coverage it does not need kcov.
+# session and 5 GiB of free RAM. With the name of a file, it
+# puts the tested program there and leaves out the coverage and kcov.
 set -euo pipefail
-[[ $# == 0 || $* == --no-coverage ]] || { echo "usage: .repo/blood [--no-coverage]" >&2; exit 2; }
+[[ $# -le 1 && ${1-} != -* ]] || { echo "usage: .repo/blood [FILE]" >&2; exit 2; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/runs"
@@ -23,7 +24,10 @@ SKEP_PROGRAM=$work/skep cargo test --locked --test cli the_binary_
 .repo/real-job "$work/skep"
 .repo/remote-job "$work/skep" target/debug/skep
 .repo/remote-job target/debug/skep "$work/skep"
-[[ $# == 0 ]] || exit 0
+if [[ $# != 0 ]]; then
+  cp "$work/skep" "$1"
+  exit
+fi
 
 blood build skep.main --dev --symbols -o "$work/measured"
 blood build skep.covered.main --dev --symbols -o "$work/checks"
