@@ -1,7 +1,7 @@
 # Shape (Planned)
 
-One binary with three roles. The agent reports but does not start jobs yet, and
-the [hub](../features/hub.md) has no page yet, see [M1 and M2](../../ROADMAP.md).
+One binary with three roles. The agent reports to the
+[hub](../features/hub.md) but does not start jobs yet, see [M2](../../ROADMAP.md).
 
 - **Command line**: queues and runs a job, lists and reserves. The
   [queue](../features/run.md) is a file shared by the waiting commands, so it

@@ -19,7 +19,13 @@ reports why instead.
 
 ## Page
 
-Everything but the login needs a session, which lasts 30 days. Setting the
+`/` opens on what needs attention, then shows each machine. Its RAM is a honeycomb:
+at most 64 cells of 1 GiB or a larger power of two, filled from the bottom by jobs,
+then by what else holds memory. Outlined cells were asked for by jobs but not used
+yet, or stay free. The page reads the hub every 5 seconds, waits while a chart is
+pointed at, and fades a machine whose figures are over a minute old.
+
+Figures and machine names need a session, which lasts 30 days. Setting the
 password again ends them all. After five wrong passwords in a row the next try has
 to wait, up to five minutes.
 
@@ -48,6 +54,8 @@ file of samples per day, deleted after 30 days.
 - [src/hub/auth.rs](../../src/hub/auth.rs) `Auth`
 - [src/hub/history.rs](../../src/hub/history.rs) `History`, `peaks`
 - [src/hub/attention.rs](../../src/hub/attention.rs) `alerts`
+- [src/hub/page/app.js](../../src/hub/page/app.js) `render`
+- [src/hub/page/comb.js](../../src/hub/page/comb.js) `parts`, `share`
 - [src/agent.rs](../../src/agent.rs) `join`, `keep_reporting`
 - [src/report.rs](../../src/report.rs) `report`
 - [tests/cli/hub.rs](../../tests/cli/hub.rs)

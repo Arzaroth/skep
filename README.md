@@ -70,8 +70,10 @@ Linux only for now, and `run` needs systemd 254 or newer. NVIDIA cards are read 
 
 ## Several machines
 
-One machine serves the hub, the others report to it. It keeps 30 days of figures.
-It has no page yet, only an [API](brain/features/hub.md).
+One machine serves the hub, the others report to it. It keeps 30 days of figures and
+shows them on a page that opens on what needs attention.
+
+![The page: what needs attention, then a machine with its memory drawn as a honeycomb](.github/page.png)
 
 ```sh
 skep hub password                      # on the hub, once
@@ -115,4 +117,5 @@ npx skills add Arzaroth/skep -s skep -g
 `mise install`, then `mise run check` and `mise x -- .repo/test`. Read
 [AGENTS.md](AGENTS.md) before changing anything.
 
-[MIT](LICENSE)
+[MIT](LICENSE). The page uses Familjen Grotesk under the
+[SIL Open Font License](src/hub/page/familjen-grotesk-license.txt).

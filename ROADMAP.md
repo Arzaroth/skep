@@ -40,13 +40,13 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
       local queue keeps working when the hub is down.
 - [x] The hub keeps the history of machines and jobs. It is served on a private
       network and asks for a login.
-- [ ] A first page that opens on what needs attention: a machine that stopped
+- [x] A first page that opens on what needs attention: a machine that stopped
       reporting, memory or disk below the reserve, a job that waits too long or
       was killed. Every figure shows its age.
-- [ ] Machines, each with its present use, its recent peak and its reservation.
+- [x] Machines, each with its present use, its recent peak and its reservation.
 - [ ] Storage, with the reserve of each disk and the folders worth cleaning, such
       as build output and worktrees that were merged.
-- [ ] The queue of every machine, with what runs, what waits and why.
+- [x] The queue of every machine, with what runs, what waits and why.
 - [ ] Remuda for accounts and routing, TokenGauge for tokens and quota forecast,
       Kiln for local models, each read on the machine it runs on. A tool that is
       missing or fails shows as such and does not hide the rest.
