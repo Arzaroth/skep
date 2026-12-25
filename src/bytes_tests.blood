@@ -1,0 +1,41 @@
+namespace skep
+
+test "reads sizes in binary units" {
+    assert Bytes.from_text("8G")? == Bytes.gib(8)
+    assert Bytes.from_text("512 MiB")? == Bytes.mib(512)
+    assert Bytes.from_text("1.5t")? == Bytes.gib(1536)
+    assert Bytes.from_text("4k")? == Bytes.kib(4)
+}
+
+test "refuses what could be misread" {
+    for text in ["8", "", "G", "-1G", "8GB", "1.2.3G", "8 G G", "infG"] {
+        let is_refused = false
+        let _ = Bytes.from_text(text) catch { BadSize.NotASize { .. } => {
+            is_refused = true
+            Bytes.kib(0)
+        } }
+        assert is_refused
+    }
+}
+
+test "prints the largest unit that fits" {
+    assert "${Bytes.gib(8)}" == "8 GiB"
+    assert "${Bytes.mib(2867)}" == "2.8 GiB"
+    assert "${Bytes.gib(2048)}" == "2 TiB"
+    assert "${Bytes.mib(543)}" == "543 MiB"
+    assert "${Bytes.kib(0)}" == "0 KiB"
+}
+
+test "stays at the maximum instead of wrapping" {
+    let most = Bytes { count: 18446744073709551615 }
+    assert Bytes.gib(18446744073709551615) == most
+    assert most.plus(Bytes { count: 1 }) == most
+}
+
+test "an option is the shortest text that is not below the size" {
+    assert Bytes.gib(8).as_option() == "8G"
+    assert Bytes.mib(1536).as_option() == "1536M"
+    assert Bytes.gib(2048).as_option() == "2048G"
+    assert Bytes { count: 1025 }.as_option() == "2K"
+    assert Bytes.gib(1).minus(Bytes.gib(2)).as_option() == "0K"
+}

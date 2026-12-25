@@ -1,0 +1,95 @@
+namespace skep
+
+@derive(Copy, Eq, Ord)
+pub struct Bytes { count: u64 = 0 }
+
+struct Unit { size: u64, option: str, name: str }
+
+pub enum BadSize { NotASize { text: str } }
+
+fn units() -> [Unit; 4] {
+    [
+        Unit { size: 1 << 40, option: "T", name: "TiB" },
+        Unit { size: 1 << 30, option: "G", name: "GiB" },
+        Unit { size: 1 << 20, option: "M", name: "MiB" },
+        Unit { size: 1 << 10, option: "K", name: "KiB" },
+    ]
+}
+
+pub fn Bytes.kib(count: u64) -> Bytes { Bytes { count: std.u64.saturating_mul(count, 1 << 10) } }
+
+pub fn Bytes.mib(count: u64) -> Bytes { Bytes { count: std.u64.saturating_mul(count, 1 << 20) } }
+
+pub fn Bytes.gib(count: u64) -> Bytes { Bytes { count: std.u64.saturating_mul(count, 1 << 30) } }
+
+pub fn Bytes.plus(size: Bytes, other: Bytes) -> Bytes {
+    Bytes { count: std.u64.saturating_add(size.count, other.count) }
+}
+
+pub fn Bytes.minus(size: Bytes, other: Bytes) -> Bytes {
+    Bytes { count: std.u64.saturating_sub(size.count, other.count) }
+}
+
+pub fn Bytes.as_option(size: Bytes) -> str {
+    for unit in units() {
+        if unit.size < 1 << 40 && size.count >= unit.size && size.count % unit.size == 0 {
+            return "${size.count / unit.size}${unit.option}"
+        }
+    }
+    let whole = size.count / 1024
+    let left: u64 = if size.count % 1024 == 0 { 0 } else { 1 }
+    "${whole + left}K"
+}
+
+impl std.Show for Bytes {
+    fn show(size: Self, mut text: str) {
+        for unit in units() {
+            if size.count >= unit.size || unit.size == 1 << 10 {
+                let tenths = in_tenths(size.count, unit.size)
+                text.push("${tenths / 10}")
+                if tenths % 10 != 0 { text.push(".${tenths % 10}") }
+                text.push(" ${unit.name}")
+                return
+            }
+        }
+    }
+}
+
+/// Rounds a tie to the even digit.
+fn in_tenths(count: u64, unit: u64) -> u64 {
+    let rest = count % unit * 10
+    let tenths = count / unit * 10 + rest / unit
+    let twice = rest % unit * 2
+    if twice > unit || (twice == unit && tenths % 2 == 1) { tenths + 1 } else { tenths }
+}
+
+pub fn Bytes.from_text(text: str) -> Bytes fails { BadSize } {
+    let bytes: [u8] = text
+    let split: u64 = 0
+    while split < bytes.len && !is_letter(bytes[split]) { split += 1 }
+    let number = std.text.trim(text[0..split])
+    let unit = unit_of(text[split..bytes.len]) ?? fail .NotASize { text: text.clone() }
+    if !is_number(number) { fail .NotASize { text: text.clone() } }
+    let count = std.num.parse_f64(number) catch { _ => fail .NotASize { text: text.clone() } }
+    Bytes { count: std.f64.ceil(count * unit.to_f64()).to_u64() }
+}
+
+fn is_letter(byte: u8) -> bool { (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') }
+
+fn is_number(text: str) -> bool {
+    let bytes: [u8] = text
+    for byte in bytes {
+        if !(byte >= '0' && byte <= '9') && byte != '.' { return false }
+    }
+    bytes.len > 0
+}
+
+fn unit_of(text: str) -> Option<u64> {
+    match std.text.lower(text) {
+        "k" | "kib" => .Some(1 << 10),
+        "m" | "mib" => .Some(1 << 20),
+        "g" | "gib" => .Some(1 << 30),
+        "t" | "tib" => .Some(1 << 40),
+        _ => .None,
+    }
+}
