@@ -12,7 +12,8 @@ mkdir "$work/runs"
 blood pkg fetch
 blood test
 blood build skep.main --target "$(uname -m)-unknown-linux-musl" -o "$work/skep"
-if readelf -d "$work/skep" | grep NEEDED; then
+headers=$(readelf -ldW "$work/skep")
+if grep -E 'INTERP|NEEDED' <<<"$headers"; then
   echo "blood: the program is not static" >&2
   exit 1
 fi
