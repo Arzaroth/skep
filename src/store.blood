@@ -1,0 +1,36 @@
+namespace skep.store
+
+pub enum BadFile {
+    Unusable { path: str, why: str }
+}
+
+pub fn read<S: std.Json>(folder: str, name: str, move empty: S) -> S needs { std.sys.Fs } fails { BadFile } {
+    let path = "${folder}/${name}.json"
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return empty,
+        std.sys.IoError { kind, path } => fail BadFile.Unusable { path, why: "${kind}" },
+        std.Malformed { .. } => fail BadFile.Unusable { path: path.clone(), why: "it is not text" },
+    }
+    std.json.decode<S>(text) catch {
+        std.json.Bad { .. } => fail BadFile.Unusable { path: path.clone(), why: "it is not what skep wrote" },
+    }
+}
+
+/// The lock file is shared with the other versions of skep on this machine.
+pub fn update<S: std.Json>(folder: str, name: str, move empty: S, change: (mut S) -> ()) needs { std.sys.Fs } fails { BadFile } {
+    let path = "${folder}/${name}.json"
+    let next = "${folder}/${name}.next"
+    try {
+        std.sys.Fs.make_dir_all(folder)?
+        let held = std.sys.Fs.open("${folder}/lock", std.sys.OpenHow.ReadWriteCreate)?
+        defer std.sys.Fs.close(move held) ?? ()
+        std.sys.Fs.lock(held, std.os.FlockMode.Exclusive)?
+        let state = read(folder, name, move empty)?
+        change(mut state)
+        std.sys.write_text(next, std.json.encode(state))?
+        std.sys.Fs.rename(next, path)?
+    } catch {
+        std.sys.IoError { kind, path } => fail BadFile.Unusable { path, why: "${kind}" },
+        BadFile.Unusable { path, why } => fail BadFile.Unusable { path, why },
+    }
+}

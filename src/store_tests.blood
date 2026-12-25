@@ -1,0 +1,34 @@
+namespace skep.store
+
+@derive(std.Json)
+struct Count { n: u64 = 0 }
+
+fn why(folder: str) -> str needs { std.sys.Fs } {
+    try {
+        update<Count>(folder, "count", Count {}, { state => state.n += 1 })?
+        ""
+    } catch { BadFile.Unusable { path, why } => "${path}: ${why}" }
+}
+
+test "a change is kept and starts from nothing" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let folder = tmp.join("state")?
+        assert why(folder) == ""
+        assert why(folder) == ""
+        assert read<Count>(folder, "count", Count {})?.n == 2
+    }
+}
+
+test "a damaged file is an error that names it and stays as it was" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let file = tmp.join("count.json")?
+        std.sys.write_text(file, "{bad")?
+        assert why(tmp.path()).contains("/count.json: it is not what skep wrote")
+        assert std.sys.Fs.read_text(file)? == "{bad"
+        assert why("${file}/below").contains("/count.json/below: ")
+    }
+}
