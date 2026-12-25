@@ -74,11 +74,12 @@ pub fn Index.ask(mut index: Index, text: str, values: std.Vec<Cell>) -> std.Vec<
     }
     for at in 0..values.len() {
         let place = at.to_i32() + 1
-        let _ = match values[at] {
+        let given = match values[at] {
             .Nothing => Sqlite.give_nothing(asked, place),
             .Number { value } => Sqlite.give_number(asked, place, value),
             .Text { value } => Sqlite.give_text(asked, place, value),
         }
+        if given != 0 { fail index.failed() }
     }
     let rows = std.Vec.new<std.Vec<Cell>>()
     let code = Sqlite.step(asked)

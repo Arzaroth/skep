@@ -3,7 +3,7 @@ Package {
     entry: "skep.main",
     deps: [Dep { name: "toml", source: .Blood }, Dep { name: "regex", source: .Blood }],
     ffi: .Some { value: Ffi {
-        symbols: ["statvfs", "sched_setaffinity", "nice", "execve", "skep_sql_*"],
+        symbols: ["statvfs", "sched_setaffinity", "nice", "execve", "chmod", "skep_sql_*"],
         linux: Link { c_sources: ["c/sql.c", "c/sqlite3.c"], include_dirs: ["c"], c_flags: ["-DSQLITE_ENABLE_FTS5", "-DSQLITE_THREADSAFE=1", "-O2"], libs: ["m"] },
     } },
 }

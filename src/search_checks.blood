@@ -172,11 +172,13 @@ pub fn a_damaged_index_is_made_anew(tmp: std.r#test.TempDir) needs { std.sys.Hos
     let path = "${tmp.path()}/state/skep/search/index.db"
     write(tmp, "state/skep/search/index.db", "not an index".repeat(500))?
     assert sessions(sources, "parser") == "two one"
+    assert std.sys.Fs.stat("${tmp.path()}/state/skep/search")?.mode & 511 == 448
     let index = skep.sql.open(path)?
     index.run("DROP TABLE messages")?
     let is_refused = try { index.run("DROP TABLE messages")?; false } catch { skep.sql.Failed { why, .. } => why == "no such table: messages" }
+    let is_given = try { let _ = index.ask("SELECT 1", [skep.sql.number(1)].to_vec())?; true } catch { skep.sql.Failed { .. } => false }
     index.close()
-    assert is_refused && skep_says(sources, "search parser").starts_with("2: the search index: ")
+    assert !is_given && is_refused && skep_says(sources, "search parser").starts_with("2: the search index: ")
     claude(tmp, "one", "/work/app", "more")?
     assert skep_says(sources, "search parser").starts_with("2: the search index: ")
     std.sys.Fs.remove(path)?

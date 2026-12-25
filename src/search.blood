@@ -60,7 +60,7 @@ fn failed(error: skep.sql.Failed) -> skep.run.Refused { refused("the search inde
 fn unusable(error: std.sys.IoError) -> skep.run.Refused { skep.run.Refused { why: "${error}" } }
 
 /// Searches what was said on this machine, after reading what is new since the last search.
-pub fn search(sources: skep.Sources, here: str, question: Question) -> Answer needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, skep.sql.Sqlite } fails { skep.run.Refused, skep.store.BadFile } {
+pub fn search(sources: skep.Sources, here: str, question: Question) -> Answer needs { skep.enter.LibcThreads, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, skep.sql.Sqlite } fails { skep.run.Refused, skep.store.BadFile } {
     let rules = skep.settings.settings(sources)?.search
     let places = skep.places.places(sources, rules)?
     let apart = std.Vec.new<skep.settings.Group>()
@@ -105,18 +105,10 @@ pub fn space_of(apart: std.Vec<skep.settings.Group>, folder: str) -> str {
 }
 
 /// Only one search reads what is new at a time, the others wait for it.
-fn up_to_date(sources: skep.Sources, places: skep.places.Places, folder: str) -> skep.sql.Index needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, skep.sql.Sqlite } fails { skep.run.Refused, skep.store.BadFile } {
+fn up_to_date(sources: skep.Sources, places: skep.places.Places, folder: str) -> skep.sql.Index needs { skep.enter.LibcThreads, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, skep.sql.Sqlite } fails { skep.run.Refused, skep.store.BadFile } {
     let .Some(home) = sources.home else { fail refused("HOME is not set") }
-    let lock = try {
-        if !std.sys.Fs.exists(folder)? {
-            std.sys.Fs.make_dir_all(sources.state_folder()?)?
-            std.sys.Fs.create_dir_mode(folder, 448) catch { std.sys.IoError { .. } => () }
-        }
-        std.sys.Fs.open("${folder}/lock", .ReadWriteCreate)?
-    } catch {
-        std.sys.IoError { kind, path } => fail unusable(std.sys.io(kind, path)),
-        skep.store.BadFile.Unusable { path, why } => fail skep.store.BadFile.Unusable { path, why },
-    }
+    skep.store.make_private(folder)?
+    let lock = std.sys.Fs.open("${folder}/lock", .ReadWriteCreate) catch { error => fail unusable(error) }
     defer std.sys.Fs.close(move lock) ?? ()
     std.sys.Fs.lock(lock, .Exclusive) catch { error => fail unusable(error) }
     let index = open(folder, places.rule()) catch { error => fail failed(error) }

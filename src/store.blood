@@ -26,6 +26,18 @@ pub fn update<S: std.Json, T>(folder: str, name: str, move empty: S, change: |mu
     result
 }
 
+/// Makes a folder that only its owner can open, or closes one that others could.
+pub fn make_private(folder: str) needs { std.sys.Fs, skep.enter.LibcThreads } fails { BadFile } {
+    try {
+        std.sys.Fs.make_dir_all(folder)?
+        provide { std.mem.Arena } { let _ = skep.enter.LibcThreads.chmod(std.ffi.CStr.from_str(folder)?, 448)? }
+    } catch {
+        std.sys.IoError { kind, path } => fail BadFile.Unusable { path, why: "${kind}" },
+        std.os.Errno { code } => fail BadFile.Unusable { path: folder.clone(), why: "it cannot be made private (error ${code})" },
+        std.Malformed { .. } => fail BadFile.Unusable { path: folder.clone(), why: "it is not a path" },
+    }
+}
+
 fn lock(folder: str) -> std.os.Fd needs { std.sys.Fs } fails { BadFile } {
     try {
         std.sys.Fs.make_dir_all(folder)?
