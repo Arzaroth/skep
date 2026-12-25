@@ -83,7 +83,7 @@ fn failed(path: str, error: std.sys.IoError) -> Unreadable { Unreadable { why: "
 
 fn real(path: str) -> str needs { std.sys.Fs } fails { Unreadable } {
     let found = std.sys.Fs.resolve(path) catch { error => fail failed(path, error) }
-    if !(std.sys.Fs.exists(found) ?? false) { fail Unreadable { why: "${path}: NotFound" } }
+    if !(std.sys.Fs.exists(found) ?? false) { fail failed(path, std.sys.io(.NotFound, path)) }
     found
 }
 

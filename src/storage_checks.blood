@@ -21,7 +21,7 @@ fn found(tmp: std.r#test.TempDir, sources: skep.Sources) -> str needs { std.sys.
     std.text.join(all, ", ")
 }
 
-pub fn build_output_is_found_by_what_made_it(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.store.BadFile } {
+pub fn build_output_is_found_by_what_made_it(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile } {
     let sources = host(tmp)?
     assert skep_says(sources, "storage") == "nothing large to clean" && skep_says(sources, "storage --json") == "[]"
     write(tmp, "config.toml", "[storage]\nat_least = \"64K\"\n")?
@@ -67,7 +67,7 @@ pub fn only_a_worktree_without_own_work_is_named(tmp: std.r#test.TempDir) needs 
     assert found(tmp, sources)? == "ahead: Node packages, dirty: Node packages, fresh: Node packages, gone: Worktree, its remote branch is gone, merged: Merged worktree"
 }
 
-pub fn a_folder_that_cannot_be_searched_is_an_error(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.store.BadFile } {
+pub fn a_folder_that_cannot_be_searched_is_an_error(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile } {
     let sources = host(tmp)?
     write(tmp, "file", "")?
     write(tmp, "config.toml", "[storage]\nlook_in = [\"${tmp.path()}/file\"]\n")?

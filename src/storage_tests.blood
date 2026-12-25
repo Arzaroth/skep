@@ -1,7 +1,7 @@
 namespace skep
 
 test "build output is found by what made it" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         skep.checks.build_output_is_found_by_what_made_it(tmp)?
@@ -17,7 +17,7 @@ test "only a worktree without own work is named" {
 }
 
 test "a folder that cannot be searched is an error" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         skep.checks.a_folder_that_cannot_be_searched_is_an_error(tmp)?

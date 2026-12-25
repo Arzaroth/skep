@@ -43,3 +43,16 @@ fn replace(folder: str, name: str, text: str) needs { std.sys.Fs } fails { BadFi
         std.sys.Fs.rename(next, "${folder}/${name}.json")?
     } catch { std.sys.IoError { kind, path } => fail BadFile.Unusable { path, why: "${kind}" } }
 }
+
+/// Writes a file that only this user can read, and shows it whole or not at all.
+pub fn keep_private(folder: str, name: str, text: str) needs { std.sys.Fs } fails { BadFile } {
+    let next = "${folder}/${name}.next"
+    try {
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.Fs.remove(next) catch { std.sys.IoError { .. } => () }
+        let file = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(next), .CreateNew, 384u32)?
+        defer std.sys.Fs.close(move file) ?? ()
+        std.sys.Fs.write_all(file, text)?
+        std.sys.Fs.rename(next, "${folder}/${name}.json")?
+    } catch { std.sys.IoError { kind, path } => fail BadFile.Unusable { path, why: "${kind}" } }
+}

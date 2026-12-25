@@ -1,0 +1,144 @@
+namespace skep.report
+
+/// What a machine tells its hub.
+@derive(std.Json)
+pub struct Report {
+    version: str = "",
+    sent: u64 = 0,
+    error: Option<str> = .None,
+    threads: u64 = 0,
+    processor: f64 = 0.0,
+    ram_total: skep.Bytes = skep.Bytes { count: 0 },
+    ram_free: skep.Bytes = skep.Bytes { count: 0 },
+    ram_kept: skep.Bytes = skep.Bytes { count: 0 },
+    disk_kept: skep.Bytes = skep.Bytes { count: 0 },
+    cards: std.Vec<Card> = std.Vec.new(),
+    disks: std.Vec<DiskSpace> = std.Vec.new(),
+    held: std.Vec<skep.holders.Holder> = std.Vec.new(),
+    reserved: Option<Reserved> = .None,
+    jobs: std.Vec<Job> = std.Vec.new(),
+    ended: std.Vec<Ended> = std.Vec.new(),
+    tools: std.Map<str, skep.readings.Tool> = std.Map.new(),
+    storage: Option<skep.storage.Storage> = .None,
+    takes: Option<Takes> = .None,
+}
+
+@derive(std.Json)
+pub struct Card { name: str = "", total: skep.Bytes = skep.Bytes { count: 0 }, free: skep.Bytes = skep.Bytes { count: 0 } }
+
+@derive(std.Json)
+pub struct DiskSpace {
+    device: str = "",
+    folder: str = "",
+    total: skep.Bytes = skep.Bytes { count: 0 },
+    free: skep.Bytes = skep.Bytes { count: 0 },
+    kept: Option<skep.Bytes> = .None,
+    error: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct Reserved { until: u64 = 0, whole: bool = false, ram: skep.Bytes = skep.Bytes { count: 0 }, vram: skep.Bytes = skep.Bytes { count: 0 }, cpus: u64 = 0 }
+
+@derive(std.Json)
+pub struct Job {
+    pid: u32 = 0,
+    program: str = "",
+    folder: str = "",
+    state: str = "",
+    since: Option<u64> = .None,
+    ram: skep.Bytes = skep.Bytes { count: 0 },
+    ram_used: skep.Bytes = skep.Bytes { count: 0 },
+    vram: skep.Bytes = skep.Bytes { count: 0 },
+    cpus: u64 = 0,
+    why: str = "",
+}
+
+@derive(std.Json)
+pub struct Ended {
+    program: str = "",
+    project: str = "",
+    command: u64 = 0,
+    at: u64 = 0,
+    seconds: u64 = 0,
+    asked: skep.Bytes = skep.Bytes { count: 0 },
+    peak: skep.Bytes = skep.Bytes { count: 0 },
+    killed: bool = false,
+}
+
+/// The jobs a machine runs for others.
+@derive(std.Json)
+pub struct Takes {
+    projects: std.Vec<str> = std.Vec.new(),
+    ram: Option<skep.Bytes> = .None,
+    cpus: Option<u64> = .None,
+    known: std.Map<str, std.Vec<str>> = std.Map.new(),
+}
+
+/// A machine that cannot be read says so, and gives no number at all.
+pub fn report(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) -> Report needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } {
+    try { read(sources, tools)? } catch {
+        skep.store.BadFile.Unusable { path, why } => Report { version: skep.cli.version(), sent: skep.settings.now(), error: .Some("${path}: ${why}") },
+    }
+}
+
+fn read(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) -> Report needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { skep.store.BadFile } {
+    let memory = skep.machine.memory(sources)?
+    let keep = skep.settings.settings(sources)?.keep_free
+    let report = Report {
+        version: skep.cli.version(),
+        threads: skep.machine.threads(sources)?.len(),
+        processor: skep.machine.threads_busy(sources)?,
+        ram_total: memory.total,
+        ram_free: memory.free,
+        ram_kept: keep.ram,
+        disk_kept: keep.disk ?? skep.Bytes.gib(20),
+        held: skep.holders.holders(sources),
+        ended: ended(sources)?,
+        tools: tools.clone(),
+    }
+    for gpu in skep.machine.gpus(sources)? { report.cards.push(Card { name: gpu.name.clone(), total: gpu.vram_total, free: gpu.vram_free }) }
+    for one in skep.machine.disks(sources)? {
+        let disk = DiskSpace { device: one.disk.device.clone(), folder: one.disk.folder.clone() }
+        if one.space is .Some(space) {
+            disk.total = space.total
+            disk.free = space.free
+            disk.kept = .Some(keep.disk_of(space.total))
+        } else { disk.error = .Some(one.error.clone()) }
+        report.disks.push(disk)
+    }
+    if skep.settings.reservation(sources)? is .Some(kept) { report.reserved = .Some(Reserved { until: kept.until, whole: kept.is_whole(), ram: kept.ram, vram: kept.vram, cpus: kept.cpus }) }
+    for listed in skep.run.list(sources)? {
+        let job = listed.entry.job
+        report.jobs.push(Job {
+            pid: job.pid,
+            program: job.program.clone(),
+            folder: job.folder.clone(),
+            state: job.state(),
+            since: job.since,
+            ram: job.ram,
+            ram_used: listed.ram_used,
+            vram: job.vram,
+            cpus: job.cpus,
+            why: skep.room.explain(listed.waits_for),
+        })
+    }
+    let storage = skep.storage.last(sources)?
+    if storage.read_at > 0 { report.storage = .Some(storage) }
+    report.sent = skep.settings.now()
+    report
+}
+
+/// The last 100 jobs that ended within a day, newest first.
+fn ended(sources: skep.Sources) -> std.Vec<Ended> needs { std.sys.Fs, std.sys.Clock } fails { skep.store.BadFile } {
+    let oldest = std.u64.saturating_sub(skep.settings.now(), 86400)
+    let ended = std.Vec.new<Ended>()
+    for size in skep.sizes.known(sources)? {
+        for run in size.runs {
+            if run.ended < oldest { continue }
+            ended.push(Ended { program: size.program.clone(), project: size.project.clone(), command: size.command, at: run.ended, seconds: run.seconds, asked: run.asked, peak: run.peak, killed: run.killed })
+        }
+    }
+    ended.sort_by({ one, other => std.Ord.cmp(other.at, one.at) })
+    ended.truncate(100)
+    ended
+}

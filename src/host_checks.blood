@@ -44,6 +44,7 @@ pub fn memory_free(gib: u64) -> str { "MemTotal: 67108864 kB\nMemAvailable: ${gi
 pub fn host(tmp: std.r#test.TempDir) -> skep.Sources needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     write(tmp, "meminfo", memory_free(12))?
     write(tmp, "mounts", "1 0 0:1 / / rw - ext4 /dev/sda rw\n")?
+    write(tmp, "proc/stat", "cpu  4 0 0 4 0 0 0 0\n")?
     write(tmp, "proc/self/status", "Cpus_allowed_list:\t0-7\n")?
     process(tmp, std.sys.Process.pid(), "S", 7)?
     script(tmp, "bin/make", "")?
@@ -56,6 +57,9 @@ pub fn host(tmp: std.r#test.TempDir) -> skep.Sources needs { std.sys.Fs, std.sys
         cgroups: "${at}/cgroup",
         nvidia_smi: "${at}/nvidia-smi",
         kiln: "${at}/bin/kiln",
+        remuda: "${at}/bin/remuda",
+        tokengauge: "${at}/bin/tokengauge",
+        curl: "${at}/bin/curl",
         poll: 1000000,
         runtime: .Some("${at}/run"),
         state: .Some("${at}/state"),

@@ -2,7 +2,7 @@ namespace skep.covered
 
 /// Runs the checks as a program, since `blood test` builds without line information. It links the
 /// real program without running it, so that code no check reaches still counts.
-fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.os.Libc, skep.enter.LibcThreads } fails { regex.Refused, skep.setups.Unreadable, std.json.Bad, skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
+fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.os.Libc, skep.enter.LibcThreads, std.tasks.Tasks } fails { regex.Refused, skep.setups.Unreadable, std.json.Bad, skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
     if std.os.args().len() > 0 { provide { skep.machine.Disks.Live, skep.storage.Files.Live } { let _ = skep.run(std.Vec.new()) } }
     skep.checks.reads_sizes_in_binary_units()?
     skep.checks.refuses_what_could_be_misread()?
@@ -101,5 +101,5 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.o
 }
 
 pub fn main() needs { std.sys.Host } fails { regex.Refused, skep.setups.Unreadable, std.json.Bad, skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
-    provide { skep.machine.LibcDisks, std.os.Libc, skep.enter.LibcThreads, std.sys.ProcSys } { checks()? }
+    provide { skep.machine.LibcDisks, std.os.Libc, skep.enter.LibcThreads, std.sys.ProcSys, std.tasks.PoolTasks } { checks()? }
 }

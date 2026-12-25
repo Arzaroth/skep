@@ -14,7 +14,7 @@ pub fn parse(args: std.Vec<str>) -> Action fails { cli.Usage } {
 
 pub fn version() -> str { "0.3.0" }
 
-pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, skep.machine.Disks, skep.storage.Files } fails { Failure } {
+pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, skep.machine.Disks, skep.storage.Files, std.sys.Tty, std.tasks.Tasks, skep.enter.LibcThreads } fails { Failure } {
     try {
         match action {
             .Machine(asked) => reply(machine(asked, sources)?),
@@ -37,11 +37,36 @@ pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs,
                 if found.error is .Some(text) { fail Failure { text: text.clone(), code: 2 } }
                 reply(if asked.json { std.json.encode(found.places) } else { places(found.places) })
             },
+            .Drift(asked) => {
+                let compared = skep.agent.compared(sources)?
+                reply(if asked.json { std.json.encode(compared) } else { drift(compared, asked.lines) })
+            },
+            .Join(asked) => {
+                let token = skep.secret.ask("Token of this machine") catch { _ => fail Failure { text: "cannot read the token", code: 2 } }
+                skep.agent.join(sources, asked.url, token)?
+                reply("linked to ${asked.url}, `skep agent` keeps reporting")
+            },
+            .Agent(asked) => {
+                if asked.once { return reply("reported to ${skep.agent.report_once(sources)?}") }
+                skep.agent.keep_reporting(sources)?
+                reply("")
+            },
         }
     } catch {
         skep.store.BadFile.Unusable { path, why } => fail Failure { text: "${path}: ${why}", code: 2 },
+        skep.agent.Unlinked { why } => fail Failure { text: why, code: 2 },
         Failure { text, code } => fail Failure { text, code },
     }
+}
+
+fn drift(compared: skep.drift.Compared, with_lines: bool) -> str needs { std.sys.Clock } {
+    let .Some(baseline) = compared.baseline else { return "no machine is the baseline, choose one on the hub with `skep hub baseline`" }
+    let .Some(at) = compared.baseline_at else { return "${baseline} is the baseline and has not sent its setup yet" }
+    let machines = compared.machines.values()
+    if machines.is_empty() { return "this machine is the baseline, or does not share its setup" }
+    if machines[0].differences.is_empty() { return "the same as ${baseline}" }
+    let read = skep.room.age(std.u64.saturating_sub(skep.settings.now(), at))
+    "compared with ${baseline}, read ${read} ago\n${skep.drift.describe(machines[0].differences, with_lines)}"
 }
 
 fn places(all: std.Vec<skep.storage.Place>) -> str needs { std.sys.Clock } {

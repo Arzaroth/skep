@@ -1,0 +1,69 @@
+namespace skep.readings
+
+@derive(std.Json)
+struct Logins { credentials: std.Vec<Login> = std.Vec.new() }
+
+@derive(std.Json)
+struct Login { provider: str = "", name: str = "", label: Option<str> = .None, active: bool = false }
+
+@derive(std.Json)
+struct Quotas { rows: std.Vec<Quota> = std.Vec.new(), errors: std.Vec<Problem> = std.Vec.new() }
+
+@derive(std.Json)
+struct Quota {
+    label: str = "",
+    provider: str = "",
+    plan_label: Option<str> = .None,
+    stale: bool = false,
+    stale_reason: Option<str> = .None,
+    overview: std.Vec<Window> = std.Vec.new(),
+    cost: Option<Cost> = .None,
+}
+
+@derive(std.Json)
+struct Window { label: str = "", fraction: Option<f64> = .None, marker: Option<f64> = .None, value: str = "", reset: str = "", tooltip: str = "" }
+
+@derive(std.Json)
+struct Cost { today_usd: Option<f64> = .None, today_tokens: Option<f64> = .None, monthly_usd: Option<f64> = .None, monthly_tokens: Option<f64> = .None }
+
+@derive(std.Json)
+struct Problem { provider: str = "", display: str = "" }
+
+@derive(std.Json)
+struct Models { models: std.Vec<Model> = std.Vec.new(), services: std.Map<str, Service> = std.Map.new() }
+
+@derive(std.Json)
+struct Model { id: str = "", runtime: str = "", loaded: Option<bool> = .None, size: Option<f64> = .None, context: Option<f64> = .None }
+
+@derive(std.Json)
+struct Service { running: Option<bool> = .None, health: Option<str> = .None }
+
+/// What another tool of this machine says, or why it could not be read.
+@derive(std.Json)
+pub struct Tool { read_at: u64 = 0, error: Option<str> = .None, value: std.json.Value = std.json.Value.Null }
+
+/// The accounts, limits and local models of this machine. Only the fields known here are kept.
+pub fn all(sources: skep.Sources) -> std.Map<str, Tool> needs { std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
+    let (remuda, tokengauge, kiln) = all {
+        read<Logins>(sources.remuda, ["list", "--json"]),
+        read<Quotas>(sources.tokengauge, ["--json"]),
+        read<Models>(sources.kiln, ["list", "--json"]),
+    }
+    let tools = std.Map.new<str, Tool>()
+    tools.insert("Remuda", remuda)
+    tools.insert("TokenGauge", tokengauge)
+    tools.insert("Kiln", kiln)
+    tools
+}
+
+fn read<S: std.Json>(program: str, words: std.Vec<str>) -> Tool needs { std.sys.Process, std.sys.Clock } {
+    let tool = Tool {}
+    try {
+        if skep.tools.ask(program, words)? is .Some(text) { tool.value = std.json.Value.parse(std.json.encode(std.json.decode<S>(text)?))? }
+    } catch {
+        skep.tools.NoAnswer { why } => tool.error = .Some(why),
+        std.json.Bad { at, .. } => tool.error = .Some("cannot read it: something is wrong at byte ${at}"),
+    }
+    tool.read_at = skep.settings.now()
+    tool
+}

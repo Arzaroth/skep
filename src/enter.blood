@@ -4,8 +4,9 @@ namespace skep.enter
 @derive(Copy)
 pub struct Mask { words: [u64; 16] }
 
-pub extern service LibcThreads {
+pub shareable extern service LibcThreads {
     fn sched_setaffinity(process: i32, size: u64, mask: Mask) -> i32 fails { std.os.Errno } = "sched_setaffinity";
+    fn nice(by: i32) -> i32 = "nice";
 }
 
 fn pin(threads: std.Vec<u64>) needs { LibcThreads } fails { std.os.Errno } {

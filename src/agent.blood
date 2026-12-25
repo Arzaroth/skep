@@ -1,0 +1,154 @@
+namespace skep.agent
+
+/// The hub of this machine, and the token it reports with.
+@derive(std.Json)
+pub struct Link { url: str, token: str }
+
+pub struct Unlinked { why: str }
+
+const HOUR: u64 = 3600000000000
+
+fn unusable(error: skep.store.BadFile) -> Unlinked {
+    let skep.store.BadFile.Unusable { path, why } = error
+    Unlinked { why: "${path}: ${why}" }
+}
+
+pub fn join(sources: skep.Sources, url: str, token: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, skep.machine.Disks } fails { Unlinked } {
+    if !url.starts_with("http://") && !url.starts_with("https://") { fail Unlinked { why: "`${url}` is not an address like http://hub.example:7077" } }
+    let end = url.len
+    while url[0..end].ends_with("/") { end -= 1 }
+    let link = Link { url: url[0..end].clone(), token: std.text.trim(token).clone() }
+    send(sources, link, skep.readings.all(sources))?
+    let folder = sources.state_folder() catch { error => fail unusable(error) }
+    skep.store.keep_private(folder, "link", std.json.encode(link)) catch { error => fail unusable(error) }
+}
+
+pub fn link(sources: skep.Sources) -> Link needs { std.sys.Fs } fails { Unlinked } {
+    let folder = sources.state_folder() catch { error => fail unusable(error) }
+    let known = skep.store.read<Option<Link>>(folder, "link", .None) catch { error => fail unusable(error) }
+    known ?? fail Unlinked { why: "${folder}/link.json is not there, run `skep join <url>` first" }
+}
+
+pub fn send(sources: skep.Sources, link: Link, tools: std.Map<str, skep.readings.Tool>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { Unlinked } {
+    let _ = call(sources, link, "/api/report", .Text { text: std.json.encode(skep.report.report(sources, tools)) }) catch { error => fail Unlinked { why: error.text() } }
+}
+
+pub fn report_once(sources: skep.Sources) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, skep.machine.Disks } fails { Unlinked } {
+    let link = link(sources)?
+    send(sources, link, skep.readings.all(sources))?
+    share_setup(sources, link, mut Sent {})?
+    link.url
+}
+
+/// What was last sent, so that the same setup is not sent again within an hour.
+pub struct Sent { at: u64 = 0, setup: str = "" }
+
+pub fn share_setup(sources: skep.Sources, link: Link, mut sent: Sent) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Unlinked } {
+    let settings = skep.settings.settings(sources) catch { error => fail unusable(error) }
+    if !settings.share_setups { return () }
+    let setup = std.json.encode(skep.setups.read(sources) catch { skep.setups.Unreadable { why } => fail Unlinked { why } })
+    let now = std.sys.Clock.now()
+    if setup == sent.setup && std.u64.saturating_sub(now, sent.at) < HOUR { return () }
+    let _ = call(sources, link, "/api/setup", .Text { text: setup.clone() }) catch { error => fail Unlinked { why: error.text() } }
+    sent = Sent { at: now, setup }
+}
+
+pub fn compared(sources: skep.Sources) -> skep.drift.Compared needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Unlinked } {
+    let link = link(sources)?
+    share_setup(sources, link, mut Sent {})?
+    let answer = call(sources, link, "/api/setup", .Nothing) catch { error => fail Unlinked { why: error.text() } }
+    std.json.decode<skep.drift.Compared>(std.text.from_utf8_lossy(answer.view_of())) catch { std.json.Bad { .. } => fail Unlinked { why: "${link.url}: this is not the answer of a hub" } }
+}
+
+pub fn call(sources: skep.Sources, link: Link, path: str, send: skep.web.Send, save: Option<str> = .None, wait: skep.web.Wait = skep.web.Wait.Seconds { most: 20 }) -> std.bytes.Bytes needs { std.sys.Fs, std.sys.Process } fails { skep.web.Failed } {
+    let kind = if send is .File { .. } { "application/octet-stream" } else { "application/json" }
+    let call = skep.web.Call {
+        url: "${link.url}${path}",
+        headers: ["Authorization: Bearer ${link.token}", "Content-Type: ${kind}"],
+        send: send.clone(),
+        save: save.clone(),
+        wait: wait.clone(),
+    }
+    skep.web.ask(sources.curl, call) catch {
+        skep.web.Failed.Refused { text } => fail skep.web.Failed.Refused { text: "${link.url}: ${text}" },
+        skep.web.Failed.Lost { text } => fail skep.web.Failed.Lost { text: "${link.url}: ${text}" },
+    }
+}
+
+/// What the setup still has to tell the loop that reports.
+struct Shared { is_wanted: bool, error: Option<str> }
+
+const REPORTS_PER_READING: u64 = 6
+
+fn pause(sources: skep.Sources) needs { std.tasks.Tasks } fails { std.tasks.Cancelled } { std.tasks.sleep(std.time.Duration { ns: (sources.poll * 10).to_i64() })? }
+
+/// Reports until it is stopped, and says when that starts to work or to fail.
+pub fn keep_reporting(sources: skep.Sources) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, skep.machine.Disks, skep.storage.Files, skep.enter.LibcThreads } fails { Unlinked } {
+    let link = link(sources)?
+    let shared = std.sync.Mutex.new(Shared { is_wanted: false, error: .None })
+    scope {
+        let sharing = fork { keep_sharing(sources, link, shared) }
+        let searching = fork { keep_searching(sources) }
+        keep_sending(sources, link, shared)
+        std.tasks.Task.join_ok(move sharing)
+        std.tasks.Task.join_ok(move searching)
+    }
+    let _ = std.sync.Mutex.into_inner(move shared)
+}
+
+fn keep_sending(sources: skep.Sources, link: Link, shared: std.sync.Mutex<Shared>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, skep.machine.Disks } {
+    let told: Option<str> = .None
+    let turn = 0u64
+    let tools = std.Map.new<str, skep.readings.Tool>()
+    loop {
+        let is_reading = turn % REPORTS_PER_READING == 0
+        if is_reading { tools = skep.readings.all(sources) }
+        let line = try {
+            send(sources, link, tools)?
+            shared.with({ mut now =>
+                if is_reading { now.is_wanted = true }
+                now.error.clone() ?? "reporting to the hub"
+            })
+        } catch { Unlinked { why } => why }
+        if told != .Some(line.clone()) { skep.run.say(line) }
+        told = .Some(line)
+        turn += 1
+        pause(sources) catch { std.tasks.Cancelled { .. } => return () }
+    }
+}
+
+fn keep_sharing(sources: skep.Sources, link: Link, shared: std.sync.Mutex<Shared>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, skep.enter.LibcThreads } {
+    let _ = skep.enter.LibcThreads.nice(19)
+    let sent = Sent {}
+    loop {
+        let is_wanted = shared.with({ mut now =>
+            let is_wanted = now.is_wanted
+            now.is_wanted = false
+            is_wanted
+        })
+        if is_wanted {
+            let error: Option<str> = try { share_setup(sources, link, mut sent)?; .None } catch { Unlinked { why } => .Some(why) }
+            shared.with({ mut now => now.error = error.clone() })
+        }
+        std.tasks.sleep(std.time.Duration { ns: sources.poll.to_i64() }) catch { std.tasks.Cancelled { .. } => return () }
+    }
+}
+
+/// Looks for what takes disk space every six hours, and never more than once an hour.
+fn keep_searching(sources: skep.Sources) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, skep.storage.Files, skep.enter.LibcThreads } {
+    let _ = skep.enter.LibcThreads.nice(19)
+    let began: Option<u64> = .None
+    loop {
+        let may_search = if began is .Some(at) { std.u64.saturating_sub(std.sys.Clock.now(), at) >= HOUR } else { true }
+        if may_search && is_due(sources) {
+            began = .Some(std.sys.Clock.now())
+            let _ = skep.storage.read(sources) catch { error => { skep.run.say(unusable(error).why); skep.storage.Storage {} } }
+        }
+        pause(sources) catch { std.tasks.Cancelled { .. } => return () }
+    }
+}
+
+fn is_due(sources: skep.Sources) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    let last = skep.storage.last(sources) catch { _ => return false }
+    std.u64.saturating_sub(skep.settings.now(), last.read_at) >= 21600
+}

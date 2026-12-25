@@ -193,6 +193,18 @@ fn times(text: str) -> Option<Times> {
     .Some(Times { busy: all - idle, all })
 }
 
+/// The share of the processor that works, from 0 to 1, watched for a quarter of a turn.
+pub fn threads_busy(sources: skep.Sources) -> f64 needs { std.sys.Fs, std.sys.Clock } fails { skep.store.BadFile } {
+    let before = read_times(sources)?
+    std.sys.Clock.sleep(std.time.Duration { ns: (sources.poll / 4).to_i64() })
+    share(before, read_times(sources)?)
+}
+
+fn read_times(sources: skep.Sources) -> Times needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let path = "${sources.processes}/stat"
+    times(read(path)?) ?? fail unusable(path, "no processor times")
+}
+
 fn share(before: Times, after: Times) -> f64 {
     let all = std.u64.saturating_sub(after.all, before.all)
     std.u64.saturating_sub(after.busy, before.busy).to_f64() / (if all == 0 { 1.0 } else { all.to_f64() })

@@ -1,0 +1,75 @@
+namespace skep.web
+
+pub enum Send { Nothing, Text { text: str }, File { path: str } }
+pub enum Wait { Seconds { most: u64 }, WhileItMoves }
+
+pub struct Call {
+    url: str,
+    headers: std.Vec<str> = std.Vec.new(),
+    send: Send = .Nothing,
+    save: Option<str> = .None,
+    wait: Wait = .Seconds { most: 20 },
+}
+
+/// Whether the other side answered no, or nothing usable came back.
+pub enum Failed { Refused { text: str }, Lost { text: str } }
+
+pub fn Failed.text(failed: Failed) -> str {
+    match failed {
+        .Refused { text } => text.clone(),
+        .Lost { text } => text.clone(),
+    }
+}
+
+/// What the address answers. Everything curl needs goes through its input, so that no other user of
+/// this machine can read a token from the list of processes.
+pub fn ask(curl: str, call: Call) -> std.bytes.Bytes needs { std.sys.Fs, std.sys.Process } fails { Failed } {
+    let command = std.sys.command(curl)
+    for word in ["-sS", "--fail-with-body", "--config", "-"] { std.sys.arg(mut command, word) }
+    let answer = std.bytes.Bytes.new()
+    let output = try {
+        let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: false, reset_sigpipe: true })?
+        child.write_all(config(call)) catch { std.sys.IoError { .. } => () }
+        child.close_stdin()
+        while (child.read_stdout_some(mut answer) catch { std.sys.IoError { .. } => 0 }) > 0 {}
+        std.sys.IoChild.close(move child)?
+    } catch { std.sys.IoError { kind, .. } => fail Failed.Lost { text: "${curl}: ${kind}" } }
+    if output.status is .Code { code: 0 } { return answer }
+    let said = std.text.trim(output.stderr).clone()
+    if call.save is .Some(path) {
+        answer = std.bytes.Bytes.new()
+        std.sys.Fs.read_into(path, mut answer) catch { std.sys.IoError { .. } => () }
+        std.sys.Fs.remove(path) catch { std.sys.IoError { .. } => () }
+    }
+    if output.status is .Code { code: 22 } { if refusal(answer) is .Some(text) { fail Failed.Refused { text: text.clone() } } }
+    fail Failed.Lost { text: said }
+}
+
+pub fn post(curl: str, url: str, headers: std.Vec<str>, body: str) -> str needs { std.sys.Fs, std.sys.Process } fails { Failed } {
+    std.text.from_utf8_lossy(ask(curl, Call { url: url.clone(), headers: headers.clone(), send: .Text { text: body.clone() } })?.view_of())
+}
+
+fn refusal(answer: std.bytes.Bytes) -> Option<str> {
+    let value = std.json.Value.parse_bytes(answer.view_of()) catch { _ => return .None }
+    let error = value.get("error") catch { _ => return .None }
+    error.as_str()
+}
+
+fn config(call: Call) -> str {
+    let lines = std.Vec.new<str>()
+    lines.push("url = ${quoted(call.url)}")
+    match call.send {
+        .Nothing => (),
+        .Text { text } => lines.push("data-raw = ${quoted(text)}"),
+        .File { path } => lines.push("request = POST\nupload-file = ${quoted(path)}"),
+    }
+    if call.save is .Some(path) { lines.push("output = ${quoted(path)}") }
+    lines.push(if call.wait is .Seconds { most } { "max-time = ${most}" } else { "connect-timeout = 20\nspeed-limit = 1\nspeed-time = 60" })
+    for header in call.headers { lines.push("header = ${quoted(skep.on_one_line(header))}") }
+    "${std.text.join(lines, "\n")}\n"
+}
+
+fn quoted(text: str) -> str {
+    let text = std.text.replace(std.text.replace(text, "\\", "\\\\"), "\"", "\\\"")
+    "\"${std.text.replace(std.text.replace(text, "\n", "\\n"), "\r", "\\r")}\""
+}
