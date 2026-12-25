@@ -347,7 +347,7 @@ fn a_machine_refuses_what_it_does_not_take() {
         },
         ..at(&fleet.worker, 50)
     });
-    let (code, shown) = fleet.send(50, order("sleep 60"));
+    let (code, shown) = fleet.send(50, order("exec sleep 60"));
     assert_eq!(code, Ok(125));
     assert!(
         shown.told[1].contains("only 1 GiB of disk is left"),
@@ -474,7 +474,7 @@ printf '%s' "$asked" | exec curl "$@""#;
         }
     };
     fleet.works(deaf(&fleet.worker));
-    let send = |sources: &Sources| send(sources, &fleet.app, order("sleep 60")).0;
+    let send = |sources: &Sources| send(sources, &fleet.app, order("exec sleep 60")).0;
     assert_eq!(send(&at(&fleet.sender, 10)), Ok(125), "the worker is gone");
     fleet.reports_again();
     let error = send(&deaf(&fleet.sender)).unwrap_err();
