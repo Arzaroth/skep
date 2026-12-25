@@ -10,7 +10,7 @@ use std::{
 use clap::Parser;
 use skep::{
     cli::{Cli, Failure, Outcome, run},
-    machine::Sources,
+    machine::{Sources, Space},
     run::now,
 };
 use tempfile::TempDir;
@@ -29,6 +29,11 @@ impl Host {
     fn new(smi: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("meminfo"), MEMINFO).unwrap();
+        fs::write(
+            dir.path().join("mounts"),
+            "1 0 0:1 / / rw - ext4 /dev/sda rw\n",
+        )
+        .unwrap();
         let host = Self(dir);
         fs::create_dir(host.path().join("bin")).unwrap();
         host.script("bin/make", "");
@@ -96,6 +101,18 @@ impl Host {
             path: self.path().join("bin").into(),
             inside_job: false,
             poll: Duration::from_millis(1),
+            mounts: self.path().join("mounts"),
+            space: |folder| {
+                if !folder.exists() {
+                    return Err(folder.display().to_string());
+                }
+                Ok(Space {
+                    total: "100G".parse()?,
+                    free: "60G".parse()?,
+                })
+            },
+            threads: (0..8).collect(),
+            card_chosen: false,
         }
     }
 
@@ -131,7 +148,7 @@ fn words(command: &Command) -> Vec<String> {
 }
 
 fn one_card() -> Host {
-    Host::new("echo '16384, 8192, Card'")
+    Host::new("case $1 in *gpu=*) echo '16384, 8192, GPU-1, Card' ;; esac")
 }
 
 #[test]
@@ -186,7 +203,7 @@ fn a_machine_without_the_nvidia_tool_has_no_gpu() {
 fn a_broken_reading_is_an_error_and_not_a_free_machine() {
     let error = |host: &Host| host.skep(&["machine"]).err().unwrap();
     assert!(error(&Host::new("exit 9")).contains("exit status: 9"));
-    assert!(error(&Host::new("echo '[N/A], [N/A], Card'")).contains("cannot read"));
+    assert!(error(&Host::new("echo '[N/A], [N/A], GPU-1, Card'")).contains("cannot read"));
 
     let host = one_card();
     fs::set_permissions(
@@ -363,9 +380,9 @@ fn the_queue_says_what_runs_and_why_the_rest_waits() {
     let text = host.skep(&["queue", "--json"]).unwrap().text;
     let value: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(value[0]["ram_used"], 2u64 << 30);
-    assert_eq!(value[0]["short"], serde_json::json!([]));
+    assert_eq!(value[0]["waits_for"], serde_json::json!([]));
     assert_eq!(value[1]["program"], "cargo");
-    assert_eq!(value[1]["short"][0]["resource"], "RAM");
+    assert_eq!(value[1]["waits_for"][0]["resource"], "RAM");
 
     host.ram_free(40);
     let text = host.skep(&["queue"]).unwrap().text;
@@ -671,8 +688,110 @@ fn the_binary_watches_the_job_it_becomes() {
     assert!(said.contains(r#""watcher":["#), "{said}");
     assert!(output.stderr.is_empty(), "{output:?}");
 
-    let output = shell(r#"exec "$SKEP" __enter -- sh -c 'exit 38'"#);
+    let output = shell(r#"exec "$SKEP" __enter --threads 0 -- sh -c 'nproc; exit 38'"#);
+    assert_eq!(output.stdout, b"1\n");
     assert_eq!(output.status.code(), Some(38));
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(said.contains("cannot watch this job"), "{said}");
+}
+
+#[test]
+fn jobs_share_the_threads_the_disk_and_the_machine() {
+    let host = one_card();
+    host.process(42);
+    let first = |more: &str| {
+        host.queued(&format!(
+            r#"[{{"pid":42,"started":7,"ram":1,"vram":0,"running":true{more}}}]"#
+        ))
+    };
+    let make = |options: &[&str]| {
+        let args = [options, &["--ram", "1G", "--max-wait", "0s", "--", "make"]].concat();
+        host.run(&args, &mut |_| {})
+    };
+
+    first(r#","cpus":3,"threads":[0,1,4]"#);
+    let words = make(&["--cpus", "3"]).unwrap();
+    let option = words.iter().position(|word| word == "--threads").unwrap();
+    assert_eq!(words[option - 1], "__enter");
+    assert_eq!(words[option + 1], "2,3,5");
+    let text = host.skep(&["queue"]).unwrap().text;
+    assert!(
+        text.ends_with("of 1 GiB of RAM, 3 processor threads"),
+        "{text}"
+    );
+    first(r#","cpus":3,"threads":[0,1,4]"#);
+    let (code, text) = make(&["--cpus", "6"]).unwrap_err();
+    assert_eq!(code, 75);
+    assert!(text.contains("6 processor threads (5 left"), "{text}");
+    let (code, text) = make(&["--cpus", "9"]).unwrap_err();
+    assert_eq!(code, 125);
+    assert_eq!(
+        text,
+        "9 processor threads never fit here, this machine has 8 for jobs"
+    );
+
+    first(r#","disk":21474836480,"disk_on":{"device":"/dev/sda","folder":"/"}"#);
+    assert!(make(&["--disk", "20G"]).is_ok());
+    let text = host.skep(&["queue"]).unwrap().text;
+    assert!(text.ends_with(", 20 GiB of disk"), "{text}");
+    first(r#","disk":21474836480,"disk_on":{"device":"/dev/sda","folder":"/"}"#);
+    let (_, text) = make(&["--disk", "21G"]).unwrap_err();
+    assert!(text.contains("21 GiB of disk (40 GiB left"), "{text}");
+    let (_, text) = make(&["--disk", "81G"]).unwrap_err();
+    assert!(text.contains("80 GiB at most"), "{text}");
+    let (_, text) = make(&["--disk", "1G", "--path", "/nonexistent"]).unwrap_err();
+    assert!(text.contains("/nonexistent"), "{text}");
+
+    first("");
+    let (_, text) = make(&["--alone"]).unwrap_err();
+    assert!(text.ends_with("the machine to itself (after 42)"), "{text}");
+    host.queued("[]");
+    assert!(make(&["--alone"]).is_ok());
+    let text = host.skep(&["queue"]).unwrap().text;
+    assert!(text.ends_with(", alone"), "{text}");
+}
+
+#[test]
+fn a_job_gets_the_freest_card_and_counts_what_it_uses_there() {
+    let cards = "echo '16384, 8192, GPU-1, Card'; echo '16384, 12287, GPU-2, Card'";
+    let apps = "echo '43, 4096'; echo '44, 1024'; echo '45, [N/A]'";
+    let host = Host::new(&format!("case $1 in *gpu=*) {cards} ;; *) {apps} ;; esac"));
+    host.process(42);
+    host.process(43);
+    host.uses(42, 0);
+    fs::copy(
+        host.path().join("proc/42/cgroup"),
+        host.path().join("proc/43/cgroup"),
+    )
+    .unwrap();
+    host.queued(
+        r#"[{"pid":42,"started":7,"ram":1,"vram":8589934592,"card":"GPU-2","running":true}]"#,
+    );
+    let make = |vram| {
+        let args = [
+            "--ram",
+            "1G",
+            "--vram",
+            vram,
+            "--max-wait",
+            "0s",
+            "--",
+            "make",
+        ];
+        host.run(&args, &mut |_| {})
+    };
+    let (_, text) = make("8G").unwrap_err();
+    assert!(text.contains("8 GiB of VRAM (8 GiB left"), "{text}");
+    make("7G").unwrap();
+    let queue: serde_json::Value = serde_json::from_str(&host.queue()).unwrap();
+    assert_eq!(queue[1]["card"], "GPU-1");
+
+    host.queued("[]");
+    let chosen = Sources {
+        card_chosen: true,
+        ..host.sources()
+    };
+    let cli = Cli::try_parse_from(["skep", "run", "--ram=1G", "--vram=1G", "--", "make"]).unwrap();
+    assert!(run(&cli, &chosen, &mut |_| {}).is_ok());
+    assert!(!host.queue().contains("card"));
 }

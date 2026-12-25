@@ -7,6 +7,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use rustix::thread::{CpuSet, sched_setaffinity};
+
 use crate::{
     bytes::Bytes,
     machine::Sources,
@@ -18,7 +20,20 @@ use crate::{
 const EVERY: Duration = Duration::from_millis(200);
 const WORTH_RECORDING: Duration = Duration::from_secs(2);
 
-pub fn enter(sources: &Sources, words: &[OsString], tell: &mut dyn FnMut(&str)) -> Command {
+pub fn enter(
+    sources: &Sources,
+    threads: &[usize],
+    words: &[OsString],
+    tell: &mut dyn FnMut(&str),
+) -> Command {
+    if !threads.is_empty() {
+        let mut allowed = CpuSet::new();
+        let known = threads.iter().filter(|thread| **thread < CpuSet::MAX_CPU);
+        known.for_each(|thread| allowed.set(*thread));
+        if let Err(error) = sched_setaffinity(None, &allowed) {
+            tell(&format!("cannot keep this job on its threads: {error}"));
+        }
+    }
     let watched = quiet(sources)
         .args(["__watch", &process::id().to_string()])
         .status();

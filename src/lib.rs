@@ -4,6 +4,7 @@ pub mod cli;
 pub mod enter;
 pub mod machine;
 pub mod queue;
+pub mod room;
 pub mod run;
 pub mod sizes;
 pub mod store;

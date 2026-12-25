@@ -5,13 +5,16 @@ use std::{
     io::{Error, ErrorKind},
     path::{Path, PathBuf},
     process::Command,
+    thread::available_parallelism,
     time::Duration,
 };
 
+use rustix::thread::{CpuSet, sched_getaffinity};
 use serde::Serialize;
 
-use crate::{admission::Amounts, bytes::Bytes};
+use crate::{admission::Amounts, bytes::Bytes, queue::Disk};
 
+pub const CARD: &str = "CUDA_VISIBLE_DEVICES";
 pub const INSIDE_JOB: &str = "SKEP_JOB";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -25,6 +28,7 @@ pub struct Machine {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Gpu {
+    pub id: String,
     pub name: String,
     pub vram_total: Bytes,
     pub vram_free: Bytes,
@@ -42,6 +46,16 @@ pub struct Sources {
     pub path: OsString,
     pub inside_job: bool,
     pub poll: Duration,
+    pub mounts: PathBuf,
+    pub space: fn(&Path) -> Result<Space, String>,
+    pub threads: Vec<usize>,
+    pub card_chosen: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Space {
+    pub total: Bytes,
+    pub free: Bytes,
 }
 
 impl Default for Sources {
@@ -58,6 +72,10 @@ impl Default for Sources {
                 .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".local/state"))),
             program: env::current_exe().unwrap_or_else(|_| "skep".into()),
             path: env::var_os("PATH").unwrap_or_default(),
+            mounts: "/proc/self/mountinfo".into(),
+            space,
+            threads: threads(),
+            card_chosen: env::var_os(CARD).is_some(),
             inside_job: env::var_os(INSIDE_JOB).is_some(),
             poll: Duration::from_secs(1),
         }
@@ -67,12 +85,11 @@ impl Default for Sources {
 impl Machine {
     pub fn read(sources: &Sources, disk: &Path) -> Result<Self, String> {
         let (ram_total, ram_free) = memory(sources)?;
-        let space = rustix::fs::statvfs(disk).map_err(|e| named(disk, e.into()))?;
         Ok(Self {
-            threads: std::thread::available_parallelism().map_or(1, Into::into),
+            threads: available_parallelism().map_or(1, Into::into),
             ram_total,
             ram_free,
-            disk_free: Bytes(space.f_bavail.saturating_mul(space.f_frsize)),
+            disk_free: (sources.space)(disk)?.free,
             gpus: gpus(sources)?,
         })
     }
@@ -84,6 +101,55 @@ impl Machine {
             disk: self.disk_free,
         }
     }
+}
+
+fn space(folder: &Path) -> Result<Space, String> {
+    let space = rustix::fs::statvfs(folder).map_err(|e| named(folder, e.into()))?;
+    let bytes = |blocks: u64| Bytes(blocks.saturating_mul(space.f_frsize));
+    Ok(Space {
+        total: bytes(space.f_blocks),
+        free: bytes(space.f_bavail),
+    })
+}
+
+fn threads() -> Vec<usize> {
+    let allowed = sched_getaffinity(None);
+    let allowed = allowed.map(|set| (0..CpuSet::MAX_CPU).filter(|n| set.is_set(*n)).collect());
+    allowed.unwrap_or_else(|_| (0..available_parallelism().map_or(1, Into::into)).collect())
+}
+
+pub fn disk_of(sources: &Sources, folder: &Path) -> Result<Disk, String> {
+    let folder = fs::canonicalize(folder).map_err(|e| named(folder, e))?;
+    let text = fs::read_to_string(&sources.mounts).map_err(|e| named(&sources.mounts, e))?;
+    let mounts = text.lines().filter_map(parse_mount);
+    mounts
+        .filter(|mount| folder.starts_with(&mount.folder))
+        .max_by_key(|mount| mount.folder.components().count())
+        .ok_or_else(|| format!("{}: no disk holds it", folder.display()))
+}
+
+fn parse_mount(line: &str) -> Option<Disk> {
+    let (left, right) = line.split_once(" - ")?;
+    let folder = left.split(' ').nth(4)?;
+    let folder = [
+        ("\\040", " "),
+        ("\\011", "\t"),
+        ("\\012", "\n"),
+        ("\\134", "\\"),
+    ]
+    .iter()
+    .fold(folder.to_owned(), |text, (code, char)| {
+        text.replace(code, char)
+    });
+    let source = right.split(' ').nth(1)?;
+    Some(Disk {
+        device: if source.starts_with('/') {
+            source.to_owned()
+        } else {
+            folder.clone()
+        },
+        folder: folder.into(),
+    })
 }
 
 pub fn largest(gpus: &[Gpu], amount: impl Fn(&Gpu) -> Bytes) -> Bytes {
@@ -111,32 +177,44 @@ fn parse_meminfo(text: &str) -> Option<(Bytes, Bytes)> {
 
 pub fn gpus(sources: &Sources) -> Result<Vec<Gpu>, String> {
     let program = &sources.nvidia_smi;
-    let failed = |why: String| format!("{}: {why}", program.display());
-    let output = Command::new(program)
-        .args([
-            "--query-gpu=memory.total,memory.free,name",
-            "--format=csv,noheader,nounits",
-        ])
-        .output();
-    let output = match output {
-        Ok(output) => output,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(failed(error.to_string())),
-    };
-    if !output.status.success() {
-        return Err(failed(output.status.to_string()));
-    }
-    String::from_utf8_lossy(&output.stdout)
+    let unreadable = |line| format!("{}: cannot read `{line}`", program.display());
+    ask_nvidia(sources, "--query-gpu=memory.total,memory.free,uuid,name")?
         .lines()
-        .map(|line| parse_gpu(line).ok_or_else(|| failed(format!("cannot read `{line}`"))))
+        .map(|line| parse_gpu(line).ok_or_else(|| unreadable(line)))
         .collect()
 }
 
+pub fn vram_by_process(sources: &Sources) -> Result<Vec<(u32, Bytes)>, String> {
+    let text = ask_nvidia(sources, "--query-compute-apps=pid,used_memory")?;
+    let parse = |line: &str| {
+        let (pid, used) = line.split_once(',')?;
+        Some((pid.parse().ok()?, Bytes::mib(used.trim().parse().ok()?)))
+    };
+    Ok(text.lines().filter_map(parse).collect())
+}
+
+fn ask_nvidia(sources: &Sources, query: &str) -> Result<String, String> {
+    let program = &sources.nvidia_smi;
+    let failed = |why: String| format!("{}: {why}", program.display());
+    let output = Command::new(program)
+        .args([query, "--format=csv,noheader,nounits"])
+        .output();
+    match output {
+        Ok(output) if output.status.success() => {
+            Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        }
+        Ok(output) => Err(failed(output.status.to_string())),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(failed(error.to_string())),
+    }
+}
+
 fn parse_gpu(line: &str) -> Option<Gpu> {
-    let mut fields = line.splitn(3, ',').map(str::trim);
+    let mut fields = line.splitn(4, ',').map(str::trim);
     let vram_total = Bytes::mib(fields.next()?.parse().ok()?);
     let vram_free = Bytes::mib(fields.next()?.parse().ok()?);
     Some(Gpu {
+        id: fields.next()?.to_owned(),
         name: fields.next()?.to_owned(),
         vram_total,
         vram_free,
@@ -164,20 +242,21 @@ mod tests {
 
     #[test]
     fn keeps_commas_in_a_gpu_name() {
-        let gpu = parse_gpu("16376, 543, Card, 16 GB").unwrap();
+        let gpu = parse_gpu("16376, 543, GPU-1, Card, 16 GB").unwrap();
         assert_eq!(gpu.name, "Card, 16 GB");
         assert_eq!(gpu.vram_free, Bytes::mib(543));
     }
 
     #[test]
     fn refuses_a_gpu_without_readable_memory() {
-        assert_eq!(parse_gpu("[N/A], [N/A], Card"), None);
-        assert_eq!(parse_gpu("16376, 543"), None);
+        assert_eq!(parse_gpu("[N/A], [N/A], GPU-1, Card"), None);
+        assert_eq!(parse_gpu("16376, 543, GPU-1"), None);
     }
 
     #[test]
     fn a_job_uses_one_card_so_free_memory_is_not_added_up() {
         let card = |free| Gpu {
+            id: "GPU-1".into(),
             name: "Card".into(),
             vram_total: Bytes::gib(16),
             vram_free: Bytes::gib(free),
@@ -185,5 +264,22 @@ mod tests {
         let cards = [card(3), card(9), card(5)];
         assert_eq!(largest(&cards, |gpu| gpu.vram_free), Bytes::gib(9));
         assert_eq!(largest(&[], |gpu| gpu.vram_free), Bytes(0));
+    }
+
+    #[test]
+    fn subvolumes_of_one_device_are_one_disk() {
+        let disk = |line| {
+            let disk = parse_mount(line).unwrap();
+            (disk.device, disk.folder.to_string_lossy().into_owned())
+        };
+        assert_eq!(
+            disk("30 1 0:26 /@home /my\\040home rw shared:2 - btrfs /dev/mapper/root rw"),
+            ("/dev/mapper/root".into(), "/my home".into())
+        );
+        assert_eq!(
+            disk("31 1 0:27 / /tmp rw - tmpfs tmpfs rw"),
+            ("/tmp".into(), "/tmp".into())
+        );
+        assert_eq!(parse_mount("nonsense"), None);
     }
 }

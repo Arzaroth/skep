@@ -11,16 +11,21 @@ use rustix::fs::{Access, access};
 use serde::Serialize;
 
 use crate::{
-    admission::{Amounts, KEEP_FREE, Shortfall, shortfalls},
+    admission::{Amounts, KEEP_FREE, shortfalls},
     bytes::Bytes,
-    machine::{Gpu, INSIDE_JOB, Sources, gpus, largest, memory},
-    queue::{Job, ram_used, short_for, started, update},
+    machine::{CARD, INSIDE_JOB, Sources, disk_of, gpus, largest, memory, vram_by_process},
+    queue::{Job, ram_used, started, update, vram_used},
+    room::{Reason, Room, Used, explain, threads, verdict},
     sizes,
 };
 
 pub struct Request<'a> {
     pub ram: Bytes,
     pub vram: Bytes,
+    pub disk: Bytes,
+    pub path: &'a Path,
+    pub cpus: usize,
+    pub alone: bool,
     pub max_wait: Option<Duration>,
     pub command: &'a [OsString],
 }
@@ -42,15 +47,20 @@ pub fn start(
         return Err("--ram must be more than 0".into());
     }
     find(&request.command[0], &sources.path)?;
-    refuse_the_impossible(request, sources)?;
+    let disk_on = (request.disk > Bytes(0))
+        .then(|| disk_of(sources, request.path))
+        .transpose()?;
 
     let pid = process::id();
-    let job = Job {
+    let mut job = Job {
         pid,
         started: started(sources, pid).ok_or("cannot read when this process started")?,
         ram: request.ram,
         vram: request.vram,
-        running: false,
+        disk: request.disk,
+        disk_on,
+        cpus: request.cpus,
+        alone: request.alone,
         since: Some(now()),
         program: program(&request.command[0]),
         folder: env::current_dir()
@@ -58,9 +68,9 @@ pub fn start(
             .to_string_lossy()
             .into_owned(),
         command: Some(fingerprint(request.command)),
-        watcher: None,
-        ended: false,
+        ..Job::default()
     };
+    refuse_the_impossible(&job, sources)?;
     match sizes::of(sources, &job) {
         Ok(size) => {
             if let Some(advice) = size.and_then(|size| size.advice(job.ram)) {
@@ -77,11 +87,11 @@ pub fn start(
     let since = Instant::now();
     let mut told = Vec::new();
     loop {
-        let short = update(sources, |jobs| admit(&job, jobs, sources))?;
-        if short.is_empty() {
+        let reasons = update(sources, |jobs| admit(&mut job, jobs, sources))?;
+        if reasons.is_empty() {
             break;
         }
-        let reason = explain(&short);
+        let reason = explain(&reasons);
         if request
             .max_wait
             .is_some_and(|limit| since.elapsed() >= limit)
@@ -94,10 +104,10 @@ pub fn start(
                 "gave up waiting for {reason}"
             )));
         }
-        let resources: Vec<_> = short.iter().map(|short| short.resource).collect();
-        if resources != told {
+        let kinds: Vec<_> = reasons.iter().map(Reason::kind).collect();
+        if kinds != told {
             tell(&format!("waiting for {reason}"));
-            told = resources;
+            told = kinds;
         }
         thread::sleep(sources.poll);
     }
@@ -133,18 +143,27 @@ fn find(word: &OsString, path: &OsString) -> Result<(), String> {
         .ok_or_else(|| format!("`{shown}` is not a command that can run here"))
 }
 
-fn refuse_the_impossible(request: &Request, sources: &Sources) -> Result<(), String> {
+fn refuse_the_impossible(job: &Job, sources: &Sources) -> Result<(), String> {
+    let here = sources.threads.len();
+    if job.cpus > here {
+        let wanted = threads(job.cpus);
+        return Err(format!(
+            "{wanted} never fit here, this machine has {here} for jobs"
+        ));
+    }
+    let gpus = if job.vram > Bytes(0) {
+        gpus(sources)?
+    } else {
+        Vec::new()
+    };
+    let disk = job.disk_on.as_ref();
+    let disk = disk.map(|disk| (sources.space)(&disk.folder)).transpose()?;
     let total = Amounts {
         ram: memory(sources)?.0,
-        vram: vram(sources, request.vram > Bytes(0), |gpu| gpu.vram_total)?,
-        disk: Bytes(0),
+        vram: largest(&gpus, |gpu| gpu.vram_total),
+        disk: disk.map_or(Bytes(0), |space| space.total),
     };
-    let wants = Amounts {
-        ram: request.ram,
-        vram: request.vram,
-        disk: Bytes(0),
-    };
-    match shortfalls(wants, total, KEEP_FREE).first() {
+    match shortfalls(job.wants(), total, KEEP_FREE).first() {
         None => Ok(()),
         Some(short) => Err(format!(
             "{} of {} never fits here, a job can have {} at most",
@@ -155,16 +174,24 @@ fn refuse_the_impossible(request: &Request, sources: &Sources) -> Result<(), Str
     }
 }
 
-fn admit(job: &Job, jobs: &mut [Job], sources: &Sources) -> Result<Vec<Shortfall>, String> {
-    let free = free(jobs, sources)?;
-    let short = short_for(job, jobs, free, now(), |other| ram_used(sources, other));
-    if short.is_empty() {
+fn admit(job: &mut Job, jobs: &mut [Job], sources: &Sources) -> Result<Vec<Reason>, String> {
+    let (room, processes) = room(jobs, sources)?;
+    let verdict = verdict(job, jobs, &room, now(), |other| {
+        used(sources, other, &processes)
+    });
+    if verdict.reasons.is_empty() {
+        let running = || jobs.iter().filter(|other| other.running && !other.ended);
+        let taken: Vec<_> = running().flat_map(|other| other.threads.clone()).collect();
+        let free = sources.threads.iter().filter(|n| !taken.contains(n));
+        job.threads = free.take(job.cpus).copied().collect();
+        job.card = verdict.card.filter(|_| !sources.card_chosen);
+        job.running = true;
+        job.since = Some(now());
         for mine in jobs.iter_mut().filter(|other| other.is(job)) {
-            mine.running = true;
-            mine.since = Some(now());
+            *mine = job.clone();
         }
     }
-    Ok(short)
+    Ok(verdict.reasons)
 }
 
 #[derive(Serialize)]
@@ -172,26 +199,50 @@ pub struct Listed {
     #[serde(flatten)]
     pub job: Job,
     pub ram_used: Bytes,
-    pub short: Vec<Shortfall>,
+    pub waits_for: Vec<Reason>,
 }
 
 pub fn list(sources: &Sources) -> Result<Vec<Listed>, String> {
     update(sources, |jobs| {
-        let free = free(jobs, sources)?;
-        let listed = jobs.iter().map(|job| {
-            let used = |other: &Job| ram_used(sources, other);
-            Listed {
-                job: job.clone(),
-                ram_used: used(job),
-                short: if job.running {
-                    Vec::new()
-                } else {
-                    short_for(job, jobs, free, now(), used)
-                },
-            }
+        let (room, processes) = room(jobs, sources)?;
+        let used = |other: &Job| used(sources, other, &processes);
+        let listed = jobs.iter().map(|job| Listed {
+            job: job.clone(),
+            ram_used: used(job).ram,
+            waits_for: if job.running {
+                Vec::new()
+            } else {
+                verdict(job, jobs, &room, now(), used).reasons
+            },
         });
         Ok(listed.collect())
     })
+}
+
+fn used(sources: &Sources, job: &Job, processes: &[(u32, Bytes)]) -> Used {
+    Used {
+        ram: ram_used(sources, job),
+        vram: vram_used(sources, job, processes),
+    }
+}
+
+fn room(jobs: &[Job], sources: &Sources) -> Result<(Room, Vec<(u32, Bytes)>), String> {
+    let mut room = Room {
+        ram: memory(sources)?.1,
+        threads: sources.threads.len(),
+        ..Room::default()
+    };
+    let mut processes = Vec::new();
+    if jobs.iter().any(|job| job.vram > Bytes(0)) {
+        let cards = gpus(sources)?.into_iter();
+        room.cards = cards.map(|gpu| (gpu.id, gpu.vram_free)).collect();
+        processes = vram_by_process(sources)?;
+    }
+    for disk in jobs.iter().filter_map(|job| job.disk_on.as_ref()) {
+        let free = (sources.space)(&disk.folder)?.free;
+        room.disks.insert(disk.device.clone(), free);
+    }
+    Ok((room, processes))
 }
 
 pub fn now() -> u64 {
@@ -202,36 +253,6 @@ pub fn now() -> u64 {
 fn program(word: &OsString) -> String {
     let name = Path::new(word).file_name().unwrap_or(word);
     name.to_string_lossy().into_owned()
-}
-
-fn free(jobs: &[Job], sources: &Sources) -> Result<Amounts, String> {
-    let needed = jobs.iter().any(|job| job.vram > Bytes(0));
-    Ok(Amounts {
-        ram: memory(sources)?.1,
-        vram: vram(sources, needed, |gpu| gpu.vram_free)?,
-        disk: Bytes(0),
-    })
-}
-
-fn vram(sources: &Sources, needed: bool, amount: fn(&Gpu) -> Bytes) -> Result<Bytes, String> {
-    if needed {
-        Ok(largest(&gpus(sources)?, amount))
-    } else {
-        Ok(Bytes(0))
-    }
-}
-
-pub fn explain(short: &[Shortfall]) -> String {
-    short
-        .iter()
-        .map(|s| {
-            format!(
-                "{} of {} ({} left after the jobs before it, {} kept back)",
-                s.wanted, s.resource, s.free, s.kept
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(" and ")
 }
 
 fn held(job: &Job, words: &[OsString], sources: &Sources) -> Command {
@@ -248,9 +269,15 @@ fn held(job: &Job, words: &[OsString], sources: &Sources) -> Command {
         ])
         .arg("--")
         .arg(&sources.program)
-        .args(["__enter", "--"])
-        .args(words)
-        .env(INSIDE_JOB, job.unit());
+        .arg("__enter");
+    if !job.threads.is_empty() {
+        let threads: Vec<_> = job.threads.iter().map(usize::to_string).collect();
+        command.arg("--threads").arg(threads.join(","));
+    }
+    command.arg("--").args(words).env(INSIDE_JOB, job.unit());
+    if let Some(card) = &job.card {
+        command.env(CARD, card);
+    }
     command
 }
 

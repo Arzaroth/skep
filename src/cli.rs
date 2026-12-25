@@ -8,7 +8,8 @@ use crate::{
     bytes::Bytes,
     enter::{enter, follow, watch},
     machine::{Machine, Sources},
-    run::{Listed, Request, Start, explain, list, now, start},
+    room::{explain, threads},
+    run::{Listed, Request, Start, list, now, start},
     sizes::{Size, known, runs},
 };
 
@@ -51,6 +52,18 @@ pub enum Action {
         /// Memory needed on a single GPU
         #[arg(long, default_value = "0k")]
         vram: Bytes,
+        /// Disk the command will fill
+        #[arg(long, default_value = "0k")]
+        disk: Bytes,
+        /// Folder it fills
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+        /// Processor threads to use, kept apart from the jobs that also ask for some
+        #[arg(long, default_value_t = 0, hide_default_value = true)]
+        cpus: usize,
+        /// Run with no other job beside it, for a measurement
+        #[arg(long)]
+        alone: bool,
         /// Give up with 75 after this long, like 90s, 30m or 2h
         #[arg(long, value_parser = duration)]
         max_wait: Option<Duration>,
@@ -69,6 +82,8 @@ pub enum Action {
     },
     #[command(name = "__enter", hide = true)]
     Enter {
+        #[arg(long, value_delimiter = ',')]
+        threads: Vec<usize>,
         #[arg(last = true, required = true)]
         command: Vec<OsString>,
     },
@@ -145,12 +160,20 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
         Action::Run {
             ram,
             vram,
+            disk,
+            path,
+            cpus,
+            alone,
             max_wait,
             command,
         } => {
             let request = Request {
                 ram: *ram,
                 vram: *vram,
+                disk: *disk,
+                path,
+                cpus: *cpus,
+                alone: *alone,
                 max_wait: *max_wait,
                 command,
             };
@@ -187,7 +210,9 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
             };
             Ok(Outcome::Reply { text, code: 0 })
         }
-        Action::Enter { command } => Ok(Outcome::Become(enter(sources, command, tell))),
+        Action::Enter { threads, command } => {
+            Ok(Outcome::Become(enter(sources, threads, command, tell)))
+        }
         Action::Watch { pid } => Ok(silent(watch(sources, *pid)?)),
         Action::Follow { job } => Ok(silent(follow(sources, job)?)),
     }
@@ -241,11 +266,20 @@ fn line(listed: &Listed, now: u64) -> String {
         if job.vram > Bytes(0) {
             detail += &format!(", {} of VRAM", job.vram);
         }
+        if job.disk > Bytes(0) {
+            detail += &format!(", {} of disk", job.disk);
+        }
+        if job.cpus > 0 {
+            detail += &format!(", {}", threads(job.cpus));
+        }
+        if job.alone {
+            detail += ", alone";
+        }
         detail
-    } else if listed.short.is_empty() {
+    } else if listed.waits_for.is_empty() {
         "about to start".to_owned()
     } else {
-        format!("needs {}", explain(&listed.short))
+        format!("needs {}", explain(&listed.waits_for))
     };
     let place = format!("{} in {}", job.program, job.folder).replace(char::is_control, "?");
     let age = job
