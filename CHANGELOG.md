@@ -10,6 +10,8 @@
 - A disk keeps a tenth of its size free, and 20 GiB at most, instead of 20 GiB whatever its
   size. Small partitions no longer show as almost full, and accept jobs that fit. A `disk`
   set in `[keep_free]` applies as before.
+- A secret in quotes that holds an escaped quote is hidden whole in search results and agent
+  setups. What followed the escaped quote used to stay readable.
 
 ## 0.3.0 - 2026-12-25
 

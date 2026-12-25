@@ -31,7 +31,7 @@ static RULES: LazyLock<Rules> = LazyLock::new(|| {
             r#"(?i)((?:{NAMES})[\w-]*\\?["']?\s*(?:[:=]|\s)\s*\\?["']?(?:(?:bearer|basic|token)\s+)?|\bbearer\s+)([^\s"'\\]{{6,}})"#
         )),
         quoted: rule(&format!(
-            r#"(?i)((?:{NAMES})[\w-]*\\?["']?\s*[:=]\s*\\?)("[^"\\]{{6,}}|'[^'\\]{{6,}})"#
+            r#"(?i)((?:{NAMES})[\w-]*\\?["']?\s*[:=]\s*)("(?:[^"\\]|\\.){{6,}}|'(?:[^'\\]|\\.){{6,}}|\\"[^"\\]{{6,}}|\\'[^'\\]{{6,}})"#
         )),
         names: rule(&format!("(?i){NAMES}|bearer|cookie")),
         login: rule(r"(://[^\s/:@]*:)[^\s/@]+@"),
@@ -55,7 +55,7 @@ pub fn hide(text: &str) -> Cow<'_, str> {
         format!("{}{HIDDEN}", &found[1])
     };
     let quoted = |found: &Captures| {
-        let (quote, value) = found[2].split_at(1);
+        let (quote, value) = found[2].split_at(1 + usize::from(found[2].starts_with('\\')));
         if rules.placeholder.is_match(value) {
             return found[0].to_owned();
         }
@@ -144,6 +144,14 @@ mod tests {
             (
                 format!("password: \"{{{}!}}\"", "s3cret"),
                 "password: \"[hidden]\"",
+            ),
+            (
+                format!("password = \"ab\\\"{} \\\\ of it\", then", "the rest"),
+                "password = \"[hidden]\", then",
+            ),
+            (
+                format!("{{\\\"token\\\":\\\"{}\\\",\\\"a\\\":1}}", "a phrase"),
+                "{\\\"token\\\":\\\"[hidden]\\\",\\\"a\\\":1}",
             ),
             (format!("signed {}", random(40)), "signed [hidden]"),
             (
