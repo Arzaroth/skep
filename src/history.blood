@@ -1,8 +1,5 @@
 namespace skep.history
 
-const DAY: u64 = 86400;
-pub const DAYS_KEPT: u64 = 30;
-
 /// What a machine used at one moment, as shares of what it has.
 @derive(std.Json, Eq)
 pub struct Sample {
@@ -57,38 +54,14 @@ fn Sample.raise(mut sample: Sample, other: Sample) {
 }
 
 pub fn add(folder: str, sample: Sample) needs { std.sys.Fs } fails { skep.store.BadFile } {
-    let day = sample.at / DAY
-    let path = "${folder}/${day}.jsonl"
-    try {
-        std.sys.Fs.make_dir_all(folder)?
-        let is_new = !std.sys.Fs.exists(path)?
-        let file = std.sys.Fs.open(path, .Append)?
-        defer std.sys.Fs.close(move file) ?? ()
-        std.sys.Fs.write_all(file, "${std.json.encode(sample)}\n")?
-        if is_new { forget_before(folder, std.u64.saturating_sub(day, DAYS_KEPT)) }
-    } catch { std.sys.IoError { kind, path } => fail skep.store.BadFile.Unusable { path, why: "${kind}" } }
-}
-
-fn forget_before(folder: str, oldest: u64) needs { std.sys.Fs } {
-    for entry in std.sys.Fs.list(folder) ?? std.Vec.new() {
-        let day = std.num.parse_u64(std.text.split(entry.name, ".")[0]) catch { _ => continue }
-        if day < oldest { std.sys.Fs.remove("${folder}/${entry.name}") ?? () }
-    }
+    skep.days.add(folder, sample.at, std.json.encode(sample))?
 }
 
 pub fn since(folder: str, start: u64, now: u64) -> std.Vec<Sample> needs { std.sys.Fs } fails { skep.store.BadFile } {
     let samples = std.Vec.new<Sample>()
-    for day in start / DAY..now / DAY + 1 {
-        let path = "${folder}/${day}.jsonl"
-        let text = std.sys.Fs.read_text(path) catch {
-            std.sys.IoError { kind: .NotFound, .. } => continue,
-            std.sys.IoError { kind, path } => fail skep.store.BadFile.Unusable { path, why: "${kind}" },
-            std.Malformed { .. } => fail skep.store.BadFile.Unusable { path, why: "it is not text" },
-        }
-        for line in std.text.lines(text) {
-            let sample = std.json.decode<Sample>(line) catch { std.json.Bad { .. } => continue }
-            if sample.at >= start && sample.at <= now { samples.push(sample) }
-        }
+    for line in skep.days.lines(folder, start, now)? {
+        let sample = std.json.decode<Sample>(line) catch { std.json.Bad { .. } => continue }
+        if sample.at >= start && sample.at <= now { samples.push(sample) }
     }
     samples
 }

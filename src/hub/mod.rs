@@ -1,5 +1,6 @@
 pub mod attention;
 pub mod auth;
+mod days;
 pub mod history;
 pub mod jobs;
 pub mod notify;
@@ -27,7 +28,8 @@ use crate::{
 };
 use attention::{Alert, Known, alerts, date};
 use auth::Auth;
-use history::{History, Sample, peaks};
+use days::{DAYS_KEPT, Days};
+use history::{Sample, peaks};
 use jobs::Jobs;
 
 pub const REPORT_EVERY: u64 = 10;
@@ -47,7 +49,7 @@ pub struct Seen {
 pub struct Hub {
     folder: PathBuf,
     pub auth: Auth,
-    history: History,
+    history: Days,
     seen: Mutex<BTreeMap<String, Seen>>,
     known: Mutex<BTreeMap<String, Known>>,
     jobs: Jobs,
@@ -130,7 +132,7 @@ impl Hub {
         Ok(Self {
             folder: folder.to_path_buf(),
             auth: Auth::new(folder),
-            history: History::new(folder),
+            history: Days::new(folder, "history"),
             seen: Mutex::new(store::read(folder, "seen")?),
             known: Mutex::new(store::read(folder, "attention")?),
             jobs: Jobs::new(folder, sources.poll),
@@ -353,7 +355,7 @@ impl Hub {
     fn state(&self, now: u64) -> Result<Answer, String> {
         let seen = self.seen().clone();
         let known = self.auth.machines()?;
-        let last_hour = self.history.since(now.saturating_sub(HOUR), now)?;
+        let last_hour: Vec<Sample> = self.history.since(now.saturating_sub(HOUR), now)?;
         let machines = known.iter().map(|name| {
             let mine: Vec<_> = last_hour
                 .iter()
@@ -380,14 +382,11 @@ impl Hub {
     }
 
     fn past(&self, ask: &Ask, now: u64) -> Result<Answer, String> {
-        let hours = ask
-            .number("hours")
-            .unwrap_or(1)
-            .clamp(1, history::DAYS_KEPT * 24);
+        let hours = ask.number("hours").unwrap_or(1).clamp(1, DAYS_KEPT * 24);
         let start = now.saturating_sub(hours * HOUR);
         let points = POINTS.min(hours * 60);
         let machine = ask.field("machine").unwrap_or_default();
-        let mut samples = self.history.since(start, now)?;
+        let mut samples: Vec<Sample> = self.history.since(start, now)?;
         samples.retain(|sample| sample.machine == machine);
         let points = peaks(&samples, start, now, points);
         Ok(Answer::json(

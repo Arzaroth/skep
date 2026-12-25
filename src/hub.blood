@@ -292,7 +292,7 @@ fn of(samples: std.Vec<skep.history.Sample>, machine: str) -> std.Vec<skep.histo
 struct Past { start: u64, end: u64, points: std.Vec<Option<skep.history.Sample>> }
 
 fn Hub.past(hub: Hub, ask: skep.listen.Ask, now: u64) -> Past needs { std.sys.Fs } fails { skep.store.BadFile } {
-    let hours = std.num.max(std.num.min(ask.number("hours") ?? 1, skep.history.DAYS_KEPT * 24), 1)
+    let hours = std.num.max(std.num.min(ask.number("hours") ?? 1, skep.days.DAYS_KEPT * 24), 1)
     let start = std.u64.saturating_sub(now, hours * HOUR)
     let samples = of(skep.history.since("${hub.folder}/history", start, now)?, ask.field("machine") ?? "")
     Past { start, end: now, points: skep.history.peaks(samples, start, now, std.num.min(POINTS, hours * 60)) }
