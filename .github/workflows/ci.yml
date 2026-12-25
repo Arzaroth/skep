@@ -22,3 +22,9 @@ jobs:
           cache: false
       - run: mise run check
       - run: mise x -- .repo/test
+      - run: mise x -- cargo build --locked
+      - run: |
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          for _ in {1..50}; do [[ -S $XDG_RUNTIME_DIR/bus ]] && break; sleep 0.2; done
+          timeout 120 .repo/real-job

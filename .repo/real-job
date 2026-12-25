@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Runs real jobs under systemd. It needs a user session and 5 GiB of free RAM.
+set -euo pipefail
+skep=${1:-target/debug/skep}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export XDG_STATE_HOME=$work
+
+fail() {
+  echo "real-job: $*" >&2
+  exit 1
+}
+expect() {
+  local wanted=$1 code=0
+  shift
+  "$@" || code=$?
+  [[ $code == "$wanted" ]] || fail "expected $wanted and got $code from: $*"
+}
+job() { "$skep" run --ram 256M --max-wait 30s "$@"; }
+
+expect 37 job -- sh -c 'exit 37'
+[[ $(echo kept | job -- cat) == kept ]] || fail "input or output was lost"
+[[ $(job --cpus 1 -- nproc) == 1 ]] || fail "the job saw more than its thread"
+group=$(job -- cat /proc/self/cgroup)
+[[ $group == */skep.slice/skep-*.scope ]] || fail "no scope: $group"
+expect 125 job -- /nonexistent/command
+expect 125 "$skep" run --ram 9000T -- true
+expect 143 job -- sh -c 'kill $$'
+
+expect 137 job -- /usr/bin/python3 -c 'x = bytearray(1 << 30)'
+job -- /usr/bin/python3 -c 'import time; x = bytearray(100 << 20); time.sleep(3)'
+for _ in {1..50}; do
+  sizes=$("$skep" sizes)
+  [[ $(wc -l <<<"$sizes") == 2 ]] && break
+  sleep 0.1
+done
+[[ $sizes == *"killed at 256 MiB"* ]] || fail "the kill was not recorded: $sizes"
+[[ $sizes =~ \ 1[0-9][0-9](\.[0-9])?\ MiB\ at\ most ]] || fail "no peak: $sizes"
+
+job -- sleep 5 &
+for _ in {1..40}; do
+  [[ $("$skep" queue) == *running*sleep* ]] && break
+  sleep 0.1
+done
+expect 75 "$skep" run --ram 1M --alone --max-wait 1s -- true
+wait
+echo "real-job: ok"

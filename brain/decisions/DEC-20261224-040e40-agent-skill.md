@@ -14,7 +14,7 @@
 
 **Where** `skills/skep/SKILL.md`
 
-**Tests** `tests/cli.rs` covers the exit codes, the untouched arguments and the kept environment that the skill promises.
+**Tests** `tests/docs.rs` checks that every command and option shown in the skill, the README and the feature pages exists. `tests/cli.rs` covers the exit codes, the untouched arguments and the kept environment that the skill promises.
 
 **Evidence** On 2026-12-24 an agent given only the skill handled ten situations. It showed that a short wait in the foreground lets a tool limit kill a build that has just started, so the skill now asks for the background.
 

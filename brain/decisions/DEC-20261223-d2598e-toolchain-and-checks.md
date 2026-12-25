@@ -14,7 +14,7 @@
 
 **Where** `.mise.toml`, `.gitignore`, `LICENSE`, `icon.svg`, `Cargo.toml`, `Cargo.lock`, `.agents/skills/*`, `.claude/skills/brain/SKILL.md`, `.github/workflows/*`, `mise-tasks/*`, `.repo/*`
 
-**Tests** `.repo/test` enforces coverage. `.repo/lint` checks format and lints. `.repo/scenario.py` builds the compared workload.
+**Tests** `.repo/test` enforces coverage. `.repo/real-job` runs real jobs under systemd in CI, since the tests use a synthetic machine. `.repo/lint` checks format and lints. `.repo/scenario.py` builds the compared workload.
 
 **Evidence** Shared repository baseline and the configuration for private projects.
 

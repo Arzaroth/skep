@@ -20,9 +20,5 @@ done.
 
 ## Checks
 
-- [ ] Run a real job under systemd in CI. The limit, the kill and the exit codes
-      are only checked by hand today.
-- [ ] Parse every `skep` command shown in the README and the skill, so that an
-      option cannot change without them.
 - [ ] After a week of use, see which sizes agents ask for and how often they end
       with 75 or 137, then adjust the skill.
