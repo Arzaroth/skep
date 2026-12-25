@@ -40,15 +40,22 @@ to wait, up to five minutes.
 
 ## What needs attention
 
-A machine that was silent for two minutes or cannot be read, RAM or a disk below its
-reserve, a job that waited half an hour, a tool that fails, a quota that is used up, and a job that was killed and did not
-succeed since. A silent machine shows nothing else, because its figures are old.
+- A machine that was silent for two minutes, or cannot be read. A silent one shows
+  nothing else, because its figures are old.
+- RAM or a disk below its reserve.
+- A job that waited half an hour, or was killed and did not succeed since.
+- A tool that fails, or a quota that is used up.
+
+With `notify_url` set under `[hub]` in `config.toml`, each of them is sent once it has
+lasted a minute, and only once. `page_url` adds a link to the page. A failed attempt is
+repeated every 10 seconds and printed once.
 
 ## Files
 
 `$XDG_STATE_HOME/skep/hub` holds `secrets.json` (hashes of the password, the
-tokens and the sessions), `seen.json` (last reports, to start again with) and one
-file of samples per day, deleted after 30 days.
+tokens and the sessions), `seen.json` (last reports, to start again with),
+`attention.json` (what was notified) and one file of samples per day, deleted after
+30 days.
 
 ## Sources
 
@@ -58,6 +65,7 @@ file of samples per day, deleted after 30 days.
 - [src/hub/attention.rs](../../src/hub/attention.rs) `alerts`
 - [src/hub/page/app.js](../../src/hub/page/app.js) `render`
 - [src/hub/page/comb.js](../../src/hub/page/comb.js) `parts`, `share`
+- [src/hub/notify.rs](../../src/hub/notify.rs) `notify`
 - [src/agent.rs](../../src/agent.rs) `join`, `keep_reporting`
 - [src/tools.rs](../../src/tools.rs) `tools`
 - [src/report.rs](../../src/report.rs) `report`

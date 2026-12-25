@@ -109,6 +109,17 @@ On machines that have them, skep also shows the quotas of
 [Remuda](https://github.com/Arzaroth/remuda) and the models of
 [Kiln](https://github.com/Arzaroth/Kiln).
 
+The hub can send what needs attention to your phone through [ntfy](https://ntfy.sh),
+once it has lasted a minute. Set where in `~/.config/skep/config.toml` on the hub, then
+try it with `skep hub notify`. Messages name your machines and projects, so use a topic
+nobody can guess, or your own server.
+
+```toml
+[hub]
+notify_url = "https://ntfy.example.com/skep"
+page_url = "https://skep.example.com"
+```
+
 ## Coding agents
 
 The [skep skill](skills/skep/SKILL.md) tells them which commands to run through

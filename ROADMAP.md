@@ -50,7 +50,7 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
 - [x] Remuda for accounts and routing, TokenGauge for tokens and quota forecast,
       Kiln for local models, each read on the machine it runs on. A tool that is
       missing or fails shows as such and does not hide the rest.
-- [ ] Send what needs attention as a notification.
+- [x] Send what needs attention as a notification.
 
 ## M2 - Jobs on other machines
 

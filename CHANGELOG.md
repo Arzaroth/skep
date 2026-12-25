@@ -8,6 +8,8 @@
   machine as a honeycomb and shows its jobs, disks, GPUs and highest use.
 - The page shows the quotas of TokenGauge, the logins of Remuda and the models of
   Kiln, for the machines that have them.
+- The hub sends what needs attention to `notify_url`, for ntfy. `skep hub notify` sends
+  a test.
 - The skill says where the `skep` program comes from.
 
 ## 0.1.0 - 2026-12-25
