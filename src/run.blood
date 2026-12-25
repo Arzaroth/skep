@@ -1,0 +1,209 @@
+namespace skep.run
+
+pub struct Refused { why: str }
+
+pub struct Request {
+    ram: skep.Bytes,
+    vram: skep.Bytes = skep.Bytes { count: 0 },
+    disk: skep.Bytes = skep.Bytes { count: 0 },
+    path: str = ".",
+    cpus: u64 = 0,
+    alone: bool = false,
+    max_wait: Option<u64> = .None,
+    command: std.Vec<str>,
+}
+
+/// What this process turns into. `words` starts with the program, `env` is added to its own.
+pub struct Next { words: std.Vec<str>, env: std.Vec<(str, str)> = std.Vec.new() }
+
+pub enum Start {
+    Ready { next: Next },
+    WaitedTooLong { why: str },
+}
+
+pub fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("skep: ${line}") }
+
+pub fn start(request: Request, sources: skep.Sources) -> Start needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, skep.machine.Disks } fails { Refused, skep.store.BadFile } {
+    if std.sys.Env.var("SKEP_JOB") is .Some(_) { return .Ready { next: Next { words: request.command.clone() } } }
+    if request.ram.count == 0 { fail Refused { why: "--ram must be more than 0" } }
+    let program = request.command[0]
+    if std.sys.which(program, .AllowScripts) is .None { fail Refused { why: "`${program}` is not a command that can run here" } }
+    let job = asked(request, sources)?
+    refuse_the_impossible(job, sources)?
+    let size = skep.sizes.of(sources, job) catch {
+        skep.store.BadFile.Unusable { path, why } => { say("no advice on the size: ${path}: ${why}"); .None }
+    }
+    if size is .Some(known) { if known.advice(job.ram) is .Some(advice) { say(advice) } }
+    let _ = skep.settings.settings(sources)?
+    skep.queue.update(sources, { mut jobs => jobs.push(skep.queue.Entry.of(job.clone())) })?
+
+    let since = std.sys.Clock.now()
+    let told = ""
+    loop {
+        let answer = admit(job, sources)?
+        if answer.reasons.len() == 0 { job = answer.job.clone(); break }
+        let reason = skep.room.explain(answer.reasons)
+        if request.max_wait is .Some(limit) {
+            if (std.sys.Clock.now() - since) / 1000000000 >= limit {
+                leave(job, sources)?
+                return .WaitedTooLong { why: "gave up waiting for ${reason}" }
+            }
+        }
+        let kinds = ""
+        for one in answer.reasons { kinds = "${kinds}${one.kind()}," }
+        if kinds != told { say("waiting for ${reason}") }
+        told = kinds
+        std.sys.Clock.sleep(std.time.Duration { ns: sources.poll.to_i64() })
+    }
+    say("running with at most ${job.ram} of RAM, a process that goes over it is killed")
+    .Ready { next: held(job, request.command, sources) }
+}
+
+fn asked(request: Request, sources: skep.Sources) -> skep.queue.Job needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Refused, skep.store.BadFile } {
+    let pid = std.sys.Process.pid()
+    let .Some(started) = skep.queue.started(sources, pid) else { fail Refused { why: "cannot read when this process started" } }
+    let disk_on: Option<skep.queue.Disk> = if request.disk.count > 0 { .Some(skep.machine.disk_of(sources, request.path)?) } else { .None }
+    skep.queue.Job {
+        pid,
+        started,
+        ram: request.ram,
+        vram: request.vram,
+        disk: request.disk,
+        disk_on,
+        cpus: request.cpus,
+        alone: request.alone,
+        running: false,
+        since: .Some(skep.settings.now()),
+        program: name(request.command[0]),
+        folder: std.sys.Fs.resolve(".") ?? "",
+        command: .Some(fingerprint(request.command)),
+    }
+}
+
+fn name(program: str) -> str {
+    let ends = std.text.rsplit_once(program, "/") catch { std.NotFound { .. } => return program.clone() }
+    ends.after.clone()
+}
+
+/// The same for every version of skep, as the recorded sizes are found by it.
+pub fn fingerprint(words: std.Vec<str>) -> u64 {
+    let hash = 0xcbf29ce484222325u64
+    for word in words {
+        for at in 0..word.len { hash = (hash ^ std.text.byte(word, at).to_u64()).wrapping_mul(0x100000001b3) }
+        hash = hash.wrapping_mul(0x100000001b3)
+    }
+    hash
+}
+
+fn refuse_the_impossible(job: skep.queue.Job, sources: skep.Sources) needs { std.sys.Fs, std.sys.Process, skep.machine.Disks } fails { Refused, skep.store.BadFile } {
+    let here = skep.machine.threads(sources)?.len()
+    if job.cpus > here { fail Refused { why: "${skep.room.threads(job.cpus)} never fit here, this machine has ${here} for jobs" } }
+    let total = skep.room.Amounts { ram: skep.machine.memory(sources)?.total }
+    if job.vram.count > 0 {
+        for gpu in skep.machine.gpus(sources)? { if gpu.vram_total > total.vram { total.vram = gpu.vram_total } }
+    }
+    if job.disk_on is .Some(disk) { total.disk = skep.machine.Disks.space(disk.folder)?.total }
+    let short = skep.room.shortfalls(wants(job), total, skep.settings.settings(sources)?.keep_free)
+    if short.len() > 0 {
+        let first = short[0]
+        fail Refused { why: "${first.wanted} of ${first.resource} never fits here, a job can have ${first.free.minus(first.kept)} at most" }
+    }
+}
+
+fn wants(job: skep.queue.Job) -> skep.room.Amounts { skep.room.Amounts { ram: job.ram, vram: job.vram, disk: job.disk } }
+
+struct Answer { reasons: std.Vec<skep.room.Reason>, job: skep.queue.Job }
+
+fn admit(job: skep.queue.Job, sources: skep.Sources) -> Answer needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, skep.machine.Disks } fails { skep.store.BadFile } {
+    skep.queue.update(sources, { mut entries =>
+        let jobs = jobs_of(entries)
+        let seen = look(jobs, sources)?
+        let verdict = skep.room.verdict(job, jobs, seen.room, skep.settings.now(), { other => used(sources, other, seen) })
+        let mine = job.clone()
+        if verdict.reasons.len() == 0 {
+            mine.threads = free_threads(job.cpus, jobs, sources)?
+            mine.card = if std.sys.Env.var("CUDA_VISIBLE_DEVICES") is .None { verdict.card.clone() } else { .None }
+            mine.running = true
+            mine.since = .Some(skep.settings.now())
+            for index in 0..entries.len() { if entries[index].job.is_same(job) { entries[index].job = mine.clone() } }
+        }
+        Answer { reasons: verdict.reasons.clone(), job: mine }
+    })?
+}
+
+fn leave(job: skep.queue.Job, sources: skep.Sources) needs { std.sys.Fs } fails { skep.store.BadFile } {
+    skep.queue.update(sources, { mut entries =>
+        let others = std.Vec.new<skep.queue.Entry>()
+        for entry in entries { if !entry.job.is_same(job) { others.push(entry.clone()) } }
+        entries = others.clone()
+    })?
+}
+
+fn free_threads(count: u64, jobs: std.Vec<skep.queue.Job>, sources: skep.Sources) -> std.Vec<u64> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let free = std.Vec.new<u64>()
+    for thread in skep.machine.threads(sources)? {
+        if free.len() == count { break }
+        let is_taken = false
+        for job in jobs {
+            if job.running && !job.ended { for taken in job.threads { if taken == thread { is_taken = true } } }
+        }
+        if !is_taken { free.push(thread) }
+    }
+    free
+}
+
+fn jobs_of(entries: std.Vec<skep.queue.Entry>) -> std.Vec<skep.queue.Job> {
+    let jobs = std.Vec.new<skep.queue.Job>()
+    for entry in entries { jobs.push(entry.job.clone()) }
+    jobs
+}
+
+pub struct Seen { room: skep.room.Room, on_cards: std.Vec<skep.machine.Holding> }
+
+/// The room of the machine as its jobs see it. Cards and disks are read only when a job wants them.
+pub fn look(jobs: std.Vec<skep.queue.Job>, sources: skep.Sources) -> Seen needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { skep.store.BadFile } {
+    let kept = skep.settings.kept(sources)?
+    let threads = std.u64.saturating_sub(skep.machine.threads(sources)?.len(), kept.cpus)
+    let room = skep.room.Room { ram: skep.machine.memory(sources)?.free, threads, kept: kept.amounts, closed_for: kept.closed_for }
+    let on_cards = std.Vec.new<skep.machine.Holding>()
+    let wants_card = false
+    for job in jobs {
+        if job.vram.count > 0 { wants_card = true }
+        if job.disk_on is .Some(disk) {
+            let is_known = false
+            for one in room.disks { if one.name == disk.device { is_known = true } }
+            if !is_known { room.disks.push(skep.room.Space { name: disk.device.clone(), free: skep.machine.Disks.space(disk.folder)?.free }) }
+        }
+    }
+    room.disks.sort_by_key({ one => one.name.clone() })
+    if wants_card {
+        for gpu in skep.machine.gpus(sources)? { room.cards.push(skep.room.Space { name: gpu.id.clone(), free: gpu.vram_free }) }
+        room.cards.sort_by_key({ one => one.name.clone() })
+        on_cards = skep.machine.vram_by_process(sources)?
+    }
+    Seen { room, on_cards }
+}
+
+pub fn used(sources: skep.Sources, job: skep.queue.Job, seen: Seen) -> skep.room.Used needs { std.sys.Fs } {
+    skep.room.Used { ram: skep.queue.ram_used(sources, job), vram: skep.queue.vram_used(sources, job, seen.on_cards) }
+}
+
+fn held(job: skep.queue.Job, command: std.Vec<str>, sources: skep.Sources) -> Next {
+    let words = [
+        sources.systemd_run.clone(), "--user", "--scope", "--quiet", "--collect", "--expand-environment=no", "--slice=skep.slice",
+        "--unit=${job.unit()}", "--description=skep job", "--property=MemoryMax=${job.ram.count}", "--property=MemorySwapMax=0",
+        "--property=OOMPolicy=continue", "--", sources.program.clone(), "__enter",
+    ].to_vec()
+    if job.threads.len() > 0 {
+        let threads = std.Vec.new<str>()
+        for thread in job.threads { threads.push("${thread}") }
+        words.push("--threads")
+        words.push(std.text.join(threads, ","))
+    }
+    words.push("--")
+    for word in command { words.push(word.clone()) }
+    let env = std.Vec.new<(str, str)>()
+    env.push(("SKEP_JOB", job.unit()))
+    if job.card is .Some(card) { env.push(("CUDA_VISIBLE_DEVICES", card.clone())) }
+    Next { words, env }
+}

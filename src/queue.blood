@@ -72,6 +72,16 @@ pub fn memory_of(group: str) -> Option<skep.Bytes> needs { std.sys.Fs } {
     .Some(skep.Bytes { count: own }.plus(skep.Bytes { count: shared }))
 }
 
+/// What the processes of a job hold on the cards, from what `nvidia-smi` says about every process.
+pub fn vram_used(sources: skep.Sources, job: Job, processes: std.Vec<skep.machine.Holding>) -> skep.Bytes needs { std.sys.Fs } {
+    let sum = skep.Bytes.kib(0)
+    for one in processes {
+        let .Some(groups) = read("${sources.processes}/${one.pid}/cgroup") else { continue }
+        if groups.contains("/${job.unit()}") { sum = sum.plus(one.vram) }
+    }
+    sum
+}
+
 pub fn field(text: str, name: str) -> Option<u64> {
     for line in std.text.lines(text) {
         if line.starts_with(name) {

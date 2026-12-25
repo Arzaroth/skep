@@ -1,0 +1,89 @@
+namespace skep
+
+test "a command that fits starts held to its memory" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_command_that_fits_starts_held_to_its_memory(tmp)?
+    }
+}
+
+test "a command waits until memory is free" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_command_waits_until_memory_is_free(tmp)?
+    }
+}
+
+test "a command counts the jobs already running" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_command_counts_the_jobs_already_running(tmp)?
+    }
+}
+
+test "a small command passes a stuck job for ten minutes" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_small_command_passes_a_stuck_job_for_ten_minutes(tmp)?
+    }
+}
+
+test "a command that can never fit is refused at once" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_command_that_can_never_fit_is_refused_at_once(tmp)?
+    }
+}
+
+test "a command started by a job runs inside it" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_command_started_by_a_job_runs_inside_it(tmp)?
+    }
+}
+
+test "a command that does not exist fails before it waits" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_command_that_does_not_exist_fails_before_it_waits(tmp)?
+    }
+}
+
+test "past runs say what to ask for and never stop a job" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.past_runs_say_what_to_ask_for_and_never_stop_a_job(tmp)?
+    }
+}
+
+test "jobs share the threads the disk and the machine" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.jobs_share_the_threads_the_disk_and_the_machine(tmp)?
+    }
+}
+
+test "a job gets the freest card and counts what it uses there" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_job_gets_the_freest_card_and_counts_what_it_uses_there(tmp)?
+    }
+}
+
+test "an owner who keeps the machine holds every job" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.an_owner_who_keeps_the_machine_holds_every_job(tmp)?
+    }
+}

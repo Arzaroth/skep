@@ -26,7 +26,7 @@ fn checks() needs { std.sys.Host, skep.machine.LibcDisks } fails { skep.BadSize,
     skep.settings.a_home_folder_is_filled_in()
     skep.sizes.suggests_the_largest_peak_with_a_quarter_more()
     skep.sizes.suggests_more_after_a_kill_until_a_larger_run_lives()
-    for number in 0..19 {
+    for number in 0..30 {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         match number {
@@ -48,6 +48,17 @@ fn checks() needs { std.sys.Host, skep.machine.LibcDisks } fails { skep.BadSize,
             15 => skep.settings.a_reservation_counts_until_it_ends(tmp)?,
             16 => skep.sizes.a_worktree_shares_the_sizes_of_its_repository(tmp)?,
             17 => skep.sizes.keeps_the_newest_runs_of_the_newest_commands(tmp)?,
+            18 => skep.checks.a_command_that_fits_starts_held_to_its_memory(tmp)?,
+            19 => skep.checks.a_command_waits_until_memory_is_free(tmp)?,
+            20 => skep.checks.a_command_counts_the_jobs_already_running(tmp)?,
+            21 => skep.checks.a_small_command_passes_a_stuck_job_for_ten_minutes(tmp)?,
+            22 => skep.checks.a_command_that_can_never_fit_is_refused_at_once(tmp)?,
+            23 => skep.checks.a_command_started_by_a_job_runs_inside_it(tmp)?,
+            24 => skep.checks.a_command_that_does_not_exist_fails_before_it_waits(tmp)?,
+            25 => skep.checks.past_runs_say_what_to_ask_for_and_never_stop_a_job(tmp)?,
+            26 => skep.checks.jobs_share_the_threads_the_disk_and_the_machine(tmp)?,
+            27 => skep.checks.a_job_gets_the_freest_card_and_counts_what_it_uses_there(tmp)?,
+            28 => skep.checks.an_owner_who_keeps_the_machine_holds_every_job(tmp)?,
             _ => provide { skep.checks.SomeDisks } { skep.checks.a_disk_is_named_after_its_shortest_folder(tmp)? },
         }
     }
