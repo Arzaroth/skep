@@ -19,7 +19,8 @@ changing a rule and record new ones in the
 ## Work
 
 - `mise run check` while editing, `mise x -- .repo/test` for tests and the 98%
-  line coverage floor, `BASE_REF=origin/master mise run gate` on committed work,
+  line coverage floor, `mise x -- .repo/blood` for the Blood sources,
+  `BASE_REF=origin/master mise run gate` on committed work,
   `mise run audit` for the full history.
 - Forgejo `Arzaroth/skep` is the source of truth and pushes to a GitHub mirror.
   Use the shared babysit-pr skill: push a topic branch to Forgejo and open a
