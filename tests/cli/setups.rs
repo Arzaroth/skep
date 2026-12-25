@@ -81,7 +81,8 @@ fn every_kind_of_difference_is_named() {
     write(home, ".agents/skills/build/SKILL.md", "Build it twice.");
     write(home, ".agents/skills/more/SKILL.md", "More.");
     write(home, ".codex/config.toml", "model = 'x'\n[projects.'/a']\n");
-    fs::remove_file(home.join("home/.claude.json")).unwrap();
+    write(home, ".claude.json", r#"{"visits":3}"#);
+    fs::create_dir_all(home.join("home/.pi/agent")).unwrap();
     write(wanted.path(), ".gemini/GEMINI.md", "Hello.");
     write(wanted.path(), ".claude/commands/go.md", "Go.");
     fs::create_dir_all(home.join("home/.claude/commands/go.md/a")).unwrap();

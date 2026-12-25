@@ -362,8 +362,8 @@ pub fn compare(wanted: &Setup, found: &Setup) -> Vec<Difference> {
         let items: BTreeSet<_> = wanted.keys().chain(found.keys()).collect();
         for item in items {
             match (wanted.get(item), found.get(item)) {
-                (Some(_), None) => differences.push(difference(item, What::Missing)),
-                (None, Some(_)) => differences.push(difference(item, What::Extra)),
+                (_, None) => differences.push(difference(item, What::Missing)),
+                (None, _) => differences.push(difference(item, What::Extra)),
                 (Some(wanted), Some(found)) => {
                     let error = found.error.as_ref().or(wanted.error.as_ref());
                     if let Some(error) = error {
@@ -379,7 +379,6 @@ pub fn compare(wanted: &Setup, found: &Setup) -> Vec<Difference> {
                         });
                     }
                 }
-                (None, None) => {}
             }
         }
     }
