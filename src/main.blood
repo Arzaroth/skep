@@ -1,14 +1,18 @@
 namespace skep
 
 /// The places on this machine, from its environment.
-fn here() -> Sources needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+fn here() -> Sources needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } {
     let variables = std.Vec.new<str>()
     for one in std.sys.Env.vars_bytes() { variables.push(std.text.from_utf8_lossy(one.key.view_of())) }
     let home = std.sys.Env.var("HOME")
+    let is_mac = std.os.target() is .MacOs
+    let state = folder_of("XDG_STATE_HOME", home, ".local/state")
     Sources {
+        mac: if is_mac { .Some(skep.mac.TOOLS) } else { .None },
+        cpus: std.os.cpu_count(),
         program: std.sys.Process.self_path() ?? "skep",
-        runtime: if std.sys.Env.var("XDG_RUNTIME_DIR") is .Some(folder) { .Some(folder.clone()) } else { session_folder() },
-        state: folder_of("XDG_STATE_HOME", home, ".local/state"),
+        runtime: if is_mac { if state is .Some(folder) { .Some("${folder}/skep/run") } else { .None } } else if std.sys.Env.var("XDG_RUNTIME_DIR") is .Some(folder) { .Some(folder.clone()) } else { session_folder() },
+        state,
         settings: if folder_of("XDG_CONFIG_HOME", home, ".config") is .Some(folder) { .Some("${folder}/skep/config.toml") } else { .None },
         home,
         variables,
@@ -34,7 +38,7 @@ fn session_folder() -> Option<str> needs { std.sys.Fs } {
     .None
 }
 
-pub fn run(words: std.Vec<str>) -> u8 needs { std.sys.Host, skep.machine.Disks, skep.storage.Files, skep.enter.LibcThreads, std.sys.ProcSys, std.tasks.Tasks, skep.sql.Sqlite } {
+pub fn run(words: std.Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, skep.machine.Disks, skep.storage.Files, skep.enter.LibcThreads, std.sys.ProcSys, std.tasks.Tasks, skep.sql.Sqlite } {
     let sources = here()
     let is_inner = words.len() > 0 && words[0].starts_with("__")
     let outcome = try {

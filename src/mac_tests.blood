@@ -15,3 +15,43 @@ test "a mac is read with its own tools" {
         skep.checks.a_mac_is_read_with_its_own_tools(tmp)?
     }
 }
+
+test "a job on a mac starts without systemd" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_job_on_a_mac_starts_without_systemd(tmp)?
+    }
+}
+
+test "a mac that cannot be read is never free" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_mac_that_cannot_be_read_is_never_free(tmp)?
+    }
+}
+
+test "a job over its memory is killed with all it started" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_job_over_its_memory_is_killed_with_all_it_started(tmp)?
+    }
+}
+
+test "a job that cannot be seen is stopped" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_job_that_cannot_be_seen_is_stopped(tmp)?
+    }
+}
+
+test "only a contained job takes what it left with it" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.only_a_contained_job_takes_what_it_left_with_it(tmp)?
+    }
+}

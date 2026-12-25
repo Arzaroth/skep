@@ -1,13 +1,14 @@
 namespace skep.queue
 
-pub fn update<T>(sources: skep.Sources, change: |mut std.Vec<Entry>| -> T fails E) -> T needs { std.sys.Fs } fails { skep.store.BadFile, E } {
+pub fn update<T>(sources: skep.Sources, change: |mut std.Vec<Entry>| -> T fails E) -> T needs { std.sys.Fs, std.sys.Process } fails { skep.store.BadFile, E } {
     let folder = folder(sources)?
     skep.store.update(folder, "jobs", std.Vec.new<Entry>(), { mut jobs =>
+        let on_mac: Option<std.Vec<skep.mac.Process>> = if sources.mac is .Some(tools) { .Some(skep.mac.processes(tools)?) } else { .None }
         let living = std.Vec.new<Entry>()
         for entry in jobs {
             let kept = entry.clone()
-            kept.job.ended = !lives(sources, Process { pid: entry.job.pid, started: entry.job.started })
-            let is_watched = if entry.job.watcher is .Some(watcher) { lives(sources, watcher) } else { false }
+            kept.job.ended = !lives(sources, on_mac, Process { pid: entry.job.pid, started: entry.job.started })
+            let is_watched = if entry.job.watcher is .Some(watcher) { lives(sources, on_mac, watcher) } else { false }
             if !kept.job.ended || is_watched { living.push(move kept) }
         }
         jobs = move living
@@ -22,8 +23,9 @@ pub fn folder(sources: skep.Sources) -> str fails { skep.store.BadFile } {
     }
 }
 
-fn lives(sources: skep.Sources, process: Process) -> bool needs { std.sys.Fs } {
-    started(sources, process.pid) == .Some(process.started)
+fn lives(sources: skep.Sources, on_mac: Option<std.Vec<skep.mac.Process>>, process: Process) -> bool needs { std.sys.Fs } {
+    let since = if on_mac is .Some(all) { skep.mac.started(all, process.pid) } else { started_here(sources, process.pid) }
+    since == .Some(process.started)
 }
 
 fn read(path: str) -> Option<str> needs { std.sys.Fs } {
@@ -39,8 +41,14 @@ fn number(text: str) -> Option<u64> {
     .Some(count)
 }
 
+pub fn started(sources: skep.Sources, pid: u32) -> Option<u64> needs { std.sys.Fs, std.sys.Process } {
+    let .Some(tools) = sources.mac else { return started_here(sources, pid) }
+    let all = skep.mac.processes(tools) catch { skep.store.BadFile.Unusable { .. } => return .None }
+    skep.mac.started(all, pid)
+}
+
 /// The name of a program can hold spaces and brackets, so the fields count from the last bracket.
-pub fn started(sources: skep.Sources, pid: u32) -> Option<u64> needs { std.sys.Fs } {
+fn started_here(sources: skep.Sources, pid: u32) -> Option<u64> needs { std.sys.Fs } {
     let .Some(stat) = read("${sources.processes}/${pid}/stat") else { return .None }
     let after = std.text.rsplit_once(stat, ")") catch { std.NotFound { .. } => return .None }
     let fields = std.text.split_whitespace(after.after)

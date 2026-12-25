@@ -20,7 +20,8 @@ fn number(text: str) -> Option<u64> {
     .Some(count)
 }
 
-pub fn memory(sources: skep.Sources) -> Memory needs { std.sys.Fs } fails { skep.store.BadFile } {
+pub fn memory(sources: skep.Sources) -> Memory needs { std.sys.Fs, std.sys.Process } fails { skep.store.BadFile } {
+    if sources.mac is .Some(tools) { return skep.mac.memory(tools)? }
     let text = read(sources.meminfo)?
     let .Some(total) = kilobytes(text, "MemTotal:") else { fail unusable(sources.meminfo, "no memory totals") }
     let .Some(free) = kilobytes(text, "MemAvailable:") else { fail unusable(sources.meminfo, "no memory totals") }
@@ -42,6 +43,10 @@ fn kilobytes(text: str, name: str) -> Option<skep.Bytes> {
 pub fn threads(sources: skep.Sources) -> std.Vec<u64> needs { std.sys.Fs } fails { skep.store.BadFile } {
     let path = "${sources.processes}/self/status"
     let found = std.Vec.new<u64>()
+    if sources.mac is .Some(_) {
+        for thread in 0..sources.cpus { found.push(thread) }
+        return found
+    }
     for line in std.text.lines(read(path)?) {
         if line.starts_with("Cpus_allowed_list:") {
             for part in std.text.split(std.text.trim(line[18..line.len]), ",") {
@@ -110,7 +115,8 @@ fn mount(line: str) -> Option<skep.queue.Disk> {
     .Some(skep.queue.Disk { device, folder })
 }
 
-fn mounts(sources: skep.Sources) -> std.Vec<skep.queue.Disk> needs { std.sys.Fs } fails { skep.store.BadFile } {
+fn mounts(sources: skep.Sources) -> std.Vec<skep.queue.Disk> needs { std.sys.Fs, std.sys.Process } fails { skep.store.BadFile } {
+    if sources.mac is .Some(tools) { return skep.mac.mounts(tools, .None)? }
     let found = std.Vec.new<skep.queue.Disk>()
     for line in std.text.lines(read(sources.mounts)?) { if mount(line) is .Some(disk) { found.push(disk.clone()) } }
     found
@@ -133,7 +139,7 @@ pub fn ram_folders(sources: skep.Sources) -> std.Vec<(str, skep.Bytes)> needs { 
 pub struct ReadDisk { disk: skep.queue.Disk, space: Option<Space>, error: str }
 
 /// Every disk of 8 GiB or more, and those that cannot be read, in the order of their devices.
-pub fn disks(sources: skep.Sources) -> std.Vec<ReadDisk> needs { std.sys.Fs, Disks } fails { skep.store.BadFile } {
+pub fn disks(sources: skep.Sources) -> std.Vec<ReadDisk> needs { std.sys.Fs, std.sys.Process, Disks } fails { skep.store.BadFile } {
     let shortest = std.Vec.new<skep.queue.Disk>()
     for mount in mounts(sources)? {
         if !mount.device.starts_with("/dev/") { continue }
@@ -159,12 +165,17 @@ pub fn disks(sources: skep.Sources) -> std.Vec<ReadDisk> needs { std.sys.Fs, Dis
 
 fn holds(folder: str, path: str) -> bool { folder == "/" || path == folder || path.starts_with("${folder}/") }
 
-pub fn disk_of(sources: skep.Sources, folder: str) -> skep.queue.Disk needs { std.sys.Fs } fails { skep.store.BadFile } {
+pub fn disk_of(sources: skep.Sources, folder: str) -> skep.queue.Disk needs { std.sys.Fs, std.sys.Process } fails { skep.store.BadFile } {
     let path = try {
         let path = std.sys.Fs.resolve(folder)?
         let _ = std.sys.Fs.stat(path)?
         path
     } catch { std.sys.IoError { kind, .. } => fail unusable(folder, "${kind}") }
+    if sources.mac is .Some(tools) {
+        let disks = skep.mac.mounts(tools, .Some(path.clone()))?
+        if disks.len() == 0 { fail unusable(path, "no disk holds it") }
+        return disks[0].clone()
+    }
     let best: Option<skep.queue.Disk> = .None
     for mount in mounts(sources)? {
         let is_deeper = if best is .Some(known) { mount.folder.len >= known.folder.len } else { true }
@@ -194,7 +205,8 @@ fn times(text: str) -> Option<Times> {
 }
 
 /// The share of the processor that works, from 0 to 1, watched for a quarter of a turn.
-pub fn threads_busy(sources: skep.Sources) -> f64 needs { std.sys.Fs, std.sys.Clock } fails { skep.store.BadFile } {
+pub fn threads_busy(sources: skep.Sources) -> f64 needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { skep.store.BadFile } {
+    if sources.mac is .Some(tools) { return skep.mac.threads_busy(tools, threads(sources)?.len())? }
     let before = read_times(sources)?
     std.sys.Clock.sleep(std.time.Duration { ns: (sources.poll / 4).to_i64() })
     share(before, read_times(sources)?)

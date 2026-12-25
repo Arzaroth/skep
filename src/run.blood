@@ -57,7 +57,8 @@ pub fn start(request: Request, sources: skep.Sources) -> Start needs { std.sys.F
         relief.look(answer.reasons, sources)
         std.sys.Clock.sleep(std.time.Duration { ns: sources.poll.to_i64() })
     }
-    say("running with at most ${job.ram} of RAM, a process that goes over it is killed")
+    let over = if sources.mac is .Some(_) { "it is killed when it goes over it" } else { "a process that goes over it is killed" }
+    say("running with at most ${job.ram} of RAM, ${over}")
     let words = if request.sandbox is .Some(sandbox) { sandbox.hold(sources, request.command)? } else { request.command.clone() }
     .Ready { next: held(job, words, sources) }
 }
@@ -135,7 +136,7 @@ fn admit(job: skep.queue.Job, sources: skep.Sources) -> Answer needs { std.sys.F
     })?
 }
 
-fn leave(job: skep.queue.Job, sources: skep.Sources) needs { std.sys.Fs } fails { skep.store.BadFile } {
+fn leave(job: skep.queue.Job, sources: skep.Sources) needs { std.sys.Fs, std.sys.Process } fails { skep.store.BadFile } {
     skep.queue.update(sources, { mut entries =>
         let others = std.Vec.new<skep.queue.Entry>()
         for entry in entries { if !entry.job.is_same(job) { others.push(entry.clone()) } }
@@ -162,7 +163,7 @@ fn jobs_of(entries: std.Vec<skep.queue.Entry>) -> std.Vec<skep.queue.Job> {
     jobs
 }
 
-pub struct Seen { room: skep.room.Room, on_cards: std.Vec<skep.machine.Holding> }
+pub struct Seen { room: skep.room.Room, on_cards: std.Vec<skep.machine.Holding>, on_mac: Option<std.Vec<skep.mac.Process>> }
 
 /// The room of the machine as its jobs see it. Cards and disks are read only when a job wants them.
 pub fn look(jobs: std.Vec<skep.queue.Job>, sources: skep.Sources) -> Seen needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { skep.store.BadFile } {
@@ -188,11 +189,18 @@ pub fn look(jobs: std.Vec<skep.queue.Job>, sources: skep.Sources) -> Seen needs 
         room.cards.sort_by_key({ one => one.name.clone() })
         on_cards = skep.machine.vram_by_process(sources)?
     }
-    Seen { room, on_cards }
+    let on_mac: Option<std.Vec<skep.mac.Process>> = if sources.mac is .Some(tools) { .Some(skep.mac.processes(tools)?) } else { .None }
+    Seen { room, on_cards, on_mac }
 }
 
 pub fn used(sources: skep.Sources, job: skep.queue.Job, seen: Seen) -> skep.room.Used needs { std.sys.Fs } {
-    skep.room.Used { ram: skep.queue.ram_used(sources, job), vram: skep.queue.vram_used(sources, job, seen.on_cards) }
+    skep.room.Used { ram: ram_used(sources, job, seen), vram: skep.queue.vram_used(sources, job, seen.on_cards) }
+}
+
+fn ram_used(sources: skep.Sources, job: skep.queue.Job, seen: Seen) -> skep.Bytes needs { std.sys.Fs } {
+    let .Some(all) = seen.on_mac else { return skep.queue.ram_used(sources, job) }
+    let tree = skep.mac.tree(job, if job.watcher is .Some(watcher) { watcher.pid } else { 0 })
+    tree.grow(all)
 }
 
 pub struct Listed { entry: skep.queue.Entry, ram_used: skep.Bytes, waits_for: std.Vec<skep.room.Reason> }
@@ -207,13 +215,18 @@ pub fn list(sources: skep.Sources) -> std.Vec<Listed> needs { std.sys.Fs, std.sy
             let waits_for = if entry.job.running { std.Vec.new<skep.room.Reason>() } else {
                 skep.room.verdict(entry.job, jobs, seen.room, skep.settings.now(), { other => used(sources, other, seen) }).reasons.clone()
             }
-            found.push(Listed { entry: entry.clone(), ram_used: skep.queue.ram_used(sources, entry.job), waits_for })
+            found.push(Listed { entry: entry.clone(), ram_used: ram_used(sources, entry.job, seen), waits_for })
         }
         found
     })?
 }
 
 fn held(job: skep.queue.Job, command: std.Vec<str>, sources: skep.Sources) -> Next {
+    if sources.mac is .Some(_) {
+        let words = [sources.program.clone(), "__enter", "--"].to_vec()
+        for word in command { words.push(word.clone()) }
+        return Next { words, env: [("SKEP_JOB", job.unit())].to_vec() }
+    }
     let words = [
         sources.systemd_run.clone(), "--user", "--scope", "--quiet", "--collect", "--expand-environment=no", "--slice=skep.slice",
         "--unit=${job.unit()}", "--description=skep job", "--property=MemoryMax=${job.ram.count}", "--property=MemorySwapMax=0",

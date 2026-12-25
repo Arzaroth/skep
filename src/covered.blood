@@ -45,7 +45,7 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.o
     skep.checks.a_process_of_a_mac_is_known_by_its_start()
     skep.checks.volumes_of_one_container_are_one_disk()
     skep.checks.a_job_of_a_mac_keeps_the_processes_it_started()
-    for number in 0..84 {
+    for number in 0..89 {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         match number {
@@ -133,6 +133,11 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.o
             81 => skep.checks.a_hub_that_cannot_keep_a_job_says_so(tmp)?,
             82 => skep.checks.an_update_replaces_the_program_only_with_what_was_published(tmp)?,
             83 => skep.checks.a_mac_is_read_with_its_own_tools(tmp)?,
+            84 => skep.checks.a_job_on_a_mac_starts_without_systemd(tmp)?,
+            85 => skep.checks.a_mac_that_cannot_be_read_is_never_free(tmp)?,
+            86 => skep.checks.a_job_over_its_memory_is_killed_with_all_it_started(tmp)?,
+            87 => skep.checks.a_job_that_cannot_be_seen_is_stopped(tmp)?,
+            88 => skep.checks.only_a_contained_job_takes_what_it_left_with_it(tmp)?,
             _ => assert false,
         }
     }

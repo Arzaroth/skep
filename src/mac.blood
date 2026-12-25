@@ -69,6 +69,13 @@ pub fn process(line: str) -> Option<Process> {
     .Some(Process { pid, parent, started, ram: skep.Bytes.kib(ram), busy, program: std.text.join(program, " ") })
 }
 
+/// The application that a process belongs to, or else the name of its program.
+pub fn Process.application(process: Process) -> str {
+    let parts = std.text.split(process.program, "/")
+    for part in parts { if part.ends_with(".app") { return part[0..part.len - 4].clone() } }
+    parts[parts.len() - 1].clone()
+}
+
 pub fn started(all: std.Vec<Process>, pid: u32) -> Option<u64> {
     for one in all { if one.pid == pid { return .Some(one.started) } }
     .None
@@ -134,4 +141,14 @@ pub fn Tree.grow(mut tree: Tree, all: std.Vec<Process>) -> skep.Bytes {
     let ram = skep.Bytes { count: 0 }
     for one in all { if is_in(tree.members, one) { ram = ram.plus(one.ram) } }
     ram
+}
+
+/// Whether the command itself still runs.
+pub fn Tree.has(tree: Tree, job: skep.queue.Job) -> bool {
+    for member in tree.members { if member.pid == job.pid && member.started == job.started { return true } }
+    false
+}
+
+pub fn Tree.kill(tree: Tree) needs { std.sys.Process } {
+    for member in tree.members { std.sys.Process.kill(member.pid.to_u64(), 9) catch { std.os.Errno { .. } => () } }
 }

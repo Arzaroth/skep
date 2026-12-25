@@ -49,3 +49,115 @@ pub fn a_mac_is_read_with_its_own_tools(tmp: std.r#test.TempDir) needs { std.sys
     let _ = skep.mac.threads_busy(tools, 1) catch { _ => { failed += 1; 0.0f64 } }
     assert failed == 3
 }
+
+/// A made-up Mac with 4 GiB free of 32 GiB. Its `ps` is the real one: it fails once when there is a
+/// file `fail`, and makes the file `end` with every answer after that.
+fn mac(tmp: std.r#test.TempDir) -> skep.Sources needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let sources = host(tmp)?
+    script(tmp, "tools/sysctl", "echo 34359738368")?
+    script(tmp, "tools/vm_stat", "echo '${VM_STAT}'")?
+    script(tmp, "tools/df", "echo '/dev/disk3s1s1 1000 10 500 3% /'; echo '/dev/disk3s5 1000 400 500 45% /System/Volumes/Data'")?
+    script(tmp, "tools/ps", "cd '${tmp.path()}'; PATH=/usr/bin:/bin; mv fail failed 2>/dev/null && exit 1; ps \"$$@\"; [ ! -e failed ] || touch end")?
+    write(tmp, "config.toml", "[keep_free]\nram = \"1G\"\n")?
+    let nowhere = "/nonexistent"
+    skep.Sources { mac: .Some("${tmp.path()}/tools"), cpus: 8, meminfo: nowhere.clone(), mounts: nowhere.clone(), processes: nowhere.clone(), cgroups: nowhere.clone(), systemd_run: nowhere.clone(), nvidia_smi: nowhere.clone(), ..sources }
+}
+
+pub fn a_job_on_a_mac_starts_without_systemd(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, std.Malformed, skep.store.BadFile } {
+    let sources = mac(tmp)?
+    let request = skep.run.Request { disk: skep.Bytes.gib(1), cpus: 2, ..at_once(1) }
+    let said = make(tmp, sources, request, [])?
+    assert said.told == "skep: running with at most 1 GiB of RAM, it is killed when it goes over it\n"
+    assert said.result.starts_with("SKEP_JOB=skep-${std.sys.Process.pid()}-") && said.result.ends_with(".scope skep __enter -- make")
+    assert queue(tmp).contains("\"/dev/disk3\"") && queue(tmp).contains("\"running\":true")
+    let listed = provide { RoomyDisks } { skep.run.list(sources)? }
+    assert listed.len() == 1 && listed[0].ram_used > skep.Bytes.kib(0)
+    assert make(tmp, sources, at_once(4), [])?.result.starts_with("75: gave up waiting for 4 GiB of RAM")
+    assert make(tmp, sources, skep.run.Request { cpus: 9, ..at_once(1) }, [])?.result == "125: 9 processor threads never fit here, this machine has 8 for jobs"
+    provide { RoomyDisks } {
+        assert skep.machine.disks(sources)?.len() == 1 && skep.machine.memory(sources)?.free == skep.Bytes.gib(4)
+        assert skep.machine.threads_busy(sources)? <= 1.0
+    }
+    script(tmp, "tools/ps", "echo '1 0 786432 0.0 S Thu Dec 25 03:24:17 2026 /Applications/A b.app/x/one'; echo '2 0 786432 0.0 S Thu Dec 25 03:24:17 2026 /Applications/A b.app/two'; echo '3 0 917504 0.0 S Thu Dec 25 03:24:17 2026 /usr/bin/tool'")?
+    provide { RoomyDisks } {
+        assert skep.holders.describe(skep.holders.holders(sources)) == "A b 1.5 GiB, tool 896 MiB"
+        script(tmp, "tools/ps", "exit 1")?
+        assert skep.holders.holders(sources).is_empty()
+    }
+}
+
+pub fn a_mac_that_cannot_be_read_is_never_free(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, std.Malformed } {
+    let sources = mac(tmp)?
+    let request = skep.run.Request { disk: skep.Bytes.gib(1), ..at_once(1) }
+    for tool in ["vm_stat", "sysctl", "ps", "df"] {
+        let kept = std.sys.Fs.read_text("${tmp.path()}/tools/${tool}")?
+        script(tmp, "tools/${tool}", "echo broken >&2; exit 1")?
+        assert !make(tmp, sources, request, [])?.result.starts_with("SKEP_JOB=")
+        std.sys.Fs.remove("${tmp.path()}/tools/${tool}")?
+        assert !make(tmp, sources, request, [])?.result.starts_with("SKEP_JOB=")
+        script(tmp, "tools/${tool}", kept)?
+    }
+    script(tmp, "tools/df", "echo 'devfs 200 200 0 100% /dev'")?
+    assert make(tmp, sources, request, [])?.result.ends_with(": no disk holds it")
+    assert make(tmp, sources, at_once(1), [])?.result.starts_with("SKEP_JOB=")
+    let before = queue(tmp)
+    script(tmp, "tools/ps", "exit 1")?
+    assert before.contains("make") && why(sources).starts_with("ps: it failed") && queue(tmp) == before
+}
+
+/// Runs this script as a job of the made-up Mac, follows it to its end and says how that failed.
+fn followed(tmp: std.r#test.TempDir, sources: skep.Sources, text: str, ram: u64, contained: bool) -> str needs { std.sys.Host } fails { std.sys.IoError } {
+    let command = std.sys.command("/bin/sh")
+    for word in ["-c", text.clone()] { std.sys.arg(mut command, word) }
+    std.sys.in_dir(mut command, tmp.path())
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true })?
+    let said = follow(tmp, sources, child.pid(), ram, contained) catch {
+        std.sys.IoError { kind, path } => "${path}: ${kind}",
+        skep.run.Refused { why } => why,
+        skep.store.BadFile.Unusable { path, why } => "${path}: ${why}",
+    }
+    let _ = std.sys.IoChild.wait(move child)?
+    said
+}
+
+fn follow(tmp: std.r#test.TempDir, sources: skep.Sources, pid: u32, ram: u64, contained: bool) -> str needs { std.sys.Host } fails { std.sys.IoError, skep.run.Refused, skep.store.BadFile } {
+    while !(std.sys.Fs.exists("${tmp.path()}/started")?) { std.sys.Clock.sleep(std.time.Duration { ns: 5000000 }) }
+    let me = std.sys.Process.pid()
+    let watcher: Option<skep.queue.Process> = .Some(skep.queue.Process { pid: me, started: skep.queue.started(sources, me) ?? 0 })
+    let job = skep.queue.Job { pid, watcher, started: skep.queue.started(sources, pid) ?? 0, ram: skep.Bytes { count: ram }, vram: skep.Bytes.kib(0), running: true, folder: "/a", command: .Some(1), contained }
+    queued(tmp, "[${std.json.encode(job)}]")?
+    if sources.poll == 1000000 { write(tmp, "fail", "")? } else { script(tmp, "tools/ps", "exit 1")? }
+    skep.enter.follow(skep.Sources { poll: 1000000, ..sources.clone() }, std.json.encode(job))?
+    ""
+}
+
+pub fn a_job_over_its_memory_is_killed_with_all_it_started(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, std.Malformed, skep.store.BadFile } {
+    let sources = mac(tmp)?
+    assert followed(tmp, sources, "sleep 60 & echo $$! > sleeper; touch started; wait", 1, false)? == ""
+    assert skep.sizes.known(sources)?[0].killed_at() == .Some(skep.Bytes { count: 1 })
+    let sleeper = std.num.parse_u32(std.text.trim(std.sys.Fs.read_text("${tmp.path()}/sleeper")?)) catch { _ => 0 }
+    assert sleeper > 0
+    for _ in 0..1000 {
+        if skep.queue.started(sources, sleeper) is .None { return () }
+        std.sys.Clock.sleep(std.time.Duration { ns: 5000000 })
+    }
+    assert false
+}
+
+pub fn a_job_that_cannot_be_seen_is_stopped(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.store.BadFile } {
+    let since = std.sys.Clock.now()
+    let blind = skep.Sources { poll: 1, ..mac(tmp)? }
+    assert followed(tmp, blind, "touch started; exec sleep 60", 1 << 30, false)?.starts_with("ps: it failed")
+    assert std.sys.Clock.now() - since < 50000000000
+}
+
+pub fn only_a_contained_job_takes_what_it_left_with_it(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.store.BadFile } {
+    let sources = mac(tmp)?
+    let wait = "until [ -e end ]; do sleep 0.05; done"
+    for contained in [true, false] {
+        for name in ["started", "failed", "end"] { std.sys.Fs.remove("${tmp.path()}/${name}") ?? () }
+        assert followed(tmp, sources, "(${wait}; sleep 1; touch mark) & touch started; ${wait}", 1 << 30, contained)? == ""
+        assert std.sys.Fs.exists("${tmp.path()}/mark")? == !contained
+        assert queue(tmp).contains("\"left\":[[")
+    }
+}

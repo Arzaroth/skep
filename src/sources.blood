@@ -2,6 +2,9 @@ namespace skep
 
 /// Where to read the machine from, so that tests can use a synthetic one.
 pub struct Sources {
+    /// Where the tools of a Mac are, only on a Mac.
+    mac: Option<str> = .None,
+    cpus: u64 = 1,
     meminfo: str = "/proc/meminfo",
     mounts: str = "/proc/self/mountinfo",
     processes: str = "/proc",

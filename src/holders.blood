@@ -69,8 +69,12 @@ fn resident(sources: skep.Sources, pid: u32) -> u64 needs { std.sys.Fs } {
 }
 
 /// What holds 512 MiB of memory or more outside skep: the five largest, by name.
-pub fn holders(sources: skep.Sources) -> std.Vec<Holder> needs { std.sys.Fs, skep.machine.Disks } {
+pub fn holders(sources: skep.Sources) -> std.Vec<Holder> needs { std.sys.Fs, std.sys.Process, skep.machine.Disks } {
     let all = std.Vec.new<Holder>()
+    if sources.mac is .Some(tools) {
+        let processes = skep.mac.processes(tools) catch { skep.store.BadFile.Unusable { .. } => std.Vec.new<skep.mac.Process>() }
+        for one in processes { add(mut all, one.application(), one.ram) }
+    }
     for group in groups(sources) { add(mut all, group.name(), group.ram) }
     for (folder, used) in skep.machine.ram_folders(sources) { add(mut all, "files in ${folder}", used) }
     all.sort_by_key({ one => one.name.clone() })

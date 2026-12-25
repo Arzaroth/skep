@@ -1,5 +1,7 @@
 namespace skep.enter
 
+const MOST_FAILURES: u64 = 50;
+
 @repr(C)
 @derive(Copy)
 pub struct Mask { words: [u64; 16] }
@@ -79,6 +81,7 @@ fn the_job(jobs: std.Vec<skep.queue.Entry>, wanted: skep.queue.Process) -> Optio
 pub fn follow(sources: skep.Sources, text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { skep.run.Refused, skep.store.BadFile } {
     let job = std.json.decode<skep.queue.Job>(text) catch { std.json.Bad { .. } => fail skep.run.Refused { why: "this is not a job" } }
     let me = std.sys.Process.pid()
+    if sources.mac is .Some(tools) { return follow_tree(sources, tools, job, me)? }
     if skep.queue.started(sources, me) is .Some(since) { job.watcher = .Some(skep.queue.Process { pid: me, started: since }) }
     let group = skep.queue.group(sources, job)
     let since = std.sys.Clock.now()
@@ -97,9 +100,57 @@ pub fn follow(sources: skep.Sources, text: str) needs { std.sys.Fs, std.sys.Proc
         let events = std.sys.Fs.read_text("${folder}/memory.events") catch { _ => "" }
         (skep.queue.field(events, "oom_kill ") ?? 0) > 0
     } else { false }
-    let time = took ?? 0
+    keep(sources, job, peak, was_killed, took ?? 0)?
+}
+
+fn keep(sources: skep.Sources, job: skep.queue.Job, peak: skep.Bytes, was_killed: bool, time: u64) needs { std.sys.Fs, std.sys.Clock } fails { skep.store.BadFile } {
     if !was_killed && (peak.count == 0 || time < std.num.min(sources.poll * 2, 2000000000)) { return () }
     skep.sizes.record(sources, job, skep.sizes.Run { peak, asked: job.ram, killed: was_killed, seconds: time / 1000000000, ended: skep.settings.now() })?
+}
+
+/// Nothing on a Mac limits the memory of a job, so its watcher does, and ends it when it cannot see it.
+fn follow_tree(sources: skep.Sources, tools: str, job: skep.queue.Job, me: u32) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { skep.store.BadFile } {
+    let tree = skep.mac.tree(job, me)
+    let wait = std.time.Duration { ns: std.num.min(sources.poll, 200000000).to_i64() }
+    let since = std.sys.Clock.now()
+    let peak = skep.Bytes { count: 0 }
+    let was_killed = false
+    let took: Option<u64> = .None
+    let left = std.Vec.new<skep.queue.Process>()
+    let failed = 0u64
+    loop {
+        let all = skep.mac.processes(tools) catch {
+            skep.store.BadFile.Unusable { path, why } => {
+                if failed == MOST_FAILURES {
+                    tree.kill()
+                    fail skep.store.BadFile.Unusable { path, why }
+                }
+                failed += 1
+                std.sys.Clock.sleep(wait)
+                continue
+            },
+        }
+        failed = 0
+        let ram = tree.grow(all)
+        if ram > peak { peak = ram }
+        if tree.members.len() == 0 { break }
+        let has_ended = !tree.has(job)
+        was_killed = was_killed || ram > job.ram
+        if was_killed || (has_ended && job.contained) { tree.kill() }
+        if has_ended {
+            if took is .None { took = .Some(std.sys.Clock.now() - since) }
+            if left != tree.members && is_noted(sources, job, tree.members) { left = tree.members.clone() }
+        }
+        std.sys.Clock.sleep(wait)
+    }
+    keep(sources, job, peak, was_killed, took ?? (std.sys.Clock.now() - since))?
+}
+
+fn is_noted(sources: skep.Sources, job: skep.queue.Job, left: std.Vec<skep.queue.Process>) -> bool needs { std.sys.Fs, std.sys.Process } {
+    skep.queue.update(sources, { mut jobs =>
+        for index in 0..jobs.len() { if jobs[index].job.is_same(job) { jobs[index].job.left = left.clone() } }
+    }) catch { skep.store.BadFile.Unusable { .. } => return false }
+    true
 }
 
 fn has_others(group: Option<str>, me: u32) -> bool needs { std.sys.Fs } {

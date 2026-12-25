@@ -15,7 +15,7 @@ fn synthetic(tmp: std.r#test.TempDir) -> skep.Sources {
 }
 
 
-pub fn memory_counts_what_can_be_reclaimed_as_free(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { std.sys.IoError, skep.store.BadFile } {
+pub fn memory_counts_what_can_be_reclaimed_as_free(tmp: std.r#test.TempDir) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, skep.store.BadFile } {
     write(tmp, "meminfo", "MemTotal:       64000000 kB\nMemFree:          100000 kB\nMemAvailable:    2900000 kB\n")?
     assert skep.machine.memory(synthetic(tmp))? == skep.machine.Memory { total: skep.Bytes.kib(64000000), free: skep.Bytes.kib(2900000) }
     for text in ["MemTotal: 64 kB\n", "MemTotal: 64\nMemAvailable: 2 kB\n", "MemTotal: x kB\nMemAvailable: 2 kB\n", ""] {
@@ -79,14 +79,14 @@ pub fn a_card_that_cannot_be_read_is_an_error_and_not_a_free_one(tmp: std.r#test
     assert found.len() == 1 && found[0] == skep.machine.Holding { pid: 7, vram: skep.Bytes.mib(100) }
 }
 
-pub fn a_disk_is_named_after_its_shortest_folder(tmp: std.r#test.TempDir) needs { std.sys.Fs, skep.machine.Disks } fails { std.sys.IoError, skep.store.BadFile } {
+pub fn a_disk_is_named_after_its_shortest_folder(tmp: std.r#test.TempDir) needs { std.sys.Fs, std.sys.Process, skep.machine.Disks } fails { std.sys.IoError, skep.store.BadFile } {
     write(tmp, "mounts", "1 0 0:1 / /home rw - btrfs /dev/sda rw\n1 0 0:1 / / rw - btrfs /dev/sda rw\n1 0 0:1 / /data rw - ext4 /dev/sdc rw\n1 0 0:1 / /boot rw - vfat /dev/sdb rw\n1 0 0:1 / /tmp rw - tmpfs tmpfs rw\nnonsense\n1 - x\n")?
     let all = ""
     for one in skep.machine.disks(synthetic(tmp))? { all = "${all}${one.disk.folder} ${if one.space is .Some(space) { "${space.free}" } else { one.error.clone() }};" }
     assert all == "/ 5 GiB;/data denied;"
 }
 
-pub fn a_folder_is_on_the_deepest_disk_that_holds_it(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { std.sys.IoError, skep.store.BadFile } {
+pub fn a_folder_is_on_the_deepest_disk_that_holds_it(tmp: std.r#test.TempDir) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, skep.store.BadFile } {
     let base = std.sys.Fs.resolve(tmp.path())?
     std.sys.Fs.make_dir_all("${base}/my home/x")?
     std.sys.Fs.make_dir_all("${base}/my homes")?
