@@ -85,7 +85,7 @@ pub fn update<T>(
     })
 }
 
-fn folder(sources: &Sources) -> Result<PathBuf, String> {
+pub fn folder(sources: &Sources) -> Result<PathBuf, String> {
     let runtime = sources.runtime.as_ref();
     Ok(runtime.ok_or("XDG_RUNTIME_DIR is not set")?.join("skep"))
 }

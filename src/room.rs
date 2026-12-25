@@ -3,9 +3,10 @@ use std::{collections::BTreeMap, fmt};
 use serde::Serialize;
 
 use crate::{
-    admission::{Amounts, KEEP_FREE, Shortfall, shortfalls},
+    admission::{Amounts, Shortfall, shortfalls},
     bytes::Bytes,
     queue::Job,
+    settings::Kept,
 };
 
 pub const PASSABLE_SECONDS: u64 = 10 * 60;
@@ -16,6 +17,7 @@ pub struct Room {
     pub cards: BTreeMap<String, Bytes>,
     pub disks: BTreeMap<String, Bytes>,
     pub threads: usize,
+    pub kept: Kept,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -45,6 +47,9 @@ pub enum Reason {
     BehindAlone {
         job: u32,
     },
+    Reserved {
+        seconds: u64,
+    },
 }
 
 impl Reason {
@@ -54,6 +59,7 @@ impl Reason {
             Self::Threads { .. } => "CPU",
             Self::WantsAlone { .. } => "wants alone",
             Self::BehindAlone { .. } => "behind alone",
+            Self::Reserved { .. } => "reserved",
         }
     }
 }
@@ -90,6 +96,9 @@ impl fmt::Display for Reason {
                 write!(f, "the machine to itself (after {})", jobs.join(", "))
             }
             Self::BehindAlone { job } => write!(f, "job {job}, which runs alone, to end"),
+            Self::Reserved { seconds } => {
+                write!(f, "its owner, who keeps the machine for {}", left(*seconds))
+            }
         }
     }
 }
@@ -97,6 +106,25 @@ impl fmt::Display for Reason {
 pub fn threads(count: usize) -> String {
     let s = if count == 1 { "" } else { "s" };
     format!("{count} processor thread{s}")
+}
+
+pub fn age(seconds: u64) -> String {
+    let units = [(86400, 'd'), (3600, 'h'), (60, 'm')];
+    let (size, unit) = units
+        .into_iter()
+        .find(|(size, _)| seconds >= *size)
+        .unwrap_or((1, 's'));
+    format!("{}{unit}", seconds / size)
+}
+
+pub fn left(seconds: u64) -> String {
+    let minutes = seconds.div_ceil(60);
+    match (minutes / 60, minutes % 60) {
+        _ if seconds < 60 => format!("{seconds}s"),
+        (0, minutes) => format!("{minutes}m"),
+        (hours, 0) => format!("{hours}h"),
+        (hours, minutes) => format!("{hours}h {minutes}m"),
+    }
 }
 
 pub fn explain(reasons: &[Reason]) -> String {
@@ -120,6 +148,9 @@ impl Plan {
 
     fn refuses(&self, job: &Job) -> Vec<Reason> {
         let mut reasons = Vec::new();
+        if let Some(seconds) = self.room.kept.closed_for {
+            reasons.push(Reason::Reserved { seconds });
+        }
         if let Some(job) = self.alone {
             reasons.push(Reason::BehindAlone { job });
         } else if job.alone && !self.busy.is_empty() {
@@ -133,7 +164,7 @@ impl Plan {
             vram: self.best_card().map_or(Bytes(0), |(_, free)| free),
             disk: disk.unwrap_or_default(),
         };
-        let shorts = shortfalls(job.wants(), free, KEEP_FREE);
+        let shorts = shortfalls(job.wants(), free, self.room.kept.amounts);
         reasons.extend(shorts.into_iter().map(|short| Reason::Short {
             behind: self.held.get(short.resource).copied(),
             short,
@@ -200,7 +231,7 @@ impl Plan {
         for reason in reasons {
             match reason {
                 Reason::WantsAlone { .. } => self.alone = Some(job.pid),
-                Reason::BehindAlone { .. } => {}
+                Reason::BehindAlone { .. } | Reason::Reserved { .. } => {}
                 Reason::Threads { .. } => {
                     self.room.threads = self.room.threads.saturating_sub(job.cpus);
                     self.held.entry("CPU").or_insert(job.pid);
@@ -273,6 +304,7 @@ mod tests {
             cards: [("a".into(), Bytes::gib(10))].into(),
             disks: [("ssd".into(), Bytes::gib(100))].into(),
             threads: 16,
+            kept: Kept::default(),
         }
     }
 
@@ -452,6 +484,26 @@ mod tests {
         assert_eq!(short(&[first, writes(2, 1, "usb")], 0), ["disk"]);
         let earlier = [writes(1, 60, "ssd"), writes(2, 30, "ssd")];
         assert_eq!(short(&earlier, 0), ["disk"]);
+    }
+
+    #[test]
+    fn a_reserved_machine_starts_nothing_and_a_reserved_part_stays_free() {
+        let mut room = room();
+        let why = |room: &Room, ram| {
+            let jobs = [job(1, ram, 0)];
+            explain(&verdict(&jobs[0], &jobs, room, 0, |_| Used::default()).reasons)
+        };
+        room.kept.amounts.ram = Bytes::gib(10);
+        assert_eq!(why(&room, 10), "");
+        assert!(why(&room, 11).contains("10 GiB kept back"));
+        room.kept.closed_for = Some(5400);
+        assert_eq!(why(&room, 1), "its owner, who keeps the machine for 1h 30m");
+    }
+
+    #[test]
+    fn time_left_is_rounded_up() {
+        let shown = [59, 60, 61, 3599, 3600, 7199, 7261].map(left);
+        assert_eq!(shown, ["59s", "1m", "2m", "1h", "1h", "2h", "2h 2m"]);
     }
 
     #[test]

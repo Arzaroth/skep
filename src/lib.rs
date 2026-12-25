@@ -6,5 +6,6 @@ pub mod machine;
 pub mod queue;
 pub mod room;
 pub mod run;
+pub mod settings;
 pub mod sizes;
 pub mod store;

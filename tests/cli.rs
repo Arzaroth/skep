@@ -97,6 +97,7 @@ impl Host {
             cgroups: self.path().join("cgroup"),
             runtime: Some(self.path().join("run")),
             state: Some(self.path().join("state")),
+            settings: Some(self.path().join("config.toml")),
             program: "skep".into(),
             path: self.path().join("bin").into(),
             inside_job: false,
@@ -794,4 +795,113 @@ fn a_job_gets_the_freest_card_and_counts_what_it_uses_there() {
     let cli = Cli::try_parse_from(["skep", "run", "--ram=1G", "--vram=1G", "--", "make"]).unwrap();
     assert!(run(&cli, &chosen, &mut |_| {}).is_ok());
     assert!(!host.queue().contains("card"));
+}
+
+#[test]
+fn the_owner_keeps_the_machine_for_a_while() {
+    let host = one_card();
+    let make = |more: &[&str]| {
+        let args = [&["--ram", "1G", "--max-wait", "0s"], more, &["--", "make"]].concat();
+        host.run(&args, &mut |_| {})
+    };
+    let say = |args: &[&str]| host.skep(args).unwrap().text;
+    assert_eq!(say(&["release"]), "nothing was reserved");
+    assert_eq!(
+        say(&["reserve", "--for", "2h"]),
+        "kept the whole machine for its owner, for 2h"
+    );
+    let (code, text) = make(&[]).unwrap_err();
+    assert_eq!(code, 75);
+    assert!(
+        text.contains("its owner, who keeps the machine for 2h"),
+        "{text}"
+    );
+    let fits = host.skep(&["fits", "--ram", "1G"]).unwrap();
+    assert_eq!(
+        (fits.text.as_str(), fits.code),
+        ("its owner keeps the machine for 2h", 1)
+    );
+    assert!(say(&["machine"]).ends_with("\nKept  the whole machine for its owner, for 2h"));
+    assert_eq!(say(&["release"]), "given back to the jobs");
+    assert!(make(&[]).is_ok());
+
+    host.queued("[]");
+    assert_eq!(
+        say(&["reserve", "--for=30m", "--ram=6G", "--vram=1G", "--cpus=6"]),
+        "kept 6 GiB of RAM, 1 GiB of VRAM, 6 processor threads for its owner, for 30m"
+    );
+    assert!(host.skep(&["fits", "--ram", "2G"]).unwrap().code == 0);
+    assert!(host.skep(&["fits", "--ram", "3G"]).unwrap().code == 1);
+    let (_, text) = make(&["--cpus", "3"]).unwrap_err();
+    assert!(text.contains("3 processor threads (2 left"), "{text}");
+    let value: serde_json::Value = serde_json::from_str(&say(&["machine", "--json"])).unwrap();
+    assert_eq!(value["reserved"]["cpus"], 6);
+
+    say(&["reserve", "--for", "0s"]);
+    assert!(make(&["--cpus", "3"]).is_ok());
+}
+
+#[test]
+fn the_amounts_that_stay_free_can_be_set() {
+    let host = one_card();
+    let fits = |ram| host.skep(&["fits", "--ram", ram]).map(|reply| reply.code);
+    let settings = |text: &str| fs::write(host.path().join("config.toml"), text).unwrap();
+    assert_eq!(fits("9G"), Ok(1));
+    settings("[keep_free]\nram = \"2G\"\n");
+    assert_eq!(fits("10G"), Ok(0));
+    for wrong in ["[keep_free]\nrma = \"2G\"", "[keep_free]\nram = 2", "["] {
+        settings(wrong);
+        assert!(fits("1G").unwrap_err().contains("config.toml"));
+    }
+    fs::remove_file(host.path().join("config.toml")).unwrap();
+    fs::create_dir(host.path().join("config.toml")).unwrap();
+    assert!(fits("1G").unwrap_err().contains("config.toml"));
+
+    let homeless = Sources {
+        runtime: None,
+        settings: None,
+        ..host.sources()
+    };
+    let cli = Cli::try_parse_from(["skep", "fits", "--ram", "1G"]).unwrap();
+    assert!(run(&cli, &homeless, &mut |_| {}).is_ok());
+}
+
+#[test]
+fn a_job_is_pinned_to_the_threads_it_got() {
+    let host = one_card();
+    let first = host.sources().threads[0].to_string();
+    let enter = |threads: &str| {
+        let sources = Sources {
+            program: "/bin/true".into(),
+            ..host.sources()
+        };
+        let args = ["skep", "__enter", "--threads", threads, "--", "make"];
+        let cli = Cli::try_parse_from(args).unwrap();
+        let mut said = Vec::new();
+        assert!(run(&cli, &sources, &mut |line| said.push(line.to_owned())).is_ok());
+        said
+    };
+    assert!(enter(&first).is_empty());
+    assert!(enter("999999")[0].starts_with("cannot keep this job on its threads"));
+}
+
+#[test]
+fn the_binary_finds_its_folders_without_a_session() {
+    let host = one_card();
+    let config = host.path().join(".config/skep");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(config.join("config.toml"), "nonsense").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_skep"))
+        .arg("fits")
+        .env_clear()
+        .env(
+            "LLVM_PROFILE_FILE",
+            std::env::var_os("LLVM_PROFILE_FILE").unwrap_or_default(),
+        )
+        .env("HOME", host.path())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(said.contains(".config/skep/config.toml"), "{said}");
 }

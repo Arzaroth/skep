@@ -11,11 +11,12 @@ use rustix::fs::{Access, access};
 use serde::Serialize;
 
 use crate::{
-    admission::{Amounts, KEEP_FREE, shortfalls},
+    admission::{Amounts, shortfalls},
     bytes::Bytes,
     machine::{CARD, INSIDE_JOB, Sources, disk_of, gpus, largest, memory, vram_by_process},
     queue::{Job, ram_used, started, update, vram_used},
     room::{Reason, Room, Used, explain, threads, verdict},
+    settings::{KeepFree, kept, settings},
     sizes,
 };
 
@@ -163,7 +164,9 @@ fn refuse_the_impossible(job: &Job, sources: &Sources) -> Result<(), String> {
         vram: largest(&gpus, |gpu| gpu.vram_total),
         disk: disk.map_or(Bytes(0), |space| space.total),
     };
-    match shortfalls(job.wants(), total, KEEP_FREE).first() {
+    let KeepFree { ram, vram, disk } = settings(sources)?.keep_free;
+    let keep = Amounts { ram, vram, disk };
+    match shortfalls(job.wants(), total, keep).first() {
         None => Ok(()),
         Some(short) => Err(format!(
             "{} of {} never fits here, a job can have {} at most",
@@ -227,9 +230,11 @@ fn used(sources: &Sources, job: &Job, processes: &[(u32, Bytes)]) -> Used {
 }
 
 fn room(jobs: &[Job], sources: &Sources) -> Result<(Room, Vec<(u32, Bytes)>), String> {
+    let kept = kept(sources)?;
     let mut room = Room {
         ram: memory(sources)?.1,
-        threads: sources.threads.len(),
+        threads: sources.threads.len().saturating_sub(kept.cpus),
+        kept,
         ..Room::default()
     };
     let mut processes = Vec::new();

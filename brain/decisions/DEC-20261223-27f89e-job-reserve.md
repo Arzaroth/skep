@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer asked for a queue that suits one busy workstation. The agent chose the amounts, the units and the failure handling.
 

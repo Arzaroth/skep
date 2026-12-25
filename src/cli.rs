@@ -4,12 +4,13 @@ use clap::{Parser, Subcommand};
 use serde_json::json;
 
 use crate::{
-    admission::{Amounts, KEEP_FREE, shortfalls},
+    admission::{Amounts, shortfalls},
     bytes::Bytes,
     enter::{enter, follow, watch},
     machine::{Machine, Sources},
-    room::{explain, threads},
+    room::{age, explain, left, threads},
     run::{Listed, Request, Start, list, now, start},
+    settings::{Reservation, kept, reservation, reserve},
     sizes::{Size, known, runs},
 };
 
@@ -75,6 +76,23 @@ pub enum Action {
         #[arg(long)]
         json: bool,
     },
+    /// Keep the machine, or part of it, for its owner
+    Reserve {
+        /// How long, like 90s, 30m or 2h
+        #[arg(long = "for", value_parser = duration)]
+        time: Duration,
+        /// Keep only this much RAM free, on top of what always stays free
+        #[arg(long, default_value = "0k", hide_default_value = true)]
+        ram: Bytes,
+        /// Keep only this much memory free on each GPU
+        #[arg(long, default_value = "0k", hide_default_value = true)]
+        vram: Bytes,
+        /// Keep only this many processor threads
+        #[arg(long, default_value_t = 0, hide_default_value = true)]
+        cpus: usize,
+    },
+    /// Give a reserved machine back to the jobs
+    Release,
     /// Show how much RAM past jobs used and what to ask for next time
     Sizes {
         #[arg(long)]
@@ -116,10 +134,14 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
     match &cli.command {
         Action::Machine { path, json } => {
             let machine = Machine::read(sources, path)?;
+            let reserved = reservation(sources)?;
             let text = if *json {
-                json!(machine).to_string()
+                let mut value = json!(machine);
+                value["reserved"] = json!(reserved);
+                value.to_string()
             } else {
-                describe(&machine)
+                let reserved = reserved.map(|kept| format!("\nKept  {}", owned(&kept)));
+                describe(&machine) + &reserved.unwrap_or_default()
             };
             Ok(Outcome::Reply { text, code: 0 })
         }
@@ -135,26 +157,32 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
                 vram: *vram,
                 disk: *disk,
             };
-            let short = shortfalls(job, Machine::read(sources, path)?.free(), KEEP_FREE);
+            let kept = kept(sources)?;
+            let short = shortfalls(job, Machine::read(sources, path)?.free(), kept.amounts);
+            let fits = short.is_empty() && kept.closed_for.is_none();
             let text = if *json {
-                json!({ "fits": short.is_empty(), "short": short }).to_string()
-            } else if short.is_empty() {
+                json!({ "fits": fits, "short": short, "reserved_for": kept.closed_for }).to_string()
+            } else if fits {
                 "fits".to_owned()
             } else {
-                short
-                    .iter()
-                    .map(|s| {
-                        format!(
-                            "{}: wants {}, {} free, {} kept back",
-                            s.resource, s.wanted, s.free, s.kept
-                        )
-                    })
+                let closed = kept
+                    .closed_for
+                    .map(|time| format!("its owner keeps the machine for {}", left(time)));
+                let short = short.iter().map(|s| {
+                    format!(
+                        "{}: wants {}, {} free, {} kept back",
+                        s.resource, s.wanted, s.free, s.kept
+                    )
+                });
+                closed
+                    .into_iter()
+                    .chain(short)
                     .collect::<Vec<_>>()
                     .join("\n")
             };
             Ok(Outcome::Reply {
                 text,
-                code: u8::from(!short.is_empty()),
+                code: u8::from(!fits),
             })
         }
         Action::Run {
@@ -196,6 +224,33 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
             };
             Ok(Outcome::Reply { text, code: 0 })
         }
+        Action::Reserve {
+            time,
+            ram,
+            vram,
+            cpus,
+        } => {
+            let kept = Reservation {
+                until: now().saturating_add(time.as_secs()),
+                ram: *ram,
+                vram: *vram,
+                cpus: *cpus,
+            };
+            reserve(sources, Some(kept))?;
+            Ok(Outcome::Reply {
+                text: format!("kept {}", owned(&kept)),
+                code: 0,
+            })
+        }
+        Action::Release => {
+            let kept = reservation(sources)?;
+            reserve(sources, None)?;
+            let text = kept.map_or("nothing was reserved", |_| "given back to the jobs");
+            Ok(Outcome::Reply {
+                text: text.to_owned(),
+                code: 0,
+            })
+        }
         Action::Sizes { json } => {
             let sizes = known(sources)?;
             let text = if *json {
@@ -216,6 +271,27 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
         Action::Watch { pid } => Ok(silent(watch(sources, *pid)?)),
         Action::Follow { job } => Ok(silent(follow(sources, job)?)),
     }
+}
+
+fn owned(kept: &Reservation) -> String {
+    let mut parts = Vec::new();
+    if kept.is_whole() {
+        parts.push("the whole machine".to_owned());
+    }
+    if kept.ram > Bytes(0) {
+        parts.push(format!("{} of RAM", kept.ram));
+    }
+    if kept.vram > Bytes(0) {
+        parts.push(format!("{} of VRAM", kept.vram));
+    }
+    if kept.cpus > 0 {
+        parts.push(threads(kept.cpus));
+    }
+    format!(
+        "{} for its owner, for {}",
+        parts.join(", "),
+        age(kept.left())
+    )
 }
 
 fn silent((): ()) -> Outcome {
@@ -286,15 +362,6 @@ fn line(listed: &Listed, now: u64) -> String {
         .since
         .map_or("?".to_owned(), |since| age(now.saturating_sub(since)));
     format!("{:<8} {state}  {age:>4}  {place}: {detail}", job.pid)
-}
-
-fn age(seconds: u64) -> String {
-    let units = [(86400, 'd'), (3600, 'h'), (60, 'm')];
-    let (size, unit) = units
-        .into_iter()
-        .find(|(size, _)| seconds >= *size)
-        .unwrap_or((1, 's'));
-    format!("{}{unit}", seconds / size)
 }
 
 fn describe(machine: &Machine) -> String {

@@ -42,6 +42,7 @@ pub struct Sources {
     pub cgroups: PathBuf,
     pub runtime: Option<PathBuf>,
     pub state: Option<PathBuf>,
+    pub settings: Option<PathBuf>,
     pub program: PathBuf,
     pub path: OsString,
     pub inside_job: bool,
@@ -66,10 +67,19 @@ impl Default for Sources {
             systemd_run: "systemd-run".into(),
             processes: "/proc".into(),
             cgroups: "/sys/fs/cgroup".into(),
-            runtime: env::var_os("XDG_RUNTIME_DIR").map(Into::into),
+            runtime: env::var_os("XDG_RUNTIME_DIR")
+                .map(PathBuf::from)
+                .or_else(|| {
+                    let folder = format!("/run/user/{}", rustix::process::getuid().as_raw());
+                    Some(folder.into()).filter(|folder: &PathBuf| folder.is_dir())
+                }),
             state: env::var_os("XDG_STATE_HOME")
                 .map(PathBuf::from)
                 .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".local/state"))),
+            settings: env::var_os("XDG_CONFIG_HOME")
+                .map(PathBuf::from)
+                .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".config")))
+                .map(|folder| folder.join("skep/config.toml")),
             program: env::current_exe().unwrap_or_else(|_| "skep".into()),
             path: env::var_os("PATH").unwrap_or_default(),
             mounts: "/proc/self/mountinfo".into(),
