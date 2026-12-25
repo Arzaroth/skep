@@ -16,7 +16,7 @@ One binary with three roles. The agent reports to the
 |---|---|---|
 | Queue, machines, storage | skep | |
 | Agent configuration, transcripts | skep | |
-| Accounts and routing | Remuda | its local API |
+| Accounts and routing | Remuda | `remuda list --json` |
 | Tokens and quota forecast | TokenGauge | `tokengauge --json` |
 | Local models | Kiln | `kiln list --json` |
 

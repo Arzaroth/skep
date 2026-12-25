@@ -14,7 +14,9 @@ queue of the machine works as before.
 
 A report holds the readings of `skep machine`, the disks of 8 GiB or more, what
 holds the RAM, the reservation, the queue, and the jobs that ended in the last 24
-hours. It never holds the arguments of a job. A machine that cannot be read
+hours. It never holds the arguments of a job. Once a
+minute it also reads Remuda, TokenGauge and Kiln, and keeps only the fields the page
+needs, so no email address or token leaves the machine. A machine that cannot be read
 reports why instead.
 
 ## Page
@@ -39,7 +41,7 @@ to wait, up to five minutes.
 ## What needs attention
 
 A machine that was silent for two minutes or cannot be read, RAM or a disk below its
-reserve, a job that waited half an hour, and a job that was killed and did not
+reserve, a job that waited half an hour, a tool that fails, a quota that is used up, and a job that was killed and did not
 succeed since. A silent machine shows nothing else, because its figures are old.
 
 ## Files
@@ -57,5 +59,6 @@ file of samples per day, deleted after 30 days.
 - [src/hub/page/app.js](../../src/hub/page/app.js) `render`
 - [src/hub/page/comb.js](../../src/hub/page/comb.js) `parts`, `share`
 - [src/agent.rs](../../src/agent.rs) `join`, `keep_reporting`
+- [src/tools.rs](../../src/tools.rs) `tools`
 - [src/report.rs](../../src/report.rs) `report`
 - [tests/cli/hub.rs](../../tests/cli/hub.rs)

@@ -95,6 +95,7 @@ and run `systemctl --user enable --now skep-agent`. For the hub, change the comm
 Description=skep agent
 
 [Service]
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
 ExecStart=%h/.local/bin/skep agent
 Restart=always
 RestartSec=10
@@ -102,6 +103,11 @@ RestartSec=10
 [Install]
 WantedBy=default.target
 ```
+
+On machines that have them, skep also shows the quotas of
+[TokenGauge](https://github.com/Arzaroth/tokengauge), the logins of
+[Remuda](https://github.com/Arzaroth/remuda) and the models of
+[Kiln](https://github.com/Arzaroth/Kiln).
 
 ## Coding agents
 

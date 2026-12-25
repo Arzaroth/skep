@@ -6,6 +6,8 @@
   link to it with `skep join` and report with `skep agent`.
 - The hub serves a page that opens on what needs attention. It draws the RAM of each
   machine as a honeycomb and shows its jobs, disks, GPUs and highest use.
+- The page shows the quotas of TokenGauge, the logins of Remuda and the models of
+  Kiln, for the machines that have them.
 - The skill says where the `skep` program comes from.
 
 ## 0.1.0 - 2026-12-25

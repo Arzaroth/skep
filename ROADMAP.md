@@ -47,7 +47,7 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
 - [ ] Storage, with the reserve of each disk and the folders worth cleaning, such
       as build output and worktrees that were merged.
 - [x] The queue of every machine, with what runs, what waits and why.
-- [ ] Remuda for accounts and routing, TokenGauge for tokens and quota forecast,
+- [x] Remuda for accounts and routing, TokenGauge for tokens and quota forecast,
       Kiln for local models, each read on the machine it runs on. A tool that is
       missing or fails shows as such and does not hide the rest.
 - [ ] Send what needs attention as a notification.

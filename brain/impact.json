@@ -1,6 +1,6 @@
 {
   "brain/features/fits.md": ["src/admission.rs", "src/settings.rs", "src/machine.rs", "src/bytes.rs", "src/cli.rs"],
   "brain/features/run.md": ["src/queue.rs", "src/room.rs", "src/run.rs", "src/enter.rs", "src/sizes.rs", "src/holders.rs", "src/kiln.rs", "src/main.rs", "skills/skep/SKILL.md"],
-  "brain/features/hub.md": ["src/hub/mod.rs", "src/hub/auth.rs", "src/hub/history.rs", "src/hub/attention.rs", "src/hub/page/*.js", "src/agent.rs", "src/report.rs"],
+  "brain/features/hub.md": ["src/hub/mod.rs", "src/hub/auth.rs", "src/hub/history.rs", "src/hub/attention.rs", "src/hub/page/*.js", "src/agent.rs", "src/report.rs", "src/tools.rs"],
   "brain/architecture/shape.md": ["src/lib.rs", "src/store.rs"]
 }
