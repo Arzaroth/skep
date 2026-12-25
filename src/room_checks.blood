@@ -1,0 +1,164 @@
+namespace skep.checks
+
+fn gib(count: u64) -> skep.Bytes { skep.Bytes.gib(count) }
+
+fn machine() -> skep.room.Room {
+    let cards = std.Vec.new<skep.room.Space>()
+    cards.push(skep.room.Space { name: "a", free: gib(10) })
+    let disks = std.Vec.new<skep.room.Space>()
+    disks.push(skep.room.Space { name: "ssd", free: gib(100) })
+    skep.room.Room { ram: gib(20), cards: move cards, disks: move disks, threads: 16, kept: skep.room.keep_free() }
+}
+
+fn asks(pid: u32, ram: u64, vram: u64) -> skep.queue.Job {
+    skep.queue.Job { pid, started: 1, ram: gib(ram), vram: gib(vram), running: false, since: .Some(0) }
+}
+
+fn runs(pid: u32, ram: u64, vram: u64) -> skep.queue.Job {
+    skep.queue.Job { running: true, ..asks(pid, ram, vram) }
+}
+
+fn writes(pid: u32, disk: u64, device: str) -> skep.queue.Job {
+    let on = skep.queue.Disk { device: device.clone(), folder: "/" }
+    skep.queue.Job { disk: gib(disk), disk_on: .Some(on), ..asks(pid, 1, 0) }
+}
+
+fn queue_of(jobs: [skep.queue.Job]) -> std.Vec<skep.queue.Job> {
+    let all = std.Vec.new<skep.queue.Job>()
+    for job in jobs { all.push(job.clone()) }
+    all
+}
+
+/// What the last job waits for on `room`, when every running job uses `ram` and `vram`.
+fn verdict_at(now: u64, room: skep.room.Room, jobs: [skep.queue.Job], ram: u64, vram: u64) -> skep.room.Verdict {
+    let used = skep.room.Used { ram: gib(ram), vram: gib(vram) }
+    skep.room.verdict(jobs[jobs.len - 1], queue_of(jobs), room, now, { _ => used })
+}
+
+fn kinds(verdict: skep.room.Verdict) -> str {
+    let names = std.Vec.new<str>()
+    for reason in verdict.reasons { names.push(reason.kind()) }
+    std.text.join(names, ",")
+}
+
+fn short_at(now: u64, jobs: [skep.queue.Job], used: u64) -> str { kinds(verdict_at(now, machine(), jobs, used, 0)) }
+
+fn short(jobs: [skep.queue.Job], used: u64) -> str { short_at(600, jobs, used) }
+
+fn said(jobs: [skep.queue.Job], used: u64) -> str { skep.room.explain(verdict_at(600, machine(), jobs, used, 0).reasons) }
+
+pub fn a_job_may_use_everything_above_the_reserve() {
+    let free = skep.room.Amounts { ram: gib(12), vram: gib(8), disk: gib(100) }
+    assert skep.room.shortfalls(skep.room.Amounts { ram: gib(8) }, free, skep.room.keep_free()).len() == 0
+    assert skep.room.shortfalls(skep.room.Amounts { ram: gib(8).plus(skep.Bytes { count: 1 }) }, free, skep.room.keep_free()).len() == 1
+    assert skep.room.shortfalls(skep.room.Amounts { ram: gib(30), vram: gib(12), disk: gib(90) }, free, skep.room.keep_free()).len() == 3
+    assert skep.room.shortfalls(skep.room.Amounts { ram: gib(18446744073709551615) }, free, skep.room.keep_free()).len() == 1
+    assert skep.room.shortfalls(skep.room.Amounts { disk: gib(1) }, skep.room.Amounts { disk: gib(100) }, skep.room.keep_free()).len() == 0
+}
+
+pub fn a_running_job_counts_once_at_the_size_it_asked_for() {
+    assert short([asks(2, 10, 0)], 0) == ""
+    assert short([runs(1, 8, 0), asks(2, 10, 0)], 0) == "RAM"
+    assert short([runs(1, 8, 0), asks(2, 10, 0)], 6) == ""
+    assert short([runs(1, 8, 0), asks(2, 10, 0)], 9) == ""
+    let ended = skep.queue.Job { ended: true, alone: true, ..runs(1, 15, 0) }
+    assert short([ended, asks(2, 14, 0)], 0) == ""
+}
+
+pub fn a_small_job_passes_a_stuck_one_until_that_one_has_waited_long() {
+    let jobs = [runs(1, 10, 0), asks(2, 20, 0), asks(3, 1, 0)]
+    assert short_at(599, jobs, 10) == ""
+    assert short_at(600, jobs, 10) == "RAM"
+    let old = skep.queue.Job { since: .None, ..asks(2, 20, 0) }
+    assert short_at(1800000000, [runs(1, 10, 0), old, asks(3, 1, 0)], 10) == "RAM"
+    assert short_at(0, [runs(1, 15, 0), asks(2, 14, 0), asks(3, 2, 0)], 0) == "RAM"
+}
+
+pub fn a_job_held_back_names_the_one_it_waits_behind() {
+    assert said([runs(1, 10, 0), asks(2, 20, 0)], 10) == "20 GiB of RAM (20 GiB left after the jobs before it, 4 GiB kept back)"
+    assert said([runs(1, 10, 0), asks(2, 20, 0), asks(3, 1, 0)], 10) == "1 GiB of RAM (0 KiB left after the jobs before it, 4 GiB kept back, job 2 waits for it first)"
+}
+
+pub fn a_job_that_no_ending_job_would_help_never_holds_the_others() {
+    assert short([asks(1, 30, 0), asks(2, 1, 0)], 0) == ""
+    assert short([runs(1, 10, 0), asks(2, 27, 0), asks(3, 1, 0)], 10) == ""
+    assert short([runs(1, 10, 0), asks(2, 20, 14), asks(3, 1, 0)], 10) == ""
+}
+
+pub fn an_earlier_job_keeps_its_room_and_a_later_one_takes_none() {
+    assert short([runs(1, 0, 6), asks(2, 12, 8), asks(3, 10, 0)], 0) == ""
+    assert short([runs(1, 0, 6), asks(2, 12, 8), asks(3, 10, 1)], 0) == "VRAM"
+    assert short([asks(1, 10, 6), asks(2, 10, 6)], 0) == "RAM,VRAM"
+    let jobs = queue_of([asks(1, 10, 0), asks(2, 30, 0)])
+    assert skep.room.verdict(asks(1, 10, 0), jobs, machine(), 0, { _ => skep.room.Used {} }).reasons.len() == 0
+}
+
+pub fn jobs_on_different_cards_do_not_share_their_memory() {
+    let on_a = skep.queue.Job { card: .Some("a"), ..runs(1, 1, 8) }
+    let room = machine()
+    room.cards.push(skep.room.Space { name: "b", free: gib(9) })
+    let found = verdict_at(600, room, [on_a.clone(), asks(2, 1, 8)], 0, 0)
+    assert kinds(found) == "" && found.card == .Some("b")
+    assert kinds(verdict_at(600, room, [runs(1, 1, 8), asks(2, 1, 8)], 0, 0)) == "VRAM"
+    room.cards[0].free = gib(8)
+    let found = verdict_at(600, room, [on_a.clone(), asks(2, 1, 8), asks(3, 1, 7)], 0, 8)
+    assert kinds(found) == "" && found.card == .Some("a")
+    room.cards[0].free = gib(2)
+    room.cards[1].free = gib(1)
+    assert kinds(verdict_at(600, room, [on_a.clone(), asks(2, 1, 9), asks(3, 1, 1)], 0, 8)) == "VRAM"
+    assert verdict_at(600, room, [asks(1, 1, 0)], 0, 0).card is .None
+}
+
+pub fn promised_disk_counts_on_its_own_disk_only() {
+    let first = skep.queue.Job { running: true, ..writes(1, 50, "ssd") }
+    assert short([first.clone(), writes(2, 30, "ssd")], 0) == ""
+    assert short([first.clone(), writes(2, 31, "ssd")], 0) == "disk"
+    assert short([first.clone(), writes(2, 1, "usb")], 0) == "disk"
+    assert short([writes(1, 60, "ssd"), writes(2, 30, "ssd")], 0) == "disk"
+    assert short([first.clone(), writes(2, 40, "ssd"), writes(3, 1, "ssd")], 0) == "disk"
+}
+
+pub fn a_reserved_machine_starts_nothing_and_a_reserved_part_stays_free() {
+    let room = machine()
+    room.kept.ram = gib(10)
+    assert kinds(verdict_at(0, room, [asks(1, 10, 0)], 0, 0)) == ""
+    assert skep.room.explain(verdict_at(0, room, [asks(1, 11, 0)], 0, 0).reasons).contains("10 GiB kept back")
+    room.closed_for = .Some(5400)
+    let closed = verdict_at(0, room, [asks(1, 1, 0)], 0, 0)
+    assert kinds(closed) == "reserved"
+    assert skep.room.explain(closed.reasons) == "its owner, who keeps the machine for 1h 30m"
+}
+
+pub fn times_are_short() {
+    let shown = ""
+    for seconds in [59u64, 60, 61, 3599, 3600, 7199, 7261] { shown = "${shown}${skep.room.left(seconds)} " }
+    assert shown == "59s 1m 2m 1h 1h 2h 2h 2m "
+    shown = ""
+    for seconds in [59u64, 60, 3600, 86400] { shown = "${shown}${skep.room.age(seconds)} " }
+    assert shown == "59s 1m 1h 1d "
+}
+
+pub fn processor_threads_are_shared_out() {
+    let first = skep.queue.Job { cpus: 10, ..runs(1, 1, 0) }
+    let eight = skep.queue.Job { cpus: 8, ..asks(2, 1, 0) }
+    let one = skep.queue.Job { cpus: 1, ..asks(3, 1, 0) }
+    assert short([first.clone(), skep.queue.Job { cpus: 6, ..asks(2, 1, 0) }], 0) == ""
+    assert short([first.clone(), asks(2, 1, 0)], 0) == ""
+    assert short([first.clone(), eight.clone()], 0) == "CPU"
+    assert short_at(0, [first.clone(), eight.clone(), one.clone()], 0) == ""
+    assert short([first.clone(), eight.clone(), one.clone()], 0) == "CPU"
+    assert said([first.clone(), eight.clone(), one.clone()], 0) == "1 processor thread (0 left after the jobs before it, job 2 waits for it first)"
+}
+
+pub fn a_job_that_runs_alone_waits_for_the_others_and_holds_them() {
+    let alone = skep.queue.Job { alone: true, ..asks(2, 1, 0) }
+    let running = skep.queue.Job { alone: true, ..runs(1, 1, 0) }
+    assert short([runs(1, 1, 0), alone.clone()], 0) == "wants alone"
+    assert short_at(0, [runs(1, 1, 0), alone.clone(), asks(3, 1, 0)], 0) == ""
+    assert short([runs(1, 1, 0), alone.clone(), asks(3, 1, 0)], 0) == "behind alone"
+    assert short([alone.clone(), asks(3, 1, 0)], 0) == "behind alone"
+    assert short([asks(1, 1, 0), alone.clone()], 0) == "wants alone"
+    assert short([running.clone(), asks(2, 1, 0), asks(3, 1, 0)], 0) == "behind alone"
+    assert said([runs(4, 1, 0), runs(5, 1, 0), alone.clone()], 0) == "the machine to itself (after 4, 5)"
+    assert said([running.clone(), asks(3, 1, 0)], 0) == "job 1, which runs alone, to end"
+}

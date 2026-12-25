@@ -1,0 +1,253 @@
+namespace skep.room
+
+pub fn passable_seconds() -> u64 { 600 }
+
+@derive(Copy, Eq)
+pub struct Amounts {
+    ram: skep.Bytes = skep.Bytes { count: 0 },
+    vram: skep.Bytes = skep.Bytes { count: 0 },
+    disk: skep.Bytes = skep.Bytes { count: 0 },
+}
+
+pub fn keep_free() -> Amounts {
+    Amounts { ram: skep.Bytes.gib(4), vram: skep.Bytes.mib(512), disk: skep.Bytes.gib(20) }
+}
+
+pub struct Shortfall { resource: str, wanted: skep.Bytes, free: skep.Bytes, kept: skep.Bytes }
+
+pub fn shortfalls(job: Amounts, free: Amounts, keep: Amounts) -> std.Vec<Shortfall> {
+    let all = [
+        Shortfall { resource: "RAM", wanted: job.ram, free: free.ram, kept: keep.ram },
+        Shortfall { resource: "VRAM", wanted: job.vram, free: free.vram, kept: keep.vram },
+        Shortfall { resource: "disk", wanted: job.disk, free: free.disk, kept: keep.disk },
+    ]
+    let short = std.Vec.new<Shortfall>()
+    for one in all {
+        if one.wanted.count > 0 && one.wanted.plus(one.kept) > one.free { short.push(one.clone()) }
+    }
+    short
+}
+
+pub struct Space { name: str, free: skep.Bytes }
+
+/// `cards` and `disks` are in the order of their names.
+pub struct Room {
+    ram: skep.Bytes,
+    cards: std.Vec<Space> = std.Vec.new(),
+    disks: std.Vec<Space> = std.Vec.new(),
+    threads: u64 = 0,
+    kept: Amounts,
+    closed_for: Option<u64> = .None,
+}
+
+@derive(Copy)
+pub struct Used {
+    ram: skep.Bytes = skep.Bytes { count: 0 },
+    vram: skep.Bytes = skep.Bytes { count: 0 },
+}
+
+pub enum Reason {
+    Short { short: Shortfall, behind: Option<u32> },
+    Threads { wanted: u64, free: u64, behind: Option<u32> },
+    WantsAlone { jobs: std.Vec<u32> },
+    BehindAlone { job: u32 },
+    Reserved { seconds: u64 },
+}
+
+pub fn Reason.kind(reason: Reason) -> str {
+    match reason {
+        .Short { short, .. } => short.resource.clone(),
+        .Threads { .. } => "CPU",
+        .WantsAlone { .. } => "wants alone",
+        .BehindAlone { .. } => "behind alone",
+        .Reserved { .. } => "reserved",
+    }
+}
+
+fn place(behind: Option<u32>) -> str {
+    match behind {
+        .Some(pid) => ", job ${pid} waits for it first",
+        .None => "",
+    }
+}
+
+pub fn Reason.text(reason: Reason) -> str {
+    match reason {
+        .Short { short, behind } => "${short.wanted} of ${short.resource} (${short.free} left after the jobs before it, ${short.kept} kept back${place(behind)})",
+        .Threads { wanted, free, behind } => "${threads(wanted)} (${free} left after the jobs before it${place(behind)})",
+        .WantsAlone { jobs } => {
+            let names = std.Vec.new<str>()
+            for pid in jobs { names.push("${pid}") }
+            "the machine to itself (after ${std.text.join(names, ", ")})"
+        }
+        .BehindAlone { job } => "job ${job}, which runs alone, to end",
+        .Reserved { seconds } => "its owner, who keeps the machine for ${left(seconds)}",
+    }
+}
+
+pub fn threads(count: u64) -> str { "${count} processor thread${if count == 1 { "" } else { "s" }}" }
+
+pub fn age(seconds: u64) -> str {
+    if seconds >= 86400 { return "${seconds / 86400}d" }
+    if seconds >= 3600 { return "${seconds / 3600}h" }
+    if seconds >= 60 { return "${seconds / 60}m" }
+    "${seconds}s"
+}
+
+pub fn left(seconds: u64) -> str {
+    if seconds < 60 { return "${seconds}s" }
+    let part: u64 = if seconds % 60 == 0 { 0 } else { 1 }
+    let minutes = seconds / 60 + part
+    if minutes < 60 { return "${minutes}m" }
+    if minutes % 60 == 0 { return "${minutes / 60}h" }
+    "${minutes / 60}h ${minutes % 60}m"
+}
+
+pub fn explain(reasons: std.Vec<Reason>) -> str {
+    let texts = std.Vec.new<str>()
+    for reason in reasons { texts.push(reason.text()) }
+    std.text.join(texts, " and ")
+}
+
+struct Held { resource: str, pid: u32 }
+
+struct Plan {
+    room: Room,
+    busy: std.Vec<u32> = std.Vec.new(),
+    alone: Option<u32> = .None,
+    held: std.Vec<Held> = std.Vec.new(),
+}
+
+/// The last of the cards with the most memory left.
+fn Plan.best_card(plan: Plan) -> Option<Space> {
+    let best: Option<Space> = .None
+    for card in plan.room.cards {
+        let is_better = if best is .Some(other) { card.free >= other.free } else { true }
+        if is_better { best = .Some(card.clone()) }
+    }
+    best
+}
+
+fn Plan.holder(plan: Plan, resource: str) -> Option<u32> {
+    for held in plan.held { if held.resource == resource { return .Some(held.pid) } }
+    .None
+}
+
+fn Plan.disk(plan: Plan, device: str) -> skep.Bytes {
+    for disk in plan.room.disks { if disk.name == device { return disk.free } }
+    skep.Bytes.kib(0)
+}
+
+fn Plan.refuses(plan: Plan, job: skep.queue.Job) -> std.Vec<Reason> {
+    let reasons = std.Vec.new<Reason>()
+    if plan.room.closed_for is .Some(seconds) { reasons.push(.Reserved { seconds }) }
+    if plan.alone is .Some(other) {
+        reasons.push(.BehindAlone { job: other })
+    } else if job.alone && plan.busy.len() > 0 {
+        reasons.push(.WantsAlone { jobs: plan.busy.clone() })
+    }
+    let free = Amounts {
+        ram: plan.room.ram,
+        vram: if plan.best_card() is .Some(card) { card.free } else { skep.Bytes.kib(0) },
+        disk: if job.disk_on is .Some(disk) { plan.disk(disk.device) } else { skep.Bytes.kib(0) },
+    }
+    for short in shortfalls(Amounts { ram: job.ram, vram: job.vram, disk: job.disk }, free, plan.room.kept) {
+        reasons.push(.Short { behind: plan.holder(short.resource), short: short.clone() })
+    }
+    if job.cpus > plan.room.threads {
+        reasons.push(.Threads { wanted: job.cpus, free: plan.room.threads, behind: plan.holder("CPU") })
+    }
+    reasons
+}
+
+fn Plan.take_disk(mut plan: Plan, job: skep.queue.Job) {
+    let .Some(on) = job.disk_on else { return () }
+    for i in 0..plan.room.disks.len() {
+        if plan.room.disks[i].name == on.device { plan.room.disks[i].free = plan.room.disks[i].free.minus(job.disk) }
+    }
+}
+
+/// Without a card it counts on every card, because it can be on any of them.
+fn Plan.take_card(mut plan: Plan, amount: skep.Bytes, card: Option<str>) {
+    for i in 0..plan.room.cards.len() {
+        let is_it = if card is .Some(name) { name == plan.room.cards[i].name } else { true }
+        if is_it { plan.room.cards[i].free = plan.room.cards[i].free.minus(amount) }
+    }
+}
+
+fn Plan.run(mut plan: Plan, job: skep.queue.Job, card: Option<str>, used: Used) {
+    plan.busy.push(job.pid)
+    if job.alone { plan.alone = .Some(job.pid) }
+    plan.room.ram = plan.room.ram.minus(job.ram.minus(used.ram))
+    plan.room.threads = std.u64.saturating_sub(plan.room.threads, job.cpus)
+    plan.take_disk(job)
+    plan.take_card(job.vram.minus(used.vram), card)
+}
+
+fn Plan.give_back(mut plan: Plan, job: skep.queue.Job, used: Used) {
+    plan.room.ram = plan.room.ram.plus(used.ram)
+    for i in 0..plan.room.cards.len() {
+        let is_it = if job.card is .Some(name) { name == plan.room.cards[i].name } else { true }
+        if is_it { plan.room.cards[i].free = plan.room.cards[i].free.plus(used.vram) }
+    }
+}
+
+fn Plan.best_name(plan: Plan) -> Option<str> {
+    let .Some(card) = plan.best_card() else { return .None }
+    .Some(card.name.clone())
+}
+
+fn Plan.hold(mut plan: Plan, job: skep.queue.Job, reasons: std.Vec<Reason>) {
+    for reason in reasons {
+        match reason {
+            .WantsAlone { .. } => plan.alone = .Some(job.pid),
+            .BehindAlone { .. } | .Reserved { .. } => {}
+            .Threads { .. } => {
+                plan.room.threads = std.u64.saturating_sub(plan.room.threads, job.cpus)
+                plan.keep_for(job.pid, "CPU")
+            }
+            .Short { short, .. } => {
+                if short.resource == "RAM" {
+                    plan.room.ram = plan.room.ram.minus(job.ram)
+                } else if short.resource == "VRAM" {
+                    let card = plan.best_name()
+                    plan.take_card(job.vram, card)
+                } else {
+                    plan.take_disk(job)
+                }
+                plan.keep_for(job.pid, short.resource)
+            }
+        }
+    }
+}
+
+fn Plan.keep_for(mut plan: Plan, pid: u32, resource: str) {
+    if plan.holder(resource) is .None { plan.held.push(Held { resource: resource.clone(), pid }) }
+}
+
+pub struct Verdict { reasons: std.Vec<Reason>, card: Option<str> }
+
+pub fn verdict(job: skep.queue.Job, jobs: std.Vec<skep.queue.Job>, free: Room, now: u64, used: |skep.queue.Job| -> Used) -> Verdict {
+    let plan = Plan { room: free.clone() }
+    let once_jobs_end = plan.clone()
+    for running in jobs {
+        if running.running && !running.ended {
+            let uses = used(running)
+            plan.run(running, running.card, uses)
+            once_jobs_end.give_back(running, uses)
+        }
+    }
+    for waiting in jobs {
+        if waiting.is_same(job) { break }
+        if waiting.running { continue }
+        let reasons = plan.refuses(waiting)
+        let waited = std.u64.saturating_sub(now, waiting.since ?? 0)
+        if reasons.len() == 0 {
+            let card = plan.best_name()
+            plan.run(waiting, card, Used {})
+        } else if waited >= passable_seconds() && once_jobs_end.refuses(waiting).len() == 0 {
+            plan.hold(waiting, reasons)
+        }
+    }
+    Verdict { reasons: plan.refuses(job), card: if job.vram.count > 0 { plan.best_name() } else { .None } }
+}

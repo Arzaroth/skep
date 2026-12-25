@@ -1,0 +1,25 @@
+namespace skep
+
+test "a job may use everything above the reserve" { skep.checks.a_job_may_use_everything_above_the_reserve() }
+
+test "a running job counts once at the size it asked for" { skep.checks.a_running_job_counts_once_at_the_size_it_asked_for() }
+
+test "a small job passes a stuck one until that one has waited long" { skep.checks.a_small_job_passes_a_stuck_one_until_that_one_has_waited_long() }
+
+test "a job held back names the one it waits behind" { skep.checks.a_job_held_back_names_the_one_it_waits_behind() }
+
+test "a job that no ending job would help never holds the others" { skep.checks.a_job_that_no_ending_job_would_help_never_holds_the_others() }
+
+test "an earlier job keeps its room and a later one takes none" { skep.checks.an_earlier_job_keeps_its_room_and_a_later_one_takes_none() }
+
+test "jobs on different cards do not share their memory" { skep.checks.jobs_on_different_cards_do_not_share_their_memory() }
+
+test "promised disk counts on its own disk only" { skep.checks.promised_disk_counts_on_its_own_disk_only() }
+
+test "a reserved machine starts nothing and a reserved part stays free" { skep.checks.a_reserved_machine_starts_nothing_and_a_reserved_part_stays_free() }
+
+test "times are short" { skep.checks.times_are_short() }
+
+test "processor threads are shared out" { skep.checks.processor_threads_are_shared_out() }
+
+test "a job that runs alone waits for the others and holds them" { skep.checks.a_job_that_runs_alone_waits_for_the_others_and_holds_them() }
