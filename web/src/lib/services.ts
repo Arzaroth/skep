@@ -1,4 +1,4 @@
-import { count, ended, jobs, percent } from "./fleet.ts";
+import { count, ended, heard, jobs, percent } from "./fleet.ts";
 import { dollars } from "./money.ts";
 import { quotas, readings, type Reading } from "./tools.ts";
 import type { Page } from "./route.ts";
@@ -24,9 +24,10 @@ function health(readings: Reading<unknown>[]): Pick<Service, "state" | "says" | 
 }
 
 export function services(machines: Machine[], setups: Setups | null, setupsLost: string | null, now: number): Service[] {
-  const queue = jobs(machines);
+  const counted = heard(machines, now);
+  const queue = jobs(counted);
   const waiting = queue.filter((job) => job.state === "waiting").length;
-  const over = ended(machines);
+  const over = ended(counted);
   const read = machines.filter(({ report }) => report && !report.error);
   const gauges = readings(machines, "TokenGauge");
   const rows = quotas(gauges);

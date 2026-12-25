@@ -1,6 +1,6 @@
 <script lang="ts">
   import { size } from "../lib/comb.ts";
-  import { byKind, count, disks, percent, places, readable, space } from "../lib/fleet.ts";
+  import { byKind, count, disks, heard, percent, places, readable, space } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
   import type { Machine } from "../lib/types.ts";
   import Choice from "../parts/Choice.svelte";
@@ -8,13 +8,15 @@
   import Head from "../parts/Head.svelte";
   import Meter from "../parts/Meter.svelte";
   import Name from "../parts/Name.svelte";
+  import Silent from "../parts/Silent.svelte";
   import Stat from "../parts/Stat.svelte";
 
   let { machines }: { machines: Machine[] } = $props();
 
   let kind = $state<"all" | "low">("all");
 
-  const all = $derived(disks(machines));
+  const counted = $derived(heard(machines, hub.now));
+  const all = $derived(disks(counted));
   const low = $derived(all.filter(({ isLow }) => isLow));
   const picked = $derived(kind === "low" ? low : all);
   const whole = $derived(space(all));
@@ -32,11 +34,11 @@
     });
   });
   const failed = $derived(
-    readable(machines).flatMap(({ name, report }) =>
+    readable(counted).flatMap(({ name, report }) =>
       report.disks.flatMap((disk) => (disk.error ? [`${name} ${disk.folder}: ${disk.error}`] : [])),
     ),
   );
-  const cleanable = $derived(byKind(places(machines)));
+  const cleanable = $derived(byKind(places(counted)));
   const freed = $derived(cleanable.reduce((sum, [, bytes]) => sum + bytes, 0));
   const split = (bytes: number) => size(bytes).split(" ") as [string, string];
   const [usedValue, usedUnit] = $derived(split(used));
@@ -45,6 +47,8 @@
 </script>
 
 <Head title="Storage" />
+
+<Silent {machines} />
 
 <div class="strip">
   <Stat label="Used" value={usedValue} of={usedUnit} note="of {size(whole.total)}" />
@@ -99,4 +103,4 @@
   {/if}
 </section>
 
-<Folders {machines} />
+<Folders machines={counted} />

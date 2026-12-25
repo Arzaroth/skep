@@ -1,12 +1,13 @@
 <script lang="ts">
   import { size } from "../lib/comb.ts";
-  import { count, ended, jobs, readable, stateOf } from "../lib/fleet.ts";
+  import { count, ended, heard, jobs, readable, stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
   import type { Machine } from "../lib/types.ts";
   import Choice from "../parts/Choice.svelte";
   import Head from "../parts/Head.svelte";
   import JobsPart from "../parts/Jobs.svelte";
   import Name from "../parts/Name.svelte";
+  import Silent from "../parts/Silent.svelte";
   import Stat from "../parts/Stat.svelte";
   import StateDot from "../parts/StateDot.svelte";
 
@@ -14,7 +15,8 @@
 
   let only = $state("");
 
-  const picked = $derived(machines.filter(({ name }) => !only || name === only));
+  const chosen = $derived(machines.filter(({ name }) => !only || name === only));
+  const picked = $derived(heard(chosen, hub.now));
   const queue = $derived(jobs(picked));
   const running = $derived(queue.filter((job) => job.state !== "waiting"));
   const over = $derived(ended(picked));
@@ -42,6 +44,8 @@
   <Stat label="RAM held for jobs" value={promised ? ram : "0"} of={promised ? unit : "GiB"} note="{size(used)} used" />
   <Stat label="Ended in the last day" value={String(over.length)} note={killed ? `${killed} killed` : "none killed"} />
 </div>
+
+<Silent machines={chosen} />
 
 <JobsPart machines={picked} />
 
