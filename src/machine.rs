@@ -39,6 +39,7 @@ pub struct Sources {
     pub nvidia_smi: PathBuf,
     pub systemd_run: PathBuf,
     pub kiln: PathBuf,
+    pub curl: PathBuf,
     pub processes: PathBuf,
     pub cgroups: PathBuf,
     pub runtime: Option<PathBuf>,
@@ -67,6 +68,7 @@ impl Default for Sources {
             nvidia_smi: "nvidia-smi".into(),
             systemd_run: "systemd-run".into(),
             kiln: "kiln".into(),
+            curl: "curl".into(),
             processes: "/proc".into(),
             cgroups: "/sys/fs/cgroup".into(),
             runtime: env::var_os("XDG_RUNTIME_DIR")

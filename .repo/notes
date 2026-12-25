@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Prints what the changelog says about one version.
+set -euo pipefail
+notes=$(awk -v version="$1" '
+  /^## / { found = $2 == version; next }
+  found { print }
+' CHANGELOG.md | sed -e '/./,$!d')
+[[ -n $notes ]] || {
+  echo "notes: CHANGELOG.md has nothing about $1" >&2
+  exit 1
+}
+echo "$notes"

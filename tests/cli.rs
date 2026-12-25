@@ -94,6 +94,7 @@ impl Host {
             nvidia_smi: self.path().join("nvidia-smi"),
             systemd_run: "systemd-run".into(),
             kiln: self.path().join("bin/kiln"),
+            curl: self.path().join("bin/curl"),
             processes: self.path().join("proc"),
             cgroups: self.path().join("cgroup"),
             runtime: Some(self.path().join("run")),
@@ -1044,4 +1045,77 @@ fn a_failing_kiln_never_stops_a_job() {
     server.host.script("bin/kiln", "echo '{'");
     let (said, _) = server.wait("1s");
     assert!(said[2].starts_with("cannot ask Kiln about its models: "));
+}
+
+#[test]
+fn an_update_replaces_the_program_only_with_what_was_published() {
+    let host = one_card();
+    let program = host.script("skep", "echo old");
+    let asset = format!("skep-{}-{}", std::env::consts::OS, std::env::consts::ARCH);
+    let publish = |version: &str, sum: &str| {
+        let latest = format!(r#"{{"tag_name":"v{version}"}}"#);
+        host.script(
+            "bin/curl",
+            &format!(
+                "case $* in *latest) echo '{latest}' ;; */v{version}/SHA256SUMS) echo '{sum}  {asset}' ;;\n\
+                 */v{version}/{asset}*) for file; do :; done; echo new > \"$file\" ;; *) exit 22 ;; esac"
+            ),
+        );
+    };
+    let skep = |option: &str| {
+        let cli = Cli::try_parse_from(["skep", option]).unwrap();
+        let sources = Sources {
+            program: program.clone().into(),
+            ..host.sources()
+        };
+        match run(&cli, &sources, &mut |_| {}) {
+            Ok(Outcome::Reply { text, .. }) => Ok(text),
+            Ok(Outcome::Become(_)) => panic!("an update started a command"),
+            Err(failure) => Err(failure.text),
+        }
+    };
+    let now = env!("CARGO_PKG_VERSION");
+    let new = "7aa7a5359173d05b63cfd682e3c38487f3cb4f7f1d60659fe59fab1505977d4c";
+
+    publish(now, new);
+    assert_eq!(
+        skep("--update").unwrap(),
+        format!("skep {now} is the newest version")
+    );
+    publish("0.0.9", new);
+    assert!(skep("--check-update").unwrap().contains("is the newest"));
+    publish("99.10.0", "0000");
+    assert_eq!(
+        skep("--check-update").unwrap(),
+        format!("skep 99.10.0 is available, `skep --update` installs it over {now}")
+    );
+    assert!(
+        skep("--update")
+            .unwrap_err()
+            .contains("does not match its checksum")
+    );
+    assert!(fs::read_to_string(&program).unwrap().contains("old"));
+    assert!(!host.path().join("skep.next").exists());
+
+    publish("99.10.0", new);
+    assert_eq!(
+        skep("--update").unwrap(),
+        format!("updated from {now} to 99.10.0")
+    );
+    assert_eq!(fs::read_to_string(&program).unwrap(), "new\n");
+    let mode = fs::metadata(&program).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o755);
+
+    publish("next", new);
+    assert!(
+        skep("--update")
+            .unwrap_err()
+            .contains("cannot read version `next`")
+    );
+    host.script("bin/curl", "echo offline >&2; exit 6");
+    assert!(
+        skep("--update")
+            .unwrap_err()
+            .contains("exit status: 6 offline")
+    );
 }

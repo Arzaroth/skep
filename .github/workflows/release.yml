@@ -1,0 +1,80 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+  # A rehearsal of everything a tag would do, except publishing.
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .repo/notes
+      - Cargo.toml
+      - Cargo.lock
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  binary:
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-latest }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ matrix.arch }}-unknown-linux-musl
+      ASSET: skep-linux-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.6
+          cache: false
+          install_args: rust
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y --no-install-recommends musl-tools
+          mise x -- rustup target add "$TARGET"
+      - run: mise x -- cargo test --locked --target "$TARGET"
+      - run: mise x -- cargo build --release --locked --target "$TARGET"
+      - name: Check that it is static and carries the version of the tag
+        run: |
+          mkdir dist
+          cp "target/$TARGET/release/skep" "dist/$ASSET"
+          if readelf -d "dist/$ASSET" | grep NEEDED; then exit 1; fi
+          version=$("dist/$ASSET" --version)
+          echo "$version"
+          [[ $GITHUB_REF != refs/tags/* || $version == "skep ${GITHUB_REF_NAME#v}" ]]
+          "dist/$ASSET" machine
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.ASSET }}
+          path: dist/*
+          if-no-files-found: error
+  publish:
+    needs: binary
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          path: dist
+          merge-multiple: true
+      - run: |
+          (cd dist && sha256sum skep-linux-* > SHA256SUMS && cat SHA256SUMS)
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          .repo/notes "$version" | tee notes.md
+          [[ -s notes.md && $(wc -l < dist/SHA256SUMS) == 2 ]]
+      - if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md

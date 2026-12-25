@@ -13,13 +13,25 @@ use crate::{
     run::{Listed, Request, Start, list, now, start},
     settings::{Reservation, duration, kept, reservation, reserve},
     sizes::{Size, known, runs},
+    update::{VERSION, newer, update},
 };
 
 #[derive(Parser)]
-#[command(version, about)]
+#[command(
+    version,
+    about,
+    arg_required_else_help = true,
+    args_conflicts_with_subcommands = true
+)]
 pub struct Cli {
+    /// Say whether a newer version exists
+    #[arg(long, conflicts_with = "update")]
+    pub check_update: bool,
+    /// Replace this program with the newest version
+    #[arg(long)]
+    pub update: bool,
     #[command(subcommand)]
-    pub command: Action,
+    pub command: Option<Action>,
 }
 
 #[derive(Subcommand)]
@@ -132,7 +144,10 @@ pub const RUN_FAILED: u8 = 125;
 const WAITED_TOO_LONG: u8 = 75;
 
 pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<Outcome, Failure> {
-    match &cli.command {
+    let Some(command) = &cli.command else {
+        return Ok(renew(cli.update, sources)?);
+    };
+    match command {
         Action::Machine { path, json } => {
             let machine = Machine::read(sources, path)?;
             let reserved = reservation(sources)?;
@@ -297,6 +312,20 @@ fn owned(kept: &Reservation) -> String {
         parts.join(", "),
         left(kept.left())
     )
+}
+
+fn renew(replace: bool, sources: &Sources) -> Result<Outcome, String> {
+    let text = match newer(sources)? {
+        None => format!("skep {VERSION} is the newest version"),
+        Some(version) if replace => {
+            update(sources, &version)?;
+            format!("updated from {VERSION} to {version}")
+        }
+        Some(version) => {
+            format!("skep {version} is available, `skep --update` installs it over {VERSION}")
+        }
+    };
+    Ok(Outcome::Reply { text, code: 0 })
 }
 
 fn silent((): ()) -> Outcome {
