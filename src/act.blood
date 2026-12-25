@@ -13,7 +13,7 @@ pub fn parse(args: std.Vec<str>) -> Action fails { cli.Usage } {
     action
 }
 
-pub fn version() -> str { "0.3.0" }
+pub fn version() -> str { "0.4.0" }
 
 pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys.Net, std.sys.Random, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, skep.machine.Disks, skep.storage.Files, std.sys.Tty, std.tasks.Tasks, skep.enter.LibcThreads, skep.sql.Sqlite } fails { Failure } {
     try {

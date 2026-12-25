@@ -1,6 +1,6 @@
 [package]
 name = "skep"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 description = "Shares the machines you own between the agents working on them"
 license = "MIT"

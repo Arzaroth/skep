@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-25
+
 - An agent started from inside a job, like a shell under `skep run`, ran the jobs of other
   machines without their sandbox and their limits. They now always have both.
 - `skep run --on ... --bring .` replaced files in the `.git` folder of the project with those
