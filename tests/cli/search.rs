@@ -153,6 +153,11 @@ fn what_was_said_is_found_in_every_agent() {
     ] {
         assert!(text.contains(line), "{line} in {text}");
     }
+
+    talks.claude("an\nother", "/work/\u{1b}[2J", &[("user", json!("heron"))]);
+    let (text, _) = talks.search(&["heron"]).unwrap();
+    assert!(text.contains(" in /work/?[2J, 1 match\n"), "{text}");
+    assert!(text.contains("  claude --resume an?other"), "{text}");
 }
 
 #[test]

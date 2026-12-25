@@ -6,6 +6,8 @@
   machines without their sandbox and their limits. They now always have both.
 - `skep run --on ... --bring .` replaced files in the `.git` folder of the project with those
   of the other machine. A `.git` file or folder is now never brought back.
+- `skep search` shows `?` for a control character in the name of a folder or a session, so that
+  it cannot change what the terminal shows.
 - The page is now an app: every machine, the quotas, the models and the agent setups have
   their own view and address, and what is open or pointed at stays so while figures change.
   Building skep from source needs npm.

@@ -585,13 +585,17 @@ fn describe_found(answer: &Answer, sources: &Sources) -> String {
             1 => "1 match".into(),
             count => format!("{count} matches"),
         };
-        lines.push(format!("{age} ago, {} in {folder}, {count}", found.agent));
+        lines.push(
+            format!("{age} ago, {} in {folder}, {count}", found.agent)
+                .replace(char::is_control, "?"),
+        );
         for Said { who, text } in &found.shown {
             let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
             let text = text.replace(char::is_control, "?");
             lines.push(format!("  {who}: {text}"));
         }
-        lines.push(format!("  {}\n", found.resume()));
+        let resume = found.resume().replace(char::is_control, "?");
+        lines.push(format!("  {resume}\n"));
     }
     lines.join("\n").trim_end().to_owned()
 }

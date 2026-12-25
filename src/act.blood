@@ -92,9 +92,9 @@ fn found(answer: skep.search.Answer, sources: skep.Sources) -> str needs { std.s
         let folder = one.folder.clone()
         if sources.home is .Some(home) { if folder == home || folder.starts_with("${home}/") { folder = "~${folder[home.len..folder.len]}" } }
         let age = skep.room.age(std.u64.saturating_sub(skep.settings.now(), one.at))
-        lines.push("${age} ago, ${one.agent} in ${folder}, ${one.matches} match${if one.matches == 1 { "" } else { "es" }}")
+        lines.push("${age} ago, ${one.agent} in ${skep.printable(folder)}, ${one.matches} match${if one.matches == 1 { "" } else { "es" }}")
         for said in one.shown { lines.push("  ${said.who}: ${skep.on_one_line(said.text)}") }
-        lines.push("  ${one.resume()}\n")
+        lines.push("  ${skep.printable(one.resume())}\n")
     }
     std.text.trim_end(std.text.join(lines, "\n")).clone()
 }

@@ -85,6 +85,9 @@ pub fn what_was_said_is_found_in_every_agent(tmp: std.r#test.TempDir) needs { st
     assert skep_says(sources, "search --folder /nonexistent a").starts_with("2: /nonexistent: ")
     assert sessions(sources, "--folder / parser") == "two one" && sessions(sources, "--folder /usr parser") == ""
     assert skep_says(skep.Sources { home: .None, ..sources.clone() }, "search a") == "2: HOME is not set"
+    write(tmp, "home/.claude/projects/three/three.jsonl", said_by_claude("an\\nother", "/work/\\u001b[2J", "user", "\"heron\""))?
+    let unusual = skep_says(sources, "search heron")
+    assert unusual.contains(" in /work/?[2J, 1 match\n") && unusual.contains("  claude --resume an?other")
 }
 
 pub fn only_what_is_new_is_read_again(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
