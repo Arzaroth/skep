@@ -30,6 +30,11 @@ use tempfile::TempDir;
 
 const MEMINFO: &str = "MemTotal: 67108864 kB\nMemAvailable: 12582912 kB\n";
 
+/// The program under test, which is the one written in Blood when `SKEP_PROGRAM` names it.
+fn program() -> String {
+    std::env::var("SKEP_PROGRAM").unwrap_or_else(|_| env!("CARGO_BIN_EXE_skep").into())
+}
+
 struct Host(TempDir);
 
 #[derive(Debug)]
@@ -248,7 +253,7 @@ fn a_broken_reading_is_an_error_and_not_a_free_machine() {
 #[test]
 fn the_binary_separates_a_refusal_from_a_mistake() {
     let skep = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_skep"))
+        Command::new(program())
             .args(args)
             .env("PATH", "")
             .output()
@@ -531,7 +536,7 @@ fn a_wait_needs_a_unit_and_a_command_needs_its_separator() {
 #[test]
 fn the_binary_becomes_the_command() {
     let skep = |command: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_skep"))
+        Command::new(program())
             .args(["run", "--ram", "1G", "--"])
             .args(command)
             .env("SKEP_JOB", "outer")
@@ -699,7 +704,7 @@ fn the_binary_watches_the_job_it_becomes() {
     let shell = |script: &str| {
         Command::new("sh")
             .args(["-c", script])
-            .env("SKEP", env!("CARGO_BIN_EXE_skep"))
+            .env("SKEP", program())
             .env("XDG_RUNTIME_DIR", host.path().join("run"))
             .env("XDG_STATE_HOME", host.path().join("state"))
             .output()
@@ -923,7 +928,7 @@ fn the_binary_finds_its_folders_without_a_session() {
     let config = host.path().join(".config/skep");
     fs::create_dir_all(&config).unwrap();
     fs::write(config.join("config.toml"), "nonsense").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_skep"))
+    let output = Command::new(program())
         .arg("fits")
         .env_clear()
         .env(

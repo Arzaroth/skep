@@ -19,7 +19,7 @@ use skep::{
     machine::{Sources, Space},
 };
 
-use crate::{Host, one_card};
+use crate::{Host, one_card, program};
 
 pub struct Answer {
     pub status: u16,
@@ -477,7 +477,7 @@ fn a_broken_request_or_store_does_not_stop_the_hub() {
 #[test]
 fn the_password_is_read_from_a_pipe() {
     let host = one_card();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_skep"))
+    let mut child = Command::new(program())
         .args(["hub", "password"])
         .env("XDG_STATE_HOME", host.path().join("state"))
         .stdin(Stdio::piped())
