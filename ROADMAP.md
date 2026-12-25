@@ -32,8 +32,7 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
       (`skep sizes`).
 - [x] Name an idle Kiln model when a job needs its memory, and unload it if the
       owner allows that in the settings.
-- [ ] A first release with ready-made binaries and `skep --update`, like Remuda
-      and TokenGauge.
+- [x] A first release with ready-made binaries and `skep --update`.
 
 ## M1 - Hub and page
 

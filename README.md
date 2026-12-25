@@ -10,6 +10,17 @@ A skep is a woven straw beehive.
 **Status** Early. Today it queues jobs on one machine and holds them to the memory
 they asked for. See the [roadmap](ROADMAP.md).
 
+## Install
+
+```sh
+curl -fsSL "https://github.com/Arzaroth/skep/releases/latest/download/skep-linux-$(uname -m)" \
+  -o ~/.local/bin/skep
+chmod +x ~/.local/bin/skep
+```
+
+`skep --update` replaces it with the newest release and `skep --check-update` only
+looks.
+
 ## Use
 
 ```console
