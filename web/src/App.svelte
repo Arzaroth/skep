@@ -12,6 +12,7 @@
   import Overview from "./views/Overview.svelte";
   import Quotas from "./views/Quotas.svelte";
   import Storage from "./views/Storage.svelte";
+  import Tokens from "./views/Tokens.svelte";
 
   const pages = Object.entries(PAGES) as [Page, string][];
 
@@ -57,6 +58,8 @@
       <Jobs {machines} />
     {:else if route.view === "storage"}
       <Storage {machines} />
+    {:else if route.view === "tokens"}
+      <Tokens {machines} />
     {:else if route.view === "quotas"}
       <Quotas {machines} />
     {:else if route.view === "models"}

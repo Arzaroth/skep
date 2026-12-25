@@ -11,12 +11,12 @@ export function readings<Name extends keyof Tools>(machines: Machine[], tool: Na
 }
 
 type Known = QuotaWindow & { fraction: number };
-export type Quota = QuotaRow & { read_at: number; windows: Known[]; notes: string[] };
+export type Quota = QuotaRow & { read_at: number; windows: Known[]; notes: string[]; machine: string };
 
 export function quotas(gauges: Reading<Value<"TokenGauge">>[]): Quota[] {
-  const newest = new Map<string, QuotaRow & { read_at: number }>();
-  for (const { value, read_at } of gauges.toSorted((a, b) => b.read_at - a.read_at)) {
-    for (const row of value?.rows ?? []) if (!newest.has(row.label)) newest.set(row.label, { ...row, read_at });
+  const newest = new Map<string, QuotaRow & { read_at: number; machine: string }>();
+  for (const { name, value, read_at } of gauges.toSorted((a, b) => b.read_at - a.read_at)) {
+    for (const row of value?.rows ?? []) if (!newest.has(row.label)) newest.set(row.label, { ...row, read_at, machine: name });
   }
   return [...newest.values()]
     .filter((row) => row.overview.length)

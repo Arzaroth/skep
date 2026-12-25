@@ -6,13 +6,15 @@ import { fileURLToPath } from "node:url";
 import { compileModule } from "svelte/compiler";
 
 import { rows } from "./src/lib/agents.ts";
-import { highest, trace } from "./src/lib/chart.ts";
+import { ceiling, highest, trace } from "./src/lib/chart.ts";
 import { cellSize, KEY, parts, places, share, short, size, span } from "./src/lib/comb.ts";
 import * as fleet from "./src/lib/fleet.ts";
+import { courseOf, forecast, sampled } from "./src/lib/limits.ts";
 import { GLYPHS, looks, TINTS } from "./src/lib/look.ts";
 import { machinePath, PAGES, read } from "./src/lib/route.ts";
 import { services } from "./src/lib/services.ts";
 import { problems, quotas, readings } from "./src/lib/tools.ts";
+import * as usage from "./src/lib/usage.ts";
 
 const GIB = 2 ** 30;
 
@@ -246,6 +248,95 @@ registerHooks({
   },
 });
 
+const day = (date: string, models: [string, number][], devices: [string, number][]) => ({
+  date,
+  tokens: models.reduce((sum, [, tokens]) => sum + tokens, 0),
+  usd: 1,
+  by_model: models.map(([model, tokens]) => ({ model, tokens, usd: tokens / 10 })),
+  by_device: devices.map(([label, tokens]) => ({ label, tokens, usd: tokens / 10 })),
+});
+const past = (id: string, tokens: string[]) => ({
+  id,
+  points: tokens.map((tokens, index) => ({
+    key: `2026-10-${String(index + 1).padStart(2, "0")}`, fraction: 0, usd: "$1.50", tokens, partial: index === 4,
+  })),
+});
+const account = (label: string, tokens: string[], days: object[] = []) => ({
+  label,
+  cost: {
+    weekly_history: days,
+    monthly_models: [{ model: `${label}-big`, tokens: 90, usd: 9 }, { model: "other", tokens: 10, usd: 1 }],
+    by_device: [{ label: "forge", tokens: 100, usd: 10 }],
+  },
+  history: { series: [past("90d", tokens), past("12m", tokens)] },
+});
+const reported = (machines: Record<string, object[]>) =>
+  ({ now: 0, limits: [], machines: Object.fromEntries(Object.entries(machines).map(([name, rows]) => [name, { value: { rows } }])) }) as never;
+
+test("the amounts of TokenGauge are read back as numbers", () => {
+  assert.deepEqual(
+    ["$1,651", "$50.79", "1.6B", "123.8M", "1.2K", "812", "", "none"].map(usage.amount),
+    [1651, 50.79, 1.6e9, 123.8e6, 1200, 812, 0, 0],
+  );
+  assert.deepEqual([0, 812, 1200, 123.8e6, 1.6e9].map(usage.tokens), ["0", "812", "1.2K", "124M", "1.6B"]);
+});
+
+test("an account that several machines report is counted once", () => {
+  const all = usage.accounts(
+    reported({ anvil: [account("Codex", ["1K"]), account("Unused", ["0"])], forge: [account("Codex", ["5K"]), account("Claude", ["2K"])] }),
+  );
+  assert.deepEqual(all.map(({ label }) => label), ["Claude", "Codex"]);
+  assert.equal(usage.total(usage.slices(all, "12m", "account")).tokens, 7000);
+});
+
+test("days are split by model, by machine and by account", () => {
+  const all = usage.accounts(
+    reported({
+      forge: [
+        account("Codex", ["1K"], [day("2026-10-02", [["m", 5]], [["forge", 5]]), day("2026-10-01", [["m", 3]], [["anvil", 3]])]),
+        account("Claude", ["1K"], [day("2026-10-02", [["n", 7], ["other", 1]], [["forge", 8]])]),
+      ],
+    }),
+  );
+  const week = (by: usage.By) =>
+    usage.slices(all, "7d", by).map(({ key, isPartial, parts }) => [key, isPartial, Object.fromEntries(parts.map(({ name, tokens }) => [name, tokens]))]);
+  assert.deepEqual(week("model"), [["2026-10-01", false, { m: 3 }], ["2026-10-02", true, { m: 5, n: 7, Other: 1 }]]);
+  assert.deepEqual(week("machine"), [["2026-10-01", false, { anvil: 3 }], ["2026-10-02", true, { forge: 13 }]]);
+  assert.deepEqual(week("account"), [["2026-10-01", false, { Codex: 3 }], ["2026-10-02", true, { Claude: 8, Codex: 5 }]]);
+  assert.deepEqual(usage.order(all, "model"), ["Claude-big", "Codex-big", "m", "n"]);
+  assert.deepEqual(usage.month(all, "model").map(({ name, tokens }) => [name, tokens]), [["Claude-big", 90], ["Codex-big", 90], ["Other", 20]]);
+  assert.deepEqual(usage.month(all, "machine").map(({ name, tokens }) => [name, tokens]), [["forge", 200]]);
+  assert.deepEqual(usage.grouped([{ name: "m", tokens: 1, usd: 1 }, { name: "x", tokens: 2, usd: 1 }], ["m"]).map(({ name }) => name), ["m", "Other"]);
+});
+
+test("full days are compared with the full days before them", () => {
+  const all = usage.accounts(reported({ forge: [account("Codex", ["1K", "1K", "2K", "1K", "9K"])] }));
+  assert.equal(usage.change(all, 2, "tokens"), 0.5);
+  assert.equal(usage.change(all, 3, "tokens"), null);
+});
+
+test("the top of a chart is a round figure above the highest one", () => {
+  assert.deepEqual([0, 0.7, 1, 2.4e9, 9.5, 41].map(ceiling), [1, 0.8, 1, 3e9, 10, 60]);
+});
+
+const HOUR = 3600;
+const every = (hours: [number, number][]) => hours.map(([hour, used]) => ({ at: hour * HOUR, used }));
+
+test("the forecast of a quota is the one of TokenGauge", () => {
+  const told = (fraction: number, tooltip: string | null) => forecast({ fraction, tooltip } as never);
+  assert.deepEqual(told(0.6, "Session · 60% used\nResets in 2h 58m · empty in 1h 31m"), { text: "Runs out in 1h 31m at this pace", isOut: true });
+  assert.deepEqual(told(0.7, "Weekly · 70% used\nResets in 1h 18m · ends ~76%"), { text: "About 76% used by the reset", isOut: false });
+  assert.deepEqual(told(1, null), { text: "Used up", isOut: true });
+  assert.deepEqual(told(0.1, "Weekly · 10% used\nResets in 6d"), { text: "", isOut: false });
+});
+
+test("the history of a quota keeps its gaps", () => {
+  assert.deepEqual(sampled(every([[1, 0.1], [2, 0.2], [7, 0.3]]), 0, 8 * HOUR, 8), [0.1, 0.2, 0.2, 0.2, null, null, 0.3, 0.3]);
+  const course = (machine: string, count: number) => ({ machine, account: "Codex", window: "Weekly", points: every(Array(count).fill([1, 0.1])) });
+  assert.equal(courseOf([course("anvil", 1), course("forge", 3)], "Codex", "Weekly").length, 3);
+  assert.deepEqual(courseOf([], "Codex", "Weekly"), []);
+});
+
 type Answer = (status: number, body: unknown) => void;
 const NOW = { now: 1_800_000_000, machines: [], attention: [] };
 
@@ -280,6 +371,19 @@ test("an answer that comes after a log out is not shown", async () => {
   await reading;
   assert.equal(hub.state, null);
   assert.equal(hub.isOut, true);
+});
+
+test("token use is read once a minute and says when it cannot be", async () => {
+  const { hub, next } = await open();
+  const reading = hub.refresh();
+  next("/api/state")(200, NOW);
+  await reading;
+  const first = hub.loadUsage();
+  next("/api/usage")(500, { error: "no usage" });
+  await first;
+  assert.equal(hub.usageLost, "no usage");
+  await hub.loadUsage();
+  assert.throws(() => next("/api/usage"), /was not asked for/);
 });
 
 test("a history or a comparison that cannot be read says so", async () => {

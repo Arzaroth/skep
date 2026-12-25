@@ -48,6 +48,20 @@ export interface QuotaRow {
   cost: { today_usd: number | null; monthly_usd: number | null } | null;
 }
 export interface TokenGauge { rows: QuotaRow[]; errors: { display: string }[] }
+export interface ByModel { model: string; tokens: number; usd: number }
+export interface ByDevice { label: string; tokens: number; usd: number }
+export interface Day { date: string; tokens: number; usd: number; by_model: ByModel[]; by_device: ByDevice[] }
+export interface Series {
+  id: string;
+  points: { key: string; fraction: number; usd: string; tokens: string; partial: boolean }[];
+}
+export interface Account {
+  label: string;
+  cost: { weekly_history: Day[] | null; monthly_models: ByModel[] | null; by_device: ByDevice[] | null } | null;
+  history: { series: Series[] } | null;
+}
+export interface Course { machine: string; account: string; window: string; points: { at: number; used: number }[] }
+export interface Usage { now: number; machines: Record<string, Tool<{ rows: Account[] }>>; limits: Course[] }
 export interface Login { name: string; label: string | null; provider: string; active: boolean }
 export interface Remuda { credentials: Login[] }
 export interface Kiln {

@@ -2,6 +2,7 @@ export const PAGES = {
   machines: "Machines",
   jobs: "Jobs",
   storage: "Storage",
+  tokens: "Tokens",
   quotas: "Quotas",
   models: "Models",
   agents: "Agents",

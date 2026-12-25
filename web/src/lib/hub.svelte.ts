@@ -1,9 +1,10 @@
 import { ask, reason, Refused } from "./api.ts";
 import { looks } from "./look.ts";
-import type { History, Setups, State } from "./types.ts";
+import type { History, Setups, State, Usage } from "./types.ts";
 
 const REFRESH = 5000;
 const READ_SETUPS_EVERY = 60;
+const READ_USAGE_EVERY = 60;
 
 export type Past = { hours: number } & ({ history: History; lost: string | null } | { history: null; lost: string });
 
@@ -17,11 +18,14 @@ class Hub {
   now = $state(Date.now() / 1000);
   histories = $state.raw<Record<string, Past>>({});
   setupsLost = $state<string | null>(null);
+  usage = $state.raw<Usage | null>(null);
+  usageLost = $state<string | null>(null);
   looks = $derived(looks((this.state?.machines ?? []).map(({ name }) => name)));
 
   #ahead = 0;
   #timer = 0;
   #setupsAt = 0;
+  #usageAt = 0;
   #session = 0;
 
   start() {
@@ -73,6 +77,21 @@ class Hub {
     }
   }
 
+  async loadUsage() {
+    if (this.now - this.#usageAt < READ_USAGE_EVERY) return;
+    this.#usageAt = this.now;
+    const session = this.#session;
+    try {
+      const usage = await ask<Usage>("/api/usage");
+      if (session !== this.#session) return;
+      this.usage = usage;
+      this.usageLost = null;
+    } catch (problem) {
+      if (session !== this.#session) return;
+      this.usageLost = reason(problem);
+    }
+  }
+
   async loadHistory(name: string) {
     const hours = this.hours;
     const session = this.#session;
@@ -120,6 +139,9 @@ class Hub {
     this.setups = null;
     this.setupsLost = null;
     this.#setupsAt = 0;
+    this.usage = null;
+    this.usageLost = null;
+    this.#usageAt = 0;
     this.histories = {};
   }
 }

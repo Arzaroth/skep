@@ -23,6 +23,12 @@ export function trace(values: (number | null)[], top = 1): string {
   return path;
 }
 
+export function ceiling(value: number): number {
+  if (value <= 0) return 1;
+  const unit = 10 ** Math.floor(Math.log10(value));
+  return ([1, 2, 3, 4, 6, 8].find((step) => step * unit >= value) ?? 10) * unit;
+}
+
 export function highest(values: (number | null)[]): number | null {
   const known = values.filter((value) => value !== null);
   return known.length ? Math.max(...known) : null;

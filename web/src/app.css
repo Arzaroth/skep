@@ -981,30 +981,51 @@ tr.old td:not(:first-child) {
   margin-top: 0.75rem;
 }
 
-.quotas {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr));
-  gap: 2rem 3.5rem;
+.quota {
+  margin-block: 2.5rem;
 }
 
-.quotas article {
-  display: grid;
-  align-content: start;
-  gap: 0.5rem;
-}
-
-.quotas article.stale .facts {
+.quota.stale .window {
   opacity: 0.55;
 }
 
-.quotas h2 small {
+.quota h2 small {
   color: var(--soft);
   font-size: 1rem;
   font-weight: 400;
 }
 
-.quotas .facts {
-  margin-block: 0.25rem;
+.quota .about {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.quota .legend {
+  margin-top: 1.25rem;
+}
+
+.window {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.3rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.window .meter {
+  grid-column: 1 / -1;
+}
+
+.window :is(b, small) {
+  text-align: right;
+}
+
+.window :is(.note, small) {
+  color: var(--soft);
+  font-size: 0.93rem;
+}
+
+.window .note.out {
+  color: var(--alarm);
 }
 
 .setup {
@@ -1116,6 +1137,72 @@ summary {
   vector-effect: non-scaling-stroke;
 }
 
+.bars rect {
+  fill: var(--tint);
+  stroke: var(--ground);
+  stroke-width: 1.5;
+}
+
+.bars .partial {
+  opacity: 0.7;
+}
+
+.bars .dim {
+  opacity: 0.4;
+}
+
+.days {
+  display: block;
+  width: calc(100% - 3rem);
+  height: 1.6rem;
+  margin-top: 0.5rem;
+  overflow: visible;
+}
+
+.days text {
+  fill: var(--soft);
+  font-size: 0.93rem;
+  text-anchor: middle;
+}
+
+.other {
+  --tint: var(--soft);
+}
+
+.trio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2.5rem 3.5rem;
+  margin-top: 2.5rem;
+}
+
+.rank {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.2rem 0.75rem;
+  margin-bottom: 0.7rem;
+}
+
+.rank .meter {
+  grid-column: 1 / -1;
+}
+
+.rank > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rank .share {
+  color: var(--soft);
+}
+
+.rank .share b {
+  margin-right: 0.35rem;
+  color: var(--ink);
+}
+
 .ram {
   --tint: var(--ram);
 }
@@ -1168,6 +1255,7 @@ summary {
   }
 
   .pair,
+  .trio,
   .machine .now {
     grid-template-columns: minmax(0, 1fr);
   }
