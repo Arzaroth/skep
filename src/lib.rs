@@ -7,6 +7,7 @@ pub mod holders;
 pub mod hub;
 pub mod kiln;
 pub mod machine;
+pub mod project;
 pub mod queue;
 pub mod report;
 pub mod room;
