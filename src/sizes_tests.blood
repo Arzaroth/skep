@@ -1,0 +1,21 @@
+namespace skep
+
+test "suggests the largest peak with a quarter more" { skep.sizes.suggests_the_largest_peak_with_a_quarter_more() }
+
+test "suggests more after a kill until a larger run lives" { skep.sizes.suggests_more_after_a_kill_until_a_larger_run_lives() }
+
+test "a worktree shares the sizes of its repository" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.sizes.a_worktree_shares_the_sizes_of_its_repository(tmp)?
+    }
+}
+
+test "keeps the newest runs of the newest commands" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.sizes.keeps_the_newest_runs_of_the_newest_commands(tmp)?
+    }
+}

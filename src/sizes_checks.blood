@@ -1,0 +1,52 @@
+namespace skep.sizes
+
+fn run(peak: u64, asked: u64, killed: bool) -> Run {
+    Run { peak: skep.Bytes.mib(peak), asked: skep.Bytes.mib(asked), killed, seconds: 9, ended: 1 }
+}
+
+fn size(runs: [Run]) -> Size { Size { program: "cargo", project: "/work", command: 1, runs: runs.to_vec() } }
+
+pub fn suggests_the_largest_peak_with_a_quarter_more() {
+    let used = size([run(1000, 8192, false), run(2000, 8192, false)])
+    assert used.suggestion() == skep.Bytes.mib(2560)
+    assert used.advice(skep.Bytes.gib(8)) == .Some("this command used 2 GiB at most in its last 2 runs, --ram 2560M would do")
+    assert used.advice(skep.Bytes.gib(4)) is .None && used.advice(skep.Bytes.gib(1)) is .None
+    assert size([]).suggestion() == skep.Bytes.mib(256) && runs(1) == "1 run"
+}
+
+pub fn suggests_more_after_a_kill_until_a_larger_run_lives() {
+    let killed = size([run(3900, 4096, true), run(1000, 2048, false)])
+    assert killed.suggestion() == skep.Bytes.gib(6) && killed.advice(skep.Bytes.gib(6)) is .None
+    assert killed.advice(skep.Bytes.gib(4)) == .Some("this command was killed at 4 GiB, --ram 6G may be enough")
+    let lived = size([run(4200, 6144, false), run(3900, 4096, true)])
+    assert lived.suggestion() == skep.Bytes.mib(5376) && lived.killed_at() is .None
+}
+
+pub fn a_worktree_shares_the_sizes_of_its_repository(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let tree = "${tmp.path()}/app.worktrees/feat"
+    std.sys.Fs.make_dir_all("${tree}/web")?
+    std.sys.write_text("${tree}/.git", "gitdir: /home/me/app/.git/worktrees/feat\n")?
+    assert project(tree) == "/home/me/app" && project("${tree}/web") == "/home/me/app/web"
+    assert project(tmp.path()) == tmp.path() && project("?") == "?"
+    for text in ["gitdir: /home/me/app/.git/modules/x\n", "other"] {
+        std.sys.write_text("${tree}/.git", text)?
+        assert project(tree) == tree
+    }
+}
+
+pub fn keeps_the_newest_runs_of_the_newest_commands(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let sources = skep.Sources { state: .Some(tmp.path()) }
+    let job = skep.queue.Job { pid: 1, started: 1, ram: skep.Bytes.gib(1), vram: skep.Bytes.kib(0), running: true, folder: "/a" }
+    record(sources, job, run(1, 1, false))?
+    assert known(sources)?.len() == 0 && of(sources, job)? is .None
+    for number in 0..12u64 {
+        for command in [1u64, 2] { record(sources, skep.queue.Job { command: .Some(command), ..job.clone() }, run(number, 1, false))? }
+    }
+    let all = known(sources)?
+    assert all.len() == 2 && all[0].command == 2 && all[1].runs.len() == 10
+    assert all[1].runs[0].peak == skep.Bytes.mib(11) && all[1].runs[9].peak == skep.Bytes.mib(2)
+    assert of(sources, skep.queue.Job { command: .Some(2), ..job.clone() })? is .Some(_)
+    assert of(sources, skep.queue.Job { command: .Some(2), folder: "/b", ..job.clone() })? is .None
+    let said = try { "${known(skep.Sources {})?.len()}" } catch { skep.store.BadFile.Unusable { path, .. } => path }
+    assert said == "XDG_STATE_HOME"
+}

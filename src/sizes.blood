@@ -1,0 +1,100 @@
+namespace skep.sizes
+
+@derive(Copy, Eq, std.Json)
+pub struct Run { peak: skep.Bytes, asked: skep.Bytes, killed: bool, seconds: u64, ended: u64 }
+
+/// What one command used in its last runs, the newest first.
+@derive(Eq, std.Json)
+pub struct Size { program: str, project: str, command: u64, runs: std.Vec<Run> }
+
+pub fn Size.peak(size: Size) -> skep.Bytes {
+    let most = skep.Bytes.kib(0)
+    for run in size.runs { if run.peak > most { most = run.peak } }
+    most
+}
+
+pub fn Size.killed_at(size: Size) -> Option<skep.Bytes> {
+    let killed: Option<skep.Bytes> = .None
+    let lived: Option<skep.Bytes> = .None
+    for run in size.runs {
+        if run.killed { killed = larger(killed, run.asked) } else { lived = larger(lived, run.asked) }
+    }
+    if killed is .Some(at) { if lived is .Some(more) { if more > at { return .None } } }
+    killed
+}
+
+fn larger(known: Option<skep.Bytes>, other: skep.Bytes) -> Option<skep.Bytes> {
+    if known is .Some(size) { if size >= other { return known } }
+    .Some(other)
+}
+
+/// A quarter more than the most it used, or half more than what it was killed at, in steps of 256 MiB.
+pub fn Size.suggestion(size: Size) -> skep.Bytes {
+    let enough = size.peak().count / 4 * 5
+    if size.killed_at() is .Some(at) { enough = std.num.max(enough, at.count / 2 * 3) }
+    let step = 256u64 << 20
+    let steps = enough / step + if enough % step == 0 { 0 } else { 1 }
+    skep.Bytes { count: std.num.max(steps, 1) * step }
+}
+
+pub fn Size.advice(size: Size, asked: skep.Bytes) -> Option<str> {
+    let suggestion = size.suggestion()
+    if size.killed_at() is .Some(at) {
+        if asked <= at { return .Some("this command was killed at ${at}, --ram ${suggestion.as_option()} may be enough") }
+    }
+    if asked.count / 2 < suggestion.count { return .None }
+    .Some("this command used ${size.peak()} at most in its last ${runs(size.runs.len())}, --ram ${suggestion.as_option()} would do")
+}
+
+pub fn runs(count: u64) -> str { "${count} run${if count == 1 { "" } else { "s" }}" }
+
+pub fn record(sources: skep.Sources, job: skep.queue.Job, run: Run) needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let .Some(command) = job.command else { return () }
+    let project = project(job.folder)
+    skep.store.update(folder(sources)?, "sizes", std.Vec.new<Size>(), { mut sizes =>
+        let runs = std.Vec.new<Run>()
+        runs.push(run)
+        let others = std.Vec.new<Size>()
+        for size in sizes {
+            if size.command != command || size.project != project { others.push(size.clone()); continue }
+            for index in 0..std.num.min(size.runs.len(), 9) { runs.push(size.runs[index]) }
+        }
+        sizes.clear()
+        sizes.push(Size { program: job.program.clone(), project: project.clone(), command, runs: runs.clone() })
+        for index in 0..std.num.min(others.len(), 299) { sizes.push(others[index].clone()) }
+    })?
+}
+
+pub fn known(sources: skep.Sources) -> std.Vec<Size> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    skep.store.read(folder(sources)?, "sizes", std.Vec.new<Size>())?
+}
+
+pub fn of(sources: skep.Sources, job: skep.queue.Job) -> Option<Size> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let project = project(job.folder)
+    for size in known(sources)? { if job.command == .Some(size.command) && size.project == project { return .Some(size.clone()) } }
+    .None
+}
+
+fn folder(sources: skep.Sources) -> str fails { skep.store.BadFile } {
+    match sources.state {
+        .Some(state) => "${state}/skep",
+        .None => fail skep.store.BadFile.Unusable { path: "XDG_STATE_HOME", why: "neither it nor HOME is set" },
+    }
+}
+
+/// The folder in the main checkout that a folder in a worktree stands for.
+pub fn project(folder: str) -> str needs { std.sys.Fs } {
+    let root = folder.clone()
+    loop {
+        if main_checkout(root) is .Some(main) { return "${main}${folder[root.len..folder.len]}" }
+        let above = std.text.rsplit_once(root, "/") catch { std.NotFound { .. } => return folder.clone() }
+        root = above.before.clone()
+    }
+}
+
+fn main_checkout(root: str) -> Option<str> needs { std.sys.Fs } {
+    let link = std.sys.Fs.read_text("${root}/.git") catch { _ => return .None }
+    if !link.starts_with("gitdir: ") { return .None }
+    let ends = std.text.split_once(link[8..link.len], "/.git/worktrees/") catch { std.NotFound { .. } => return .None }
+    .Some(ends.before.clone())
+}

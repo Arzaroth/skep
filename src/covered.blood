@@ -24,7 +24,9 @@ fn checks() needs { std.sys.Host, skep.machine.LibcDisks } fails { skep.BadSize,
     skep.machine.time_spent_waiting_for_a_disk_is_idle()
     skep.settings.durations_have_a_unit()?
     skep.settings.a_home_folder_is_filled_in()
-    for number in 0..17 {
+    skep.sizes.suggests_the_largest_peak_with_a_quarter_more()
+    skep.sizes.suggests_more_after_a_kill_until_a_larger_run_lives()
+    for number in 0..19 {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         match number {
@@ -44,6 +46,8 @@ fn checks() needs { std.sys.Host, skep.machine.LibcDisks } fails { skep.BadSize,
             13 => skep.settings.every_setting_is_read(tmp)?,
             14 => skep.settings.a_mistake_in_the_file_is_an_error_that_names_it(tmp)?,
             15 => skep.settings.a_reservation_counts_until_it_ends(tmp)?,
+            16 => skep.sizes.a_worktree_shares_the_sizes_of_its_repository(tmp)?,
+            17 => skep.sizes.keeps_the_newest_runs_of_the_newest_commands(tmp)?,
             _ => provide { skep.checks.SomeDisks } { skep.checks.a_disk_is_named_after_its_shortest_folder(tmp)? },
         }
     }
