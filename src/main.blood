@@ -1,19 +1,110 @@
 namespace skep
 
-pub fn describe(sources: Sources, folder: str) -> str needs { std.sys.Fs, std.sys.Process, skep.machine.Disks } fails { skep.store.BadFile } {
-    let memory = skep.machine.memory(sources)?
-    let text = "CPU   ${skep.room.threads(skep.machine.threads(sources)?.len()).replace("processor ", "")}\n"
-    text = "${text}RAM   ${memory.free} free of ${memory.total}\n"
-    text = "${text}Disk  ${skep.machine.Disks.space(folder)?.free} free\n"
-    let gpus = skep.machine.gpus(sources)?
-    for gpu in gpus { text = "${text}GPU   ${gpu.vram_free} free of ${gpu.vram_total} (${gpu.name})\n" }
-    text
+/// The places on this machine, from its environment.
+fn here() -> Sources needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let home = std.sys.Env.var("HOME")
+    Sources {
+        program: std.sys.Process.self_path() ?? "skep",
+        runtime: if std.sys.Env.var("XDG_RUNTIME_DIR") is .Some(folder) { .Some(folder.clone()) } else { session_folder() },
+        state: folder_of("XDG_STATE_HOME", home, ".local/state"),
+        settings: if folder_of("XDG_CONFIG_HOME", home, ".config") is .Some(folder) { .Some("${folder}/skep/config.toml") } else { .None },
+        home,
+    }
 }
 
-pub fn run() needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, skep.machine.Disks } fails { skep.store.BadFile, std.sys.IoError } {
-    std.sys.Stdio.write_out(describe(Sources {}, ".")?)?
+fn folder_of(name: str, home: Option<str>, usual: str) -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var(name) is .Some(folder) { return .Some(folder.clone()) }
+    if home is .Some(home) { .Some("${home}/${usual}") } else { .None }
 }
 
-pub fn main() needs { std.sys.Host } fails { skep.store.BadFile, std.sys.IoError } {
-    provide { skep.machine.Disks.Live, skep.machine.LibcDisks } { run()? }
+/// Where systemd keeps the session of this user, for a shell that was not told.
+fn session_folder() -> Option<str> needs { std.sys.Fs } {
+    let status = std.sys.Fs.read_text("/proc/self/status") catch { _ => return .None }
+    for line in std.text.lines(status) {
+        if line.starts_with("Uid:") {
+            let ids = std.text.split_whitespace(line)
+            let folder = "/run/user/${ids[1]}"
+            let is_there = std.sys.Fs.exists(folder) ?? false
+            return if is_there { .Some(folder) } else { .None }
+        }
+    }
+    .None
+}
+
+pub fn run(words: std.Vec<str>) -> u8 needs { std.sys.Host, skep.machine.Disks, skep.enter.LibcThreads, std.sys.ProcSys } {
+    let sources = here()
+    let is_inner = words.len() > 0 && words[0].starts_with("__")
+    let outcome = try {
+        if is_inner { inner(words, sources)? } else {
+            let action = skep.cli.parse(words) catch { usage => return cli.report(usage) }
+            skep.cli.act(action, sources)?
+        }
+    } catch { skep.cli.Failure { text, code } => { skep.run.say(text); return code } }
+    match outcome {
+        .Reply { text, code } => {
+            if text != "" { std.sys.Stdio.write_out("${text}\n") ?? () }
+            code
+        },
+        .Become { next } => become(next),
+    }
+}
+
+/// What skep asks of itself: `__enter` inside a job, `__watch` and `__follow` beside it.
+fn inner(words: std.Vec<str>, sources: Sources) -> skep.cli.Outcome needs { std.sys.Host, skep.enter.LibcThreads } fails { skep.cli.Failure } {
+    let done: skep.cli.Outcome = .Reply { text: "", code: 0 }
+    try {
+        if words.len() == 2 && words[0] == "__watch" {
+            skep.enter.watch(sources, std.num.parse_u32(words[1]) ?? 0)?
+            return done
+        }
+        if words.len() == 2 && words[0] == "__follow" {
+            skep.enter.follow(sources, words[1])?
+            return done
+        }
+        let threads = std.Vec.new<u64>()
+        let at = 1u64
+        if words.len() > 2 && words[1] == "--threads" {
+            for thread in std.text.split(words[2], ",") { threads.push(std.num.parse_u64(thread) ?? 18446744073709551615) }
+            at = 3
+        }
+        if words[0] != "__enter" || words.len() < at + 2 || words[at] != "--" { fail skep.run.Refused { why: "`${words[0]}` is only for skep itself" } }
+        let command = std.Vec.new<str>()
+        for index in at + 1..words.len() { command.push(words[index].clone()) }
+        .Become { next: skep.enter.enter(sources, threads, command) }
+    } catch {
+        skep.run.Refused { why } => fail skep.cli.Failure { text: why, code: 2 },
+        skep.store.BadFile.Unusable { path, why } => fail skep.cli.Failure { text: "${path}: ${why}", code: 2 },
+    }
+}
+
+/// Replaces this process. Like a shell, it hands a file without a `#!` line to `sh`.
+fn become(next: skep.run.Next) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.ProcSys } {
+    let program = next.words[0]
+    let .Some(path) = std.sys.which(program, .AllowScripts) else {
+        skep.run.say("${program}: it cannot be found")
+        return 125
+    }
+    try {
+        let env = std.sys.Env.snapshot()
+        for (name, value) in next.env { env = std.sys.EnvMap.set(move env, name, value)? }
+        std.sys.exec_replace(path, next.words, env) catch {
+            std.os.Errno { code: 8 } => {
+                let words = ["sh", path.clone()].to_vec()
+                for index in 1..next.words.len() { words.push(next.words[index].clone()) }
+                std.sys.exec_replace("/bin/sh", words, env)?
+            },
+            std.os.Errno { code } => fail std.os.Errno { code },
+        }
+    } catch {
+        std.os.Errno { code } => skep.run.say("${program}: it cannot be started (error ${code})"),
+        std.Malformed { .. } => skep.run.say("${program}: its environment cannot be set"),
+    }
+    125
+}
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    let raw = std.Vec.new<std.bytes.Bytes>()
+    while std.sys.Env.arg_bytes(raw.len()) is .Some(word) { raw.push(word.clone()) }
+    let words = cli.decode_words(raw) catch { _ => { skep.run.say("the command is not UTF-8"); return 2 } }
+    provide { skep.machine.Disks.Live, skep.machine.LibcDisks, skep.enter.LibcThreads, std.sys.ProcSys } { run(words) }
 }

@@ -1,5 +1,6 @@
 namespace skep.machine
 
+@derive(Eq, std.Json)
 pub struct Gpu { id: str, name: str, vram_total: skep.Bytes, vram_free: skep.Bytes }
 
 @derive(Copy, Eq)

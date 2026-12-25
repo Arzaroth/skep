@@ -1,0 +1,115 @@
+namespace skep.cli
+
+/// A size on the command line, like 512M or 8G.
+@derive(Copy, Eq)
+pub struct Size { bytes: skep.Bytes }
+
+impl cli.Value for Size {
+    fn kind() -> cli.Kind { cli.Kind.One }
+    fn read(move texts: std.Vec<str>) -> Self fails { cli.ValueError } {
+        let text = if texts.len() == 0 { "" } else { texts[texts.len() - 1].clone() }
+        let bytes = skep.Bytes.from_text(text) catch { skep.BadSize.NotASize { text } => fail cli.ValueError { text, expected: "a size like 512M or 8G" } }
+        Size { bytes }
+    }
+    fn choices() -> std.Vec<str> { std.Vec.new() }
+}
+
+/// A time on the command line, like 90s or 2h.
+@derive(Copy, Eq)
+pub struct Time { seconds: u64 }
+
+impl cli.Value for Time {
+    fn kind() -> cli.Kind { cli.Kind.One }
+    fn read(move texts: std.Vec<str>) -> Self fails { cli.ValueError } {
+        let text = if texts.len() == 0 { "" } else { texts[texts.len() - 1].clone() }
+        let seconds = skep.settings.duration(text) catch { skep.settings.BadSetting.Wrong { .. } => fail cli.ValueError { text: text.clone(), expected: "a duration like 90s, 30m, 2h or 7d" } }
+        Time { seconds }
+    }
+    fn choices() -> std.Vec<str> { std.Vec.new() }
+}
+
+@derive(cli.Command)
+pub struct Machine {
+    @cli.Command(help: "Folder whose disk to measure", default: ".")
+    path: str,
+    @cli.Command(help: "Print exact bytes for programs")
+    json: bool,
+}
+
+@derive(cli.Command)
+pub struct Fits {
+    @cli.Command(default: "0k")
+    ram: Size,
+    @cli.Command(help: "Memory needed on a single GPU", default: "0k")
+    vram: Size,
+    @cli.Command(default: "0k")
+    disk: Size,
+    @cli.Command(help: "Folder the job writes to", default: ".")
+    path: str,
+    @cli.Command(help: "Print exact bytes for programs")
+    json: bool,
+}
+
+@derive(cli.Command)
+pub struct Run {
+    @cli.Command(help: "Memory the command may use at most")
+    ram: Size,
+    @cli.Command(help: "Memory needed on a single GPU", default: "0k")
+    vram: Size,
+    @cli.Command(help: "Disk the command will fill", default: "0k")
+    disk: Size,
+    @cli.Command(help: "Folder it fills", default: ".")
+    path: str,
+    @cli.Command(help: "Processor threads to use, kept apart from the jobs that also ask for some", default: "0")
+    cpus: u64,
+    @cli.Command(help: "Run with no other job beside it, for a measurement")
+    alone: bool,
+    @cli.Command(help: "Give up with 75 after this long, like 90s, 30m or 2h")
+    max_wait: Option<Time>,
+    @cli.Command(positional: true, help: "What to run, after `--`")
+    command: std.Vec<str>,
+}
+
+@derive(cli.Command)
+pub struct Shown {
+    @cli.Command(help: "Print exact bytes for programs")
+    json: bool,
+}
+
+@derive(cli.Command)
+pub struct Reserve {
+    @cli.Command(long: "for", help: "How long, like 90s, 30m or 2h")
+    time: Time,
+    @cli.Command(help: "Keep only this much RAM free, on top of what always stays free", default: "0k")
+    ram: Size,
+    @cli.Command(help: "Keep only this much memory free on each GPU", default: "0k")
+    vram: Size,
+    @cli.Command(help: "Keep only this many processor threads", default: "0")
+    cpus: u64,
+}
+
+@derive(cli.Command)
+@cli.Command(name: "skep", about: "Share the machines you own between the agents working on them")
+pub enum Action {
+    /// Show what this machine has free
+    Machine(Machine),
+    /// Say whether a job would fit now, exiting with 1 when it would not
+    Fits(Fits),
+    /// Wait until a command fits, then run it with that much memory at most
+    Run(Run),
+    /// List the jobs that run and wait on this machine
+    Queue(Shown),
+    /// Keep the machine, or part of it, for its owner
+    Reserve(Reserve),
+    /// Give a reserved machine back to the jobs
+    Release,
+    /// Show how much RAM past jobs used and what to ask for next time
+    Sizes(Shown),
+}
+
+pub enum Outcome {
+    Reply { text: str, code: u8 },
+    Become { next: skep.run.Next },
+}
+
+pub struct Failure { text: str, code: u8 }

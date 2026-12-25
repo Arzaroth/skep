@@ -1,0 +1,197 @@
+namespace skep.cli
+
+/// What a command line asks for. A command to run has to come after `--`, so that an option meant
+/// for it is never taken by skep.
+pub fn parse(args: std.Vec<str>) -> Action fails { cli.Usage } {
+    let action = cli.parse_versioned<Action>("skep", version(), args)?
+    if action is .Run(run) {
+        let after = 0u64
+        for index in 0..args.len() { if args[index] == "--" { after = args.len() - index - 1; break } }
+        if run.command.len() == 0 || run.command.len() != after { fail cli.refuse("the command goes after `--`, like `skep run --ram 2G -- make`") }
+    }
+    action
+}
+
+pub fn version() -> str { "0.3.0" }
+
+pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, skep.machine.Disks } fails { Failure } {
+    try {
+        match action {
+            .Machine(asked) => reply(machine(asked, sources)?),
+            .Fits(asked) => fits(asked, sources)?,
+            .Run(asked) => run(asked, sources)?,
+            .Queue(asked) => reply(queue(asked.json, sources)?),
+            .Reserve(asked) => {
+                let kept = skep.settings.Reservation { until: std.u64.saturating_add(skep.settings.now(), asked.time.seconds), ram: asked.ram.bytes, vram: asked.vram.bytes, cpus: asked.cpus }
+                skep.settings.reserve(sources, .Some(kept))?
+                reply("kept ${owned(kept)}")
+            },
+            .Release => {
+                let kept = skep.settings.reservation(sources)?
+                skep.settings.reserve(sources, .None)?
+                reply(if kept is .Some(_) { "given back to the jobs" } else { "nothing was reserved" })
+            },
+            .Sizes(asked) => reply(sizes(asked.json, sources)?),
+        }
+    } catch {
+        skep.store.BadFile.Unusable { path, why } => fail Failure { text: "${path}: ${why}", code: 2 },
+        Failure { text, code } => fail Failure { text, code },
+    }
+}
+
+fn reply(text: str) -> Outcome { .Reply { text: text.clone(), code: 0 } }
+
+@derive(std.Json)
+struct ShownMachine { threads: u64, ram_total: skep.Bytes, ram_free: skep.Bytes, disk_free: skep.Bytes, gpus: std.Vec<skep.machine.Gpu>, reserved: Option<skep.settings.Reservation>, held: std.Vec<skep.holders.Holder> }
+
+fn machine(asked: Machine, sources: skep.Sources) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { skep.store.BadFile } {
+    let memory = skep.machine.memory(sources)?
+    let all = ShownMachine {
+        threads: skep.machine.threads(sources)?.len(),
+        ram_total: memory.total,
+        ram_free: memory.free,
+        disk_free: skep.machine.Disks.space(asked.path)?.free,
+        gpus: skep.machine.gpus(sources)?,
+        reserved: skep.settings.reservation(sources)?,
+        held: skep.holders.holders(sources),
+    }
+    if asked.json { return std.json.encode(all) }
+    let text = "CPU   ${all.threads} threads\nRAM   ${all.ram_free} free of ${all.ram_total}\nDisk  ${all.disk_free} free"
+    for gpu in all.gpus { text = "${text}\nGPU   ${gpu.vram_free} free of ${gpu.vram_total} (${skep.printable(gpu.name)})" }
+    if all.reserved is .Some(kept) { text = "${text}\nKept  ${owned(kept)}" }
+    if all.held.len() > 0 { text = "${text}\nHeld  ${skep.holders.describe(all.held)}" }
+    text
+}
+
+fn owned(kept: skep.settings.Reservation) -> str needs { std.sys.Clock } {
+    let parts = std.Vec.new<str>()
+    if kept.is_whole() { parts.push("the whole machine") }
+    if kept.ram.count > 0 { parts.push("${kept.ram} of RAM") }
+    if kept.vram.count > 0 { parts.push("${kept.vram} of VRAM") }
+    if kept.cpus > 0 { parts.push(skep.room.threads(kept.cpus)) }
+    "${std.text.join(parts, ", ")} for its owner, for ${skep.room.left(kept.left(skep.settings.now()))}"
+}
+
+@derive(std.Json)
+struct ShownFits { fits: bool, short: std.Vec<skep.room.Shortfall>, reserved_for: Option<u64> }
+
+fn fits(asked: Fits, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { skep.store.BadFile } {
+    let kept = skep.settings.kept(sources)?
+    let free = skep.room.Amounts { ram: skep.machine.memory(sources)?.free, disk: skep.machine.Disks.space(asked.path)?.free }
+    for gpu in skep.machine.gpus(sources)? { if gpu.vram_free > free.vram { free.vram = gpu.vram_free } }
+    let short = skep.room.shortfalls(skep.room.Amounts { ram: asked.ram.bytes, vram: asked.vram.bytes, disk: asked.disk.bytes }, free, kept.amounts)
+    let does_fit = short.len() == 0 && kept.closed_for is .None
+    let code: u8 = if does_fit { 0 } else { 1 }
+    if asked.json { return .Reply { text: std.json.encode(ShownFits { fits: does_fit, short, reserved_for: kept.closed_for }), code } }
+    if does_fit { return reply("fits") }
+    let lines = std.Vec.new<str>()
+    if kept.closed_for is .Some(time) { lines.push("its owner keeps the machine for ${skep.room.left(time)}") }
+    for one in short { lines.push("${one.resource}: wants ${one.wanted}, ${one.free} free, ${one.kept} kept back") }
+    .Reply { text: std.text.join(lines, "\n"), code }
+}
+
+fn run(asked: Run, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, skep.machine.Disks } fails { Failure } {
+    let request = skep.run.Request {
+        ram: asked.ram.bytes,
+        vram: asked.vram.bytes,
+        disk: asked.disk.bytes,
+        path: asked.path.clone(),
+        cpus: asked.cpus,
+        alone: asked.alone,
+        max_wait: if asked.max_wait is .Some(time) { .Some(time.seconds) } else { .None },
+        command: asked.command.clone(),
+    }
+    let started = skep.run.start(request, sources) catch {
+        skep.run.Refused { why } => fail Failure { text: why, code: 125 },
+        skep.store.BadFile.Unusable { path, why } => fail Failure { text: "${path}: ${why}", code: 125 },
+    }
+    match started {
+        .Ready { next } => .Become { next: next.clone() },
+        .WaitedTooLong { why } => fail Failure { text: why.clone(), code: 75 },
+    }
+}
+
+struct Listed { entry: skep.queue.Entry, ram_used: skep.Bytes, waits_for: std.Vec<skep.room.Reason> }
+
+fn queue(is_json: bool, sources: skep.Sources) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { skep.store.BadFile } {
+    let all = skep.queue.update(sources, { mut entries =>
+        let jobs = std.Vec.new<skep.queue.Job>()
+        for entry in entries { jobs.push(entry.job.clone()) }
+        let seen = skep.run.look(jobs, sources)?
+        let found = std.Vec.new<Listed>()
+        for entry in entries {
+            let waits_for = if entry.job.running { std.Vec.new<skep.room.Reason>() } else {
+                skep.room.verdict(entry.job, jobs, seen.room, skep.settings.now(), { other => skep.run.used(sources, other, seen) }).reasons.clone()
+            }
+            found.push(Listed { entry: entry.clone(), ram_used: skep.queue.ram_used(sources, entry.job), waits_for })
+        }
+        found
+    })?
+    let texts = std.Vec.new<str>()
+    for one in all { texts.push(if is_json { one.json() } else { one.line() }) }
+    if is_json { return "[${std.text.join(texts, ",")}]" }
+    if texts.len() == 0 { "nothing runs or waits" } else { std.text.join(texts, "\n") }
+}
+
+fn Listed.json(one: Listed) -> str {
+    let reasons = std.Vec.new<str>()
+    for reason in one.waits_for { reasons.push(reason.json()) }
+    let job = std.json.encode(one.entry)
+    "${job[0..job.len - 1]},\"ram_used\":${one.ram_used.count},\"waits_for\":[${std.text.join(reasons, ",")}]}"
+}
+
+fn place(behind: Option<u32>) -> str { if behind is .Some(pid) { ",\"behind\":${pid}" } else { "" } }
+
+fn skep.room.Reason.json(reason: skep.room.Reason) -> str {
+    match reason {
+        .Short { short, behind } => {
+            let text = std.json.encode(short)
+            "{\"reason\":\"short\",${text[1..text.len - 1]}${place(behind)}}"
+        },
+        .Threads { wanted, free, behind } => "{\"reason\":\"threads\",\"wanted\":${wanted},\"free\":${free}${place(behind)}}",
+        .WantsAlone { jobs } => "{\"reason\":\"wants_alone\",\"jobs\":${std.json.encode(jobs)}}",
+        .BehindAlone { job } => "{\"reason\":\"behind_alone\",\"job\":${job}}",
+        .Reserved { seconds } => "{\"reason\":\"reserved\",\"seconds\":${seconds}}",
+    }
+}
+
+fn Listed.line(one: Listed) -> str needs { std.sys.Clock } {
+    let job = one.entry.job
+    let detail = if job.ended { "${one.ram_used} still used by what it left running" } else if job.running { using(one) } else if one.waits_for.len() == 0 { "about to start" } else { "needs ${skep.room.explain(one.waits_for)}" }
+    let age = if job.since is .Some(since) { skep.room.age(std.u64.saturating_sub(skep.settings.now(), since)) } else { "?" }
+    "${left_of("${job.pid}", 8)} ${left_of(job.state(), 7)}  ${right_of(age, 4)}  ${skep.printable("${job.program} in ${job.folder}")}: ${detail}"
+}
+
+fn using(one: Listed) -> str {
+    let job = one.entry.job
+    let text = "${one.ram_used} used of ${job.ram} of RAM"
+    if job.vram.count > 0 { text = "${text}, ${job.vram} of VRAM" }
+    if job.disk.count > 0 { text = "${text}, ${job.disk} of disk" }
+    if job.cpus > 0 { text = "${text}, ${skep.room.threads(job.cpus)}" }
+    if job.alone { "${text}, alone" } else { text }
+}
+
+fn left_of(text: str, width: u64) -> str { "${text}${" ".repeat(std.u64.saturating_sub(width, text.len))}" }
+
+fn right_of(text: str, width: u64) -> str { "${" ".repeat(std.u64.saturating_sub(width, text.len))}${text}" }
+
+@derive(std.Json)
+struct ShownSize { size: skep.sizes.Size, suggestion: skep.Bytes }
+
+fn sizes(is_json: bool, sources: skep.Sources) -> str needs { std.sys.Fs, std.sys.Clock } fails { skep.store.BadFile } {
+    let known = skep.sizes.known(sources)?
+    if is_json {
+        let all = std.Vec.new<ShownSize>()
+        for size in known { all.push(ShownSize { size: size.clone(), suggestion: size.suggestion() }) }
+        return std.json.encode(all)
+    }
+    if known.len() == 0 { return "no job has ended yet" }
+    let lines = std.Vec.new<str>()
+    for size in known {
+        let ended = if size.runs.len() > 0 { size.runs[0].ended } else { skep.settings.now() }
+        let age = skep.room.age(std.u64.saturating_sub(skep.settings.now(), ended))
+        let killed = if size.killed_at() is .Some(at) { ", killed at ${at}" } else { "" }
+        lines.push("${right_of(age, 4)} ago  ${skep.printable("${size.program} in ${size.project}")}: ${size.peak()} at most in ${skep.sizes.runs(size.runs.len())}${killed}, try --ram ${size.suggestion().as_option()}")
+    }
+    std.text.join(lines, "\n")
+}

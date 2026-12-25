@@ -1,0 +1,112 @@
+namespace skep.checks
+
+/// The answer of one command line and the code it ends with.
+fn skep_says(sources: skep.Sources, line: str) -> str needs { std.sys.Host } {
+    let words = std.text.split(line, " ")
+    provide { RoomyDisks, std.sys.Stdio.Capture } {
+        try {
+            match skep.cli.act(skep.cli.parse(words)?, sources)? {
+                .Reply { text, code } => if code == 0 { text.clone() } else { "${code}: ${text}" },
+                .Become { next } => std.text.join(next.words, " "),
+            }
+        } catch {
+            skep.cli.Failure { text, code } => "${code}: ${text}",
+            usage => "usage: ${usage.message}",
+        }
+    }
+}
+
+pub fn shows_what_is_free(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError } {
+    let sources = host(tmp)?
+    assert skep_says(sources, "machine") == "CPU   8 threads\nRAM   12 GiB free of 64 GiB\nDisk  60 GiB free\nGPU   8 GiB free of 16 GiB (Card)"
+    let text = skep_says(sources, "machine --json")
+    for part in ["\"threads\":8", "\"ram_total\":68719476736", "\"ram_free\":12884901888", "\"disk_free\":64424509440", "\"vram_free\":8589934592", "\"id\":\"GPU-1\"", "\"reserved\":null", "\"held\":[]"] { assert text.contains(part) }
+    write(tmp, "cgroup/a.service/memory.stat", "anon 3221225472\nshmem 0\n")?
+    write(tmp, "cgroup/a.service/cgroup.procs", "5\n")?
+    write(tmp, "proc/5/comm", "a\n")?
+    assert skep_says(sources, "machine").ends_with("\nHeld  a 3 GiB")
+    write(tmp, "meminfo", "")?
+    assert skep_says(sources, "machine").starts_with("2: ") && skep_says(sources, "machine").ends_with("/meminfo: no memory totals")
+}
+
+pub fn a_job_that_does_not_fit_says_why(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError } {
+    let sources = host(tmp)?
+    assert skep_says(sources, "fits --ram 8G --vram 7G") == "fits"
+    assert skep_says(sources, "fits --ram 9G --vram 8G") == "1: RAM: wants 9 GiB, 12 GiB free, 4 GiB kept back\nVRAM: wants 8 GiB, 8 GiB free, 512 MiB kept back"
+    let text = skep_says(sources, "fits --ram 9G --json")
+    for part in ["1: {", "\"fits\":false", "\"resource\":\"RAM\"", "\"wanted\":9663676416", "\"reserved_for\":null"] { assert text.contains(part) }
+}
+
+pub fn the_queue_says_what_runs_and_why_the_rest_waits(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError } {
+    let sources = host(tmp)?
+    assert skep_says(sources, "queue") == "nothing runs or waits" && skep_says(sources, "queue --json") == "[]"
+    let now = skep.settings.now()
+    for pid in [42u32, 43, 44] { process(tmp, pid, "S", 7)? }
+    uses(tmp, 42, 2 << 30)?
+    let jobs = "[{\"folder\":\"/work/a\",\"pid\":42,\"program\":\"train\",\"ram\":6442450944,\"running\":true,\"since\":${now - 7200},\"started\":7,\"vram\":4294967296},{\"folder\":\"/work/b\\u001b[31m\\n\",\"pid\":43,\"program\":\"cargo\",\"ram\":9663676416,\"running\":false,\"since\":${now - 180},\"started\":7,\"vram\":0,\"colour\":1},{\"alone\":true,\"cpus\":1,\"disk\":1073741824,\"disk_on\":{\"device\":\"a\",\"folder\":\"/\"},\"folder\":\"/work/c\",\"pid\":44,\"program\":\"npm\",\"ram\":1073741824,\"running\":true,\"since\":${now - 200000},\"started\":7,\"vram\":0}]"
+    queued(tmp, jobs)?
+    let lines = std.text.lines(skep_says(sources, "queue"))
+    assert lines[0] == "42       running    2h  train in /work/a: 2 GiB used of 6 GiB of RAM, 4 GiB of VRAM"
+    assert lines[1] == "43       waiting    3m  cargo in /work/b?[31m?: needs job 44, which runs alone, to end and 9 GiB of RAM (7 GiB left after the jobs before it, 4 GiB kept back)"
+    assert lines[2] == "44       running    2d  npm in /work/c: 0 KiB used of 1 GiB of RAM, 1 GiB of disk, 1 processor thread, alone"
+    let text = skep_says(sources, "queue --json")
+    for part in ["\"ram_used\":2147483648,\"waits_for\":[]", "\"colour\":1", "{\"reason\":\"behind_alone\",\"job\":44}", "{\"reason\":\"short\",\"resource\":\"RAM\",\"wanted\":9663676416,\"free\":7516192768,\"kept\":4294967296}"] { assert text.contains(part) }
+
+    process(tmp, 45, "S", 7)?
+    std.sys.Fs.remove_tree("${tmp.path()}/proc/42")?
+    queued(tmp, "[{\"pid\":42,\"started\":7,\"ram\":1,\"vram\":0,\"running\":true,\"watcher\":[45,7]},{\"pid\":43,\"started\":7,\"ram\":1,\"vram\":0,\"running\":false}]")?
+    assert skep_says(sources, "queue") == "42       ended       ?  ? in ?: 0 KiB still used by what it left running\n43       waiting     ?  ? in ?: about to start"
+}
+
+pub fn every_reason_can_be_read_by_a_program() {
+    let short = skep.room.Shortfall { resource: "disk", wanted: skep.Bytes.kib(1), free: skep.Bytes.kib(0), kept: skep.Bytes.kib(0) }
+    let cases = [
+        (skep.room.Reason.Short { short, behind: .Some(4) }, "{\"reason\":\"short\",\"resource\":\"disk\",\"wanted\":1024,\"free\":0,\"kept\":0,\"behind\":4}"),
+        (skep.room.Reason.Threads { wanted: 2, free: 1, behind: .Some(3) }, "{\"reason\":\"threads\",\"wanted\":2,\"free\":1,\"behind\":3}"),
+        (skep.room.Reason.WantsAlone { jobs: [1u32, 2].to_vec() }, "{\"reason\":\"wants_alone\",\"jobs\":[1,2]}"),
+        (skep.room.Reason.Reserved { seconds: 5 }, "{\"reason\":\"reserved\",\"seconds\":5}"),
+    ]
+    for (reason, wanted) in cases { assert reason.json() == wanted }
+}
+
+pub fn the_owner_keeps_the_machine_for_a_while(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError } {
+    let sources = host(tmp)?
+    assert skep_says(sources, "release") == "nothing was reserved"
+    assert skep_says(sources, "reserve --for 2h") == "kept the whole machine for its owner, for 2h"
+    assert skep_says(sources, "fits --ram 1G") == "1: its owner keeps the machine for 2h"
+    assert skep_says(sources, "machine").ends_with("\nKept  the whole machine for its owner, for 2h")
+    assert skep_says(sources, "release") == "given back to the jobs"
+    assert skep_says(sources, "reserve --for=30m --ram=6G --vram=1G --cpus=6") == "kept 6 GiB of RAM, 1 GiB of VRAM, 6 processor threads for its owner, for 30m"
+    assert skep_says(sources, "fits --ram 2G") == "fits" && skep_says(sources, "fits --ram 3G").starts_with("1: RAM: ")
+}
+
+pub fn past_jobs_say_what_to_ask_for(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError } {
+    let sources = host(tmp)?
+    assert skep_says(sources, "sizes") == "no job has ended yet"
+    write(tmp, "state/skep/sizes.json", "[{\"program\":\"make\",\"project\":\"/a\",\"command\":1,\"runs\":[{\"peak\":3221225472,\"asked\":8589934592,\"killed\":true,\"seconds\":1,\"ended\":${skep.settings.now() - 60}}]},{\"program\":\"b\",\"project\":\"/b\",\"command\":2,\"runs\":[]}]")?
+    let lines = std.text.lines(skep_says(sources, "sizes"))
+    assert lines[0] == "  1m ago  make in /a: 3 GiB at most in 1 run, killed at 8 GiB, try --ram 12G"
+    assert lines[1] == "  0s ago  b in /b: 0 KiB at most in 0 runs, try --ram 256M"
+    let text = skep_says(sources, "sizes --json")
+    assert text.contains("\"suggestion\":12884901888") && text.contains("\"peak\":3221225472")
+    write(tmp, "state/skep/sizes.json", "[{")?
+    assert skep_says(sources, "sizes").contains("/sizes.json: ")
+}
+
+pub fn a_command_line_that_could_be_misread_is_refused(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError } {
+    let sources = host(tmp)?
+    for line in ["run --ram 1G make", "run --ram 1G", "run --ram 1G --", "run -- make", "run --ram 1G make -- all", "run --ram lots -- make", "run --ram 1G --max-wait=90 -- make", "run --ram 1G --max-wait=1.5h -- make", "reserve", "fits --ram", "nope"] {
+        assert skep_says(sources, line).starts_with("usage: ")
+    }
+    for line in ["run --ram 0k -- make", "run --ram 1G -- /nonexistent/make"] { assert skep_says(sources, line).starts_with("125: ") }
+    let command = "run --ram 1G --max-wait 0s -- ${tmp.path()}/bin/make -- --ram x"
+    assert skep_says(sources, command).ends_with(" __enter -- ${tmp.path()}/bin/make -- --ram x")
+    write(tmp, "meminfo", memory_free(4))?
+    assert skep_says(sources, command).starts_with("75: gave up waiting for 1 GiB of RAM")
+}
+
+pub fn an_unusual_name_cannot_hide_the_rest(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError } {
+    let sources = host(tmp)?
+    script(tmp, "nvidia-smi", "case $1 in *gpu=*) printf '16384, 8192, GPU-1, Ca\\033[2Krd\\n' ;; esac")?
+    assert skep_says(sources, "machine").ends_with("(Ca?[2Krd)") && skep.printable("\u{7f}\u{85}\u{e9}") == "??\u{e9}"
+}

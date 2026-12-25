@@ -13,6 +13,7 @@ pub fn keep_free() -> Amounts {
     Amounts { ram: skep.Bytes.gib(4), vram: skep.Bytes.mib(512), disk: skep.Bytes.gib(20) }
 }
 
+@derive(Eq, std.Json)
 pub struct Shortfall { resource: str, wanted: skep.Bytes, free: skep.Bytes, kept: skep.Bytes }
 
 pub fn shortfalls(job: Amounts, free: Amounts, keep: Amounts) -> std.Vec<Shortfall> {

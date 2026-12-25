@@ -2,8 +2,8 @@ namespace skep.covered
 
 /// Runs the checks as a program, since `blood test` builds without line information. It links the
 /// real program without running it, so that code no check reaches still counts.
-fn checks() needs { std.sys.Host, skep.machine.LibcDisks, skep.enter.LibcThreads } fails { skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
-    if std.os.args().len() > 0 { provide { skep.machine.Disks.Live } { return skep.run()? } }
+fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, skep.enter.LibcThreads } fails { skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
+    if std.os.args().len() > 0 { provide { skep.machine.Disks.Live } { let _ = skep.run(std.Vec.new()) } }
     skep.checks.reads_sizes_in_binary_units()?
     skep.checks.refuses_what_could_be_misread()?
     skep.checks.prints_the_largest_unit_that_fits()?
@@ -26,7 +26,8 @@ fn checks() needs { std.sys.Host, skep.machine.LibcDisks, skep.enter.LibcThreads
     skep.settings.a_home_folder_is_filled_in()
     skep.sizes.suggests_the_largest_peak_with_a_quarter_more()
     skep.sizes.suggests_more_after_a_kill_until_a_larger_run_lives()
-    for number in 0..34 {
+    skep.checks.every_reason_can_be_read_by_a_program()
+    for number in 0..42 {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         match number {
@@ -41,7 +42,7 @@ fn checks() needs { std.sys.Host, skep.machine.LibcDisks, skep.enter.LibcThreads
             8 => skep.checks.a_card_that_cannot_be_read_is_an_error_and_not_a_free_one(tmp)?,
             9 => skep.checks.a_folder_is_on_the_deepest_disk_that_holds_it(tmp)?,
             10 => skep.checks.the_space_of_a_real_folder_can_be_read(tmp)?,
-            11 => skep.checks.the_summary_shows_every_reading(tmp)?,
+            11 => skep.checks.an_unusual_name_cannot_hide_the_rest(tmp)?,
             12 => skep.settings.a_file_that_is_not_there_changes_nothing(tmp)?,
             13 => skep.settings.every_setting_is_read(tmp)?,
             14 => skep.settings.a_mistake_in_the_file_is_an_error_that_names_it(tmp)?,
@@ -63,11 +64,19 @@ fn checks() needs { std.sys.Host, skep.machine.LibcDisks, skep.enter.LibcThreads
             30 => skep.checks.a_job_that_cannot_be_watched_still_runs(tmp)?,
             31 => skep.checks.a_watched_job_names_its_watcher(tmp)?,
             32 => skep.checks.names_services_programs_and_folders_kept_in_ram(tmp)?,
+            33 => skep.checks.shows_what_is_free(tmp)?,
+            34 => skep.checks.a_job_that_does_not_fit_says_why(tmp)?,
+            35 => skep.checks.the_queue_says_what_runs_and_why_the_rest_waits(tmp)?,
+            36 => skep.checks.the_owner_keeps_the_machine_for_a_while(tmp)?,
+            37 => skep.checks.past_jobs_say_what_to_ask_for(tmp)?,
+            38 => skep.checks.a_command_line_that_could_be_misread_is_refused(tmp)?,
+            39 => skep.checks.the_program_finds_its_folders_and_ends_with_a_code(tmp)?,
+            40 => skep.checks.what_skep_asks_of_itself_is_refused_when_it_makes_no_sense(tmp)?,
             _ => provide { skep.checks.SomeDisks } { skep.checks.a_disk_is_named_after_its_shortest_folder(tmp)? },
         }
     }
 }
 
 pub fn main() needs { std.sys.Host } fails { skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
-    provide { skep.machine.LibcDisks, skep.enter.LibcThreads } { checks()? }
+    provide { skep.machine.LibcDisks, skep.enter.LibcThreads, std.sys.ProcSys } { checks()? }
 }

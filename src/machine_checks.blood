@@ -112,12 +112,3 @@ pub fn the_space_of_a_real_folder_can_be_read(tmp: std.r#test.TempDir) needs { s
         }
     }
 }
-
-pub fn the_summary_shows_every_reading(tmp: std.r#test.TempDir) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, skep.store.BadFile } {
-    write(tmp, "meminfo", "MemTotal: 67108864 kB\nMemAvailable: 3145728 kB\n")?
-    write(tmp, "proc/self/status", "Cpus_allowed_list:\t0-3\n")?
-    card(tmp, "echo '16384, 2048, GPU-1, Card'")?
-    provide { SomeDisks } {
-        assert skep.describe(synthetic(tmp), "/")? == "CPU   4 threads\nRAM   3 GiB free of 64 GiB\nDisk  5 GiB free\nGPU   2 GiB free of 16 GiB (Card)\n"
-    }
-}

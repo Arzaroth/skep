@@ -48,12 +48,4 @@ test "the space of a real folder can be read" {
     }
 }
 
-test "the summary shows every reading" {
-    provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("skep")?
-        defer std.r#test.TempDir.close_quiet(move tmp)
-        skep.checks.the_summary_shows_every_reading(tmp)?
-    }
-}
-
 test "time spent waiting for a disk is idle" { skep.machine.time_spent_waiting_for_a_disk_is_idle() }
