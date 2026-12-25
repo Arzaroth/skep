@@ -2,7 +2,7 @@ namespace skep.covered
 
 /// Runs the checks as a program, since `blood test` builds without line information. It links the
 /// real program without running it, so that code no check reaches still counts.
-fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.os.Libc, skep.enter.LibcThreads, std.tasks.Tasks } fails { skep.web.Failed, skep.agent.Unlinked, regex.Refused, skep.setups.Unreadable, std.json.Bad, skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
+fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.os.Libc, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { skep.web.Failed, skep.agent.Unlinked, regex.Refused, skep.sql.Failed, skep.setups.Unreadable, std.json.Bad, skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
     if std.os.args().len() > 0 { provide { skep.machine.Disks.Live, skep.storage.Files.Live } { let _ = skep.run(std.Vec.new()) } }
     skep.checks.reads_sizes_in_binary_units()?
     skep.checks.refuses_what_could_be_misread()?
@@ -38,7 +38,9 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.o
     skep.checks.a_project_has_one_name_and_its_paths_stay_inside()
     skep.checks.the_output_comes_in_whole_frames()
     skep.checks.a_job_gets_the_network_and_card_only_when_it_may()?
-    for number in 0..67 {
+    skep.checks.a_folder_is_told_from_its_neighbours_and_a_server_from_its_url()
+    skep.checks.a_date_is_read_as_seconds()
+    for number in 0..72 {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         match number {
@@ -109,11 +111,16 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.o
             64 => skep.checks.a_worker_says_why_it_does_not_run_a_job(tmp)?,
             65 => skep.checks.jobs_of_one_project_take_turns(tmp)?,
             66 => skep.checks.a_project_must_be_one_that_can_be_sent(tmp)?,
+            67 => skep.checks.what_was_said_is_found_in_every_agent(tmp)?,
+            68 => skep.checks.only_what_is_new_is_read_again(tmp)?,
+            69 => skep.checks.projects_are_searched_apart(tmp)?,
+            70 => skep.checks.projects_of_a_git_server_are_left_out(tmp)?,
+            71 => skep.checks.a_damaged_index_is_made_anew(tmp)?,
             _ => assert false,
         }
     }
 }
 
-pub fn main() needs { std.sys.Host } fails { skep.web.Failed, skep.agent.Unlinked, regex.Refused, skep.setups.Unreadable, std.json.Bad, skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
-    provide { skep.machine.LibcDisks, std.os.Libc, skep.enter.LibcThreads, std.sys.ProcSys, std.tasks.PoolTasks } { checks()? }
+pub fn main() needs { std.sys.Host } fails { skep.web.Failed, skep.agent.Unlinked, regex.Refused, skep.sql.Failed, skep.setups.Unreadable, std.json.Bad, skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
+    provide { skep.machine.LibcDisks, std.os.Libc, skep.enter.LibcThreads, skep.sql.Sqlite, std.sys.ProcSys, std.tasks.PoolTasks } { checks()? }
 }

@@ -1,0 +1,45 @@
+namespace skep
+
+test "a folder is told from its neighbours and a server from its url" { skep.checks.a_folder_is_told_from_its_neighbours_and_a_server_from_its_url() }
+
+test "a date is read as seconds" { skep.checks.a_date_is_read_as_seconds() }
+
+test "what was said is found in every agent" {
+    provide { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.what_was_said_is_found_in_every_agent(tmp)?
+    }
+}
+
+test "only what is new is read again" {
+    provide { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.only_what_is_new_is_read_again(tmp)?
+    }
+}
+
+test "projects are searched apart" {
+    provide { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.projects_are_searched_apart(tmp)?
+    }
+}
+
+test "projects of a git server are left out" {
+    provide { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.projects_of_a_git_server_are_left_out(tmp)?
+    }
+}
+
+test "a damaged index is made anew" {
+    provide { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_damaged_index_is_made_anew(tmp)?
+    }
+}

@@ -1,0 +1,192 @@
+namespace skep.checks
+
+pub fn a_folder_is_told_from_its_neighbours_and_a_server_from_its_url() {
+    for (pattern, folder) in [("/a/*/c", "/a/b/c/d"), ("/a/b/", "/a/b"), ("/a/b", "/a/b/c"), ("/", "/a"), ("/trees/work-*", "/trees/work-app/x")] { assert skep.places.matches(pattern, folder) }
+    for (pattern, folder) in [("/a/*/c", "/a/b/d"), ("/a/b", "/a/bc"), ("/a/b", "/a")] { assert !skep.places.matches(pattern, folder) }
+
+    let urls = [
+        "https://git.example.com/me/app.git", "https://me:key@Git.Example.com:8443/me/app", "ssh://git@git.example.com:2222/me/app.git",
+        "git@git.example.com:me/app.git", "git.example.com:me/app.git", "https://git.example.com./me/app",
+    ]
+    for url in urls { assert skep.places.server(url) == .Some("git.example.com") }
+    for url in ["/srv/git/app.git", "../app", "./a:b", "file:///srv/app"] { assert skep.places.server(url) is .None }
+
+    let apart = [skep.settings.Group { name: "work", folders: ["/home/me/work", "/home/me/repos/axe*"].to_vec() }].to_vec()
+    for folder in ["/home/me/work", "/home/me/work/app", "/home/me/repos/axe-suite.worktrees/fix/a"] { assert skep.search.space_of(apart, folder) == "work" }
+    for folder in ["/home/me/workshop", "/home/me/repos/skep", ""] { assert skep.search.space_of(apart, folder) == "other" }
+}
+
+pub fn a_date_is_read_as_seconds() {
+    for (date, wanted) in [("1970-01-01T00:00:00Z", 0u64), ("2024-02-29T12:30:05.123Z", 1709209805), ("2026-12-25T00:00:00.000Z", 1798156800)] { assert skep.transcripts.seconds(date) == .Some(wanted) }
+    for date in ["yesterday", "1969-12-31T23:59:59Z", "2026-12-25Tab:00:00Z"] { assert skep.transcripts.seconds(date) is .None }
+}
+
+fn said_by_claude(session: str, folder: str, who: str, content: str) -> str {
+    "{\"type\":\"${who}\",\"cwd\":\"${folder}\",\"sessionId\":\"${session}\",\"timestamp\":\"2026-12-20T10:00:00.000Z\",\"message\":{\"content\":${content}}}\n"
+}
+
+fn claude(tmp: std.r#test.TempDir, session: str, folder: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let name = "home/.claude/projects/${session}/${session}.jsonl"
+    let before = std.sys.Fs.read_text("${tmp.path()}/${name}") ?? ""
+    write(tmp, name, "${before}${said_by_claude(session, folder, "user", std.json.encode(text))}")?
+}
+
+/// A machine where two agents were talked to.
+fn talks(tmp: std.r#test.TempDir) -> skep.Sources needs { std.sys.Host } fails { std.sys.IoError } {
+    let sources = host(tmp)?
+    claude(tmp, "one", "/work/app", "Why does the parser drop the last row?")?
+    let one = std.sys.Fs.read_text("${tmp.path()}/home/.claude/projects/one/one.jsonl") ?? ""
+    for (who, content) in [
+        ("assistant", "[{\"type\":\"thinking\",\"thinking\":\"walrus\"}, {\"type\":\"text\",\"text\":\"The parser stops at a blank row.\"}, {\"type\":\"tool_use\",\"input\":{\"command\":\"cargo test parser\",\"description\":\"Run it\"}}]"),
+        ("user", " [{\"type\":\"tool_result\",\"content\":\"walrus\"}]"),
+        ("user", "\"a<system-reminder>walrus</system-reminder>b <system-reminder>walrus\""),
+        ("summary", "[{\"type\":\"user\",\"text\":\"walrus\"}]"),
+        ("user", "null"),
+        ("user", "5"),
+    ] { one = "${one}${said_by_claude("one", "/work/app", who, content)}" }
+    one = "${one}${std.text.replace(said_by_claude("one", "/work/app", "user", "\"walrus\""), "{\"type\"", "{\"isMeta\":true,\"type\"")}"
+    write(tmp, "home/.claude/projects/one/one.jsonl", "${one}{\"type\":\"user\" broken\n")?
+    let lines = std.Vec.new<str>()
+    for (kind, payload) in [
+        ("session_meta", "{\"id\":\"two\",\"cwd\":\"/home/me/garden\"}"),
+        ("response_item", "{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"text\":\"Plan the garden, then fix its parser\"}]}"),
+        ("response_item", "{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"text\":\"walrus\"}]}"),
+        ("response_item", "{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"text\":\"Roses first.\"}]}"),
+        ("response_item", "{\"type\":\"function_call\",\"arguments\":\"{\\\"command\\\":[\\\"rg\\\",\\\"tulips\\\"]}\"}"),
+        ("response_item", "{\"type\":\"function_call\",\"arguments\":\"plain words\"}"),
+        ("response_item", "{\"type\":\"function_call\",\"arguments\":\"{\\\"path\\\":\\\"walrus\\\"}\"}"),
+        ("response_item", "{\"type\":\"function_call\",\"arguments\":\"{\\\"command\\\":\\\" \\\"}\"}"),
+        ("response_item", "{\"type\":\"custom_tool_call\",\"input\":\"ls ${"é".repeat(995)} beds and walrus\"}"),
+        ("response_item", "{\"type\":\"reasoning\",\"text\":\"\\\"type\\\":\\\"message\\\" walrus\"}"),
+        ("event_msg", "{\"type\":\"message\",\"text\":\"walrus\"}"),
+        ("response_item", "null"),
+    ] { lines.push("{\"timestamp\":\"2026-12-21T10:00:00Z\",\"type\":\"${kind}\",\"payload\":${payload}}\n") }
+    write(tmp, "home/.codex/sessions/2026/12/two.jsonl", std.text.join(lines, ""))?
+    sources
+}
+
+/// The sessions one search finds, in their order.
+fn sessions(sources: skep.Sources, words: str) -> str needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } {
+    let said = skep_says(sources, "search --json ${words}")
+    if said.starts_with("1: ") { return "" }
+    let answer = std.json.decode<skep.search.Answer>(said) catch { std.json.Bad { .. } => return said }
+    let names = std.Vec.new<str>()
+    for one in answer.found { names.push(one.session.clone()) }
+    std.text.join(names, " ")
+}
+
+pub fn what_was_said_is_found_in_every_agent(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError } {
+    let sources = talks(tmp)?
+    for (words, wanted) in [("parser", "two one"), ("--most 1 parser", "two"), ("parser row", "one"), ("tulips", "two"), ("plain", "two"), ("roses", "two"), ("a* OR", ""), ("--since 1h parser", "")] { assert sessions(sources, words) == wanted }
+    assert skep_says(sources, "search walrus") == "1: nothing was found"
+    let said = skep_says(sources, "search parser")
+    for line in ["Claude Code in /work/app, 3 matches\n", "  agent: The [parser] stops at a blank row.\n", "  claude --resume one", "Codex in /home/me/garden, 1 match\n", "  codex resume two\n"] { assert said.contains(line) }
+    assert skep_says(sources, "search").contains("say which words")
+    assert skep_says(sources, "search --folder /nonexistent a").starts_with("2: /nonexistent: ")
+    assert sessions(sources, "--folder / parser") == "two one" && sessions(sources, "--folder /usr parser") == ""
+    assert skep_says(skep.Sources { home: .None, ..sources.clone() }, "search a") == "2: HOME is not set"
+}
+
+pub fn only_what_is_new_is_read_again(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let sources = talks(tmp)?
+    let name = "home/.claude/projects/one/one.jsonl"
+    assert sessions(sources, "parser") == "two one"
+    claude(tmp, "one", "/work/app", "Now add a heron.")?
+    let whole = std.sys.Fs.read_text("${tmp.path()}/${name}")?
+    let more = said_by_claude("one", "/work/app", "user", "\"Now add a stork.\"")
+    write(tmp, name, "${whole}${more[0..40]}")?
+    assert sessions(sources, "heron") == "one"
+    write(tmp, name, "${whole}${more}")?
+    assert sessions(sources, "stork") == "one" && skep_says(sources, "search parser").contains(" 3 matches")
+    write(tmp, name, more)?
+    assert sessions(sources, "parser") == "two" && sessions(sources, "stork") == "one"
+    std.sys.Fs.remove("${tmp.path()}/${name}")?
+    assert sessions(sources, "stork") == ""
+
+    let long = "${" ".repeat(3000000)}${more}"
+    write(tmp, name, "${more}${long}${more}")?
+    assert skep_says(sources, "search stork").contains(" 3 matches")
+}
+
+pub fn projects_are_searched_apart(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError } {
+    let sources = talks(tmp)?
+    write(tmp, "config.toml", "[search.apart]\nwork = [\"/work\"]\nhome = [\"~/own\"]\n")?
+    let said = skep_says(sources, "search parser")
+    assert said.starts_with("only projects that are not kept apart\n") && !said.contains("/work")
+    assert skep_says(sources, "search --in work parser").starts_with("only work projects\n") && sessions(sources, "--in work parser") == "one"
+    assert skep_says(sources, "search --in home parser") == "1: nothing was found in home projects"
+    claude(tmp, "mine", "${tmp.path()}/home/own/app", "a parser")?
+    assert skep_says(sources, "search --in home parser").contains("Claude Code in ~/own/app, 1 match\n")
+    assert skep_says(sources, "search --in play parser") == "2: no projects are kept apart as `play`"
+}
+
+fn begun(id: str, folder: str, url: str) -> str { "{\"timestamp\":\"\",\"type\":\"session_meta\",\"payload\":{\"id\":\"${id}\",\"cwd\":\"${folder}\",\"git\":{\"repository_url\":${url}}}}\n" }
+
+fn sorted(found: str) -> str {
+    let names = std.text.split(found, " ")
+    names.sort()
+    std.text.join(names, " ")
+}
+
+pub fn projects_of_a_git_server_are_left_out(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError } {
+    let sources = host(tmp)?
+    let repos = "${tmp.path()}/home/repos"
+    for (name, url) in [("work", "git@Git.Client.example:team/app.git"), ("mine", "https://forge.example/me/mine.git"), ("local", ""), ("broken", "")] {
+        std.sys.Fs.make_dir_all("${repos}/${name}")?
+        git(tmp, "home/repos/${name}", "init -q")?
+        if url != "" { git(tmp, "home/repos/${name}", "remote add origin ${url}")? }
+    }
+    write(tmp, "home/repos/broken/.git/config", "[")?
+    std.sys.Fs.make_dir_all("${tmp.path()}/home/notes")?
+    for (session, folder) in [
+        ("work", "${repos}/work/apps/web"), ("work-tree", "${repos}/work.worktrees/fix/a"), ("work-branch", "${repos}/work.fix-1.2/apps"), ("work-inside", "${repos}/work/.claude/worktrees/a"),
+        ("mine", "${repos}/mine"), ("mine-tree", "${repos}/mine.worktrees/fix/a"), ("local", "${repos}/local/"), ("plain", "${tmp.path()}/home/notes"),
+        ("broken", "${repos}/broken"), ("lost", "${repos}/lost"), ("nowhere", "lost"), ("top", "/nonexistent/a"),
+    ] { claude(tmp, session, folder, "the heron")? }
+    let turn = "{\"timestamp\":\"\",\"type\":\"turn_context\",\"payload\":{\"cwd\":\"/gone/b\"}}\n"
+    let heron = "{\"timestamp\":\"\",\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"text\":\"the heron\"}]}}\n"
+    write(tmp, "home/.codex/sessions/a.jsonl", "${begun("codex-gone", "/gone/a", "\"https://git.client.example/app.git\"")}${heron}")?
+    write(tmp, "home/.codex/sessions/b.jsonl", "${begun("codex-mine", "/gone/b", "\"https://forge.example/b\"")}${turn}${heron}")?
+
+    assert std.text.split(sessions(sources, "--most 20 heron"), " ").len() == 14
+    let rule = "[search]\nexclude = [\"git.client.example\"]\n"
+    write(tmp, "config.toml", rule)?
+    assert sorted(sessions(sources, "--most 20 heron")) == "codex-mine local mine mine-tree plain"
+    write(tmp, "config.toml", "${rule}keep = [\"~/repos\"]\n")?
+    assert sorted(sessions(sources, "--most 20 heron")) == "broken codex-mine local lost mine mine-tree plain"
+    write(tmp, "config.toml", "[search]\nexclude = [\"~/repos/mine*\"]\n")?
+    assert std.text.split(sessions(sources, "--most 20 heron"), " ").len() == 12
+    write(tmp, "config.toml", "[search]\nexclude = [\"~\"]\n")?
+    assert std.text.split(sessions(sources, "--most 20 heron"), " ").len() == 4
+    for wrong in ["https://git.client.example", "", "git.client.example/team"] {
+        write(tmp, "config.toml", "[search]\nexclude = [\"${wrong}\"]\n")?
+        assert skep_says(sources, "search heron").contains("neither a git server")
+    }
+}
+
+pub fn a_damaged_index_is_made_anew(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, skep.sql.Failed } {
+    let sources = talks(tmp)?
+    let path = "${tmp.path()}/state/skep/search/index.db"
+    write(tmp, "state/skep/search/index.db", "not an index".repeat(500))?
+    assert sessions(sources, "parser") == "two one"
+    let index = skep.sql.open(path)?
+    index.run("DROP TABLE messages")?
+    let is_refused = try { index.run("DROP TABLE messages")?; false } catch { skep.sql.Failed { why, .. } => why == "no such table: messages" }
+    index.close()
+    assert is_refused && skep_says(sources, "search parser").starts_with("2: the search index: ")
+    claude(tmp, "one", "/work/app", "more")?
+    assert skep_says(sources, "search parser").starts_with("2: the search index: ")
+    std.sys.Fs.remove(path)?
+    std.sys.Fs.make_dir_all(path)?
+    assert skep_says(sources, "search parser").starts_with("2: the search index: ")
+    assert skep_says(skep.Sources { state: .Some("/proc/none"), ..sources.clone() }, "search parser").starts_with("2: /proc/")
+    let far = try { let _ = skep.sql.open("a".repeat(5000))?; "" } catch { skep.sql.Failed { why, .. } => why }
+    assert far == "out of memory"
+    std.sys.Fs.remove_tree(path)?
+
+    for number in 0..200 { write(tmp, "home/.claude/projects/many/${number}.jsonl", "")? }
+    std.sys.Fs.symlink("nowhere", "${tmp.path()}/home/.claude/projects/gone.jsonl")?
+    assert sessions(sources, "parser") == "two one"
+    write(tmp, "home/.codex/archived_sessions", "not a folder")?
+    assert skep_says(sources, "search parser").contains("archived_sessions: ")
+}

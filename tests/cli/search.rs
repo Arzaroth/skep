@@ -1,7 +1,7 @@
 use std::{
     fs::{self, OpenOptions},
     io::Write,
-    os::unix::fs::{PermissionsExt, symlink},
+    os::unix::fs::{MetadataExt, PermissionsExt, symlink},
     path::PathBuf,
     process::Command,
 };
@@ -13,7 +13,7 @@ use skep::{
     run::now,
 };
 
-use crate::{Host, one_card};
+use crate::{Host, one_card, program};
 
 struct Talks(Host);
 
@@ -464,4 +464,40 @@ fn what_cannot_be_read_is_told() {
     let folder = talks.path(".codex/archived_sessions");
     fs::write(folder, "not a folder").unwrap();
     assert!(talks.search(&["parser"]).is_err());
+}
+
+#[test]
+fn the_binary_searches_the_same_index() {
+    let talks = Talks::new();
+    let own = |name: &str| talks.0.path().join(name);
+    fs::create_dir_all(own("config/skep")).unwrap();
+    let rules = r#"[search]
+keep = ["~/a \"b\" é"]
+exclude = ["Git.Client.example"]
+[search.apart]
+work = ["/work"]
+"#;
+    fs::write(own("config/skep/config.toml"), rules).unwrap();
+    fs::write(own("config.toml"), rules).unwrap();
+    let search = |args: &[&str]| {
+        let mut command = Command::new(program());
+        command.arg("search").args(args).env("HOME", own("home"));
+        command.env("XDG_STATE_HOME", own("state"));
+        command.env("XDG_CONFIG_HOME", own("config"));
+        command.output().unwrap()
+    };
+    let found = search(&["parser", "--in", "work", "--json"]);
+    assert_eq!(found.status.code(), Some(1), "{found:?}");
+    let project = talks.project("app", None);
+    talks.claude("three", &project, &[("user", json!("one more parser"))]);
+    let found = search(&["parser", "--json"]);
+    assert_eq!(found.status.code(), Some(0), "{found:?}");
+    let answer: Value = serde_json::from_slice(&found.stdout).unwrap();
+
+    let index = own("state/skep/search/index.db");
+    let made = fs::metadata(&index).unwrap().ino();
+    let (text, _) = talks.search(&["parser", "--json"]).unwrap();
+    assert_eq!(answer, serde_json::from_str::<Value>(&text).unwrap());
+    assert_eq!(answer["found"].as_array().unwrap().len(), 1);
+    assert_eq!(made, fs::metadata(&index).unwrap().ino(), "made anew");
 }
