@@ -540,6 +540,51 @@ tr.killed .state {
   overflow-wrap: anywhere;
 }
 
+.setups {
+  margin-top: 4rem;
+}
+
+.setup {
+  margin-top: 1.5rem;
+}
+
+.setup small {
+  color: var(--soft);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.setup ul {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.setup pre {
+  max-height: 24rem;
+  margin-top: 0.25rem;
+  padding: 0.75rem;
+  overflow: auto;
+  background: var(--raised);
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.setup :is(ins, del) {
+  text-decoration: none;
+}
+
+.setup ins {
+  color: var(--honey-ink);
+}
+
+.setup del {
+  color: var(--alarm);
+}
+
 .none {
   color: var(--soft);
 }

@@ -3,6 +3,7 @@ import { cellSize, hexagon, line, parts, places, share, short, size, span } from
 const REFRESH = 5000;
 const LATE = 60;
 const SHOWN_PLACES = 5;
+const READ_SETUPS_EVERY = 60;
 const RANGES = [
   [1, "Hour"],
   [24, "Day"],
@@ -16,7 +17,7 @@ const SERIES = [
 ];
 const CHART = { width: 600, height: 120 };
 
-const view = { hours: 24, ahead: 0, state: null, lost: null, timer: 0, histories: new Map() };
+const view = { hours: 24, ahead: 0, state: null, lost: null, timer: 0, histories: new Map(), setups: null };
 
 function make(name, props = {}, ...children) {
   const isDrawing = ["svg", "polygon", "path", "line", "g", "title"].includes(name);
@@ -113,9 +114,17 @@ async function refresh() {
   }
   const isRead = matchMedia("(hover: hover)").matches && document.querySelector(".chart:hover, .comb:hover");
   if (!isRead || view.lost) render();
-  await loadHistories();
+  await Promise.all([loadHistories(), loadSetups()]);
   clearTimeout(view.timer);
   view.timer = setTimeout(refresh, REFRESH);
+}
+
+async function loadSetups() {
+  if (view.setups && hubNow() - view.setups.at < READ_SETUPS_EVERY) return;
+  const compared = await ask("/api/setups").catch(() => null);
+  if (!compared) return;
+  view.setups = { ...compared, at: hubNow() };
+  if (!document.querySelector(".chart:hover, .comb:hover")) render();
 }
 
 async function loadHistories() {
@@ -162,6 +171,7 @@ function render() {
       state.machines.map(machine),
       quotas(state.machines),
       models(state.machines),
+      setups(view.setups),
     ),
   );
   for (const id of opened) document.getElementById(id)?.setAttribute("open", "");
@@ -546,6 +556,62 @@ function models(machines) {
     make("h2", {}, "Models"),
     make("div", { class: "quotas" }, groups),
     problems("Kiln", readings),
+  );
+}
+
+const WHAT = { missing: "missing", extra: "only there", differs: "differs", unreadable: "cannot be read" };
+
+function setups(compared) {
+  const machines = Object.entries(compared?.machines ?? {});
+  if (machines.length === 0) return null;
+  const { baseline } = compared;
+  const isRead = Boolean(compared.baseline_at);
+  return make(
+    "section",
+    { class: "setups" },
+    make("h2", {}, "Agent setups"),
+    isRead
+      ? make("p", {}, "Compared with ", make("strong", {}, baseline), ", read ", ago(compared.baseline_at), ". Nothing is changed.")
+      : make("p", {}, baseline ? `${baseline} has not sent its setup yet.` : "Choose the machine to compare with: ", baseline ? null : make("code", {}, "skep hub baseline <machine>")),
+    isRead ? machines.map(([name, { at, differences }]) => setup(name, at, differences)) : null,
+  );
+}
+
+function setup(name, at, differences) {
+  const agents = [...new Set(differences.map(({ agent }) => agent))];
+  return make(
+    "div",
+    { class: "setup" },
+    make("h3", {}, name, " ", make("small", {}, "read ", ago(at))),
+    agents.length === 0 ? make("p", { class: "none" }, "The same.") : null,
+    agents.map((agent) => {
+      const own = differences.filter((difference) => difference.agent === agent);
+      if (!own[0].item) return make("p", {}, `${agent} is ${own[0].what === "extra" ? "only set up there" : "not set up there"}.`);
+      return make(
+        "details",
+        { id: `setup-${name}-${agent}` },
+        make("summary", {}, `${agent}: ${own.length} ${own.length === 1 ? "difference" : "differences"}`),
+        make("ul", {}, own.map(difference)),
+      );
+    }),
+  );
+}
+
+function difference({ item, what, parts, lines }) {
+  const side = (value) => value ?? "nothing";
+  return make(
+    "li",
+    {},
+    make("strong", {}, item),
+    ` ${WHAT[what]}`,
+    parts.length || lines.length
+      ? make(
+          "pre",
+          {},
+          parts.map((part) => `${part.name}: ${side(part.found)} there, ${side(part.wanted)} wanted\n`),
+          lines.map((line) => make(line.startsWith("+ ") ? "ins" : line.startsWith("- ") ? "del" : "span", {}, `${line}\n`)),
+        )
+      : null,
   );
 }
 
