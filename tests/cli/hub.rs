@@ -1,6 +1,6 @@
 use std::{
     fs,
-    io::{Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
     os::unix::fs::PermissionsExt,
     process::{Command, Stdio},
@@ -475,22 +475,62 @@ fn a_broken_request_or_store_does_not_stop_the_hub() {
 }
 
 #[test]
-fn the_password_is_read_from_a_pipe() {
+fn the_binary_is_a_hub() {
     let host = one_card();
-    let mut child = Command::new(program())
-        .args(["hub", "password"])
-        .env("XDG_STATE_HOME", host.path().join("state"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
+    let command = |args: &[&str]| {
+        let mut command = Command::new(program());
+        command
+            .args([&["hub"], args].concat())
+            .env("XDG_STATE_HOME", host.path().join("state"))
+            .env("XDG_CONFIG_HOME", host.path().join("config"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
+    };
+    let says = |args: &[&str], given: &str| {
+        let mut child = command(args).spawn().unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        let _ = stdin.write_all(given.as_bytes());
+        drop(stdin);
+        let output = child.wait_with_output().unwrap();
+        let text = [output.stdout, output.stderr].concat();
+        (output.status.code(), String::from_utf8(text).unwrap())
+    };
+    let (code, text) = says(&["serve"], "");
+    assert_eq!(code, Some(2));
+    assert!(text.contains("set a password first"), "{text}");
+    let (code, text) = says(&["password"], "correct horse battery\n");
+    assert_eq!((code, &text[..]), (Some(0), "the password is set\n"));
+    let (code, token) = says(&["add", "tower"], "");
+    assert_eq!((code, token.trim().len()), (Some(0), 64));
+    let (code, text) = says(&["add", "tower"], "");
+    assert_eq!(code, Some(2));
+    assert!(text.contains("tower is already known"), "{text}");
+    assert_eq!(says(&["baseline", "tower"], "").0, Some(0));
+    let (code, text) = says(&["notify"], "");
+    assert_eq!(code, Some(2));
+    assert!(text.contains("notify_url"), "{text}");
+
+    let mut serving = command(&["serve", "--listen", "127.0.0.1:0"]);
+    let mut serving = serving.spawn().unwrap();
+    let mut told = String::new();
+    BufReader::new(serving.stderr.as_mut().unwrap())
+        .read_line(&mut told)
         .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    stdin.write_all(b"correct horse battery\n").unwrap();
-    drop(stdin);
-    assert!(child.wait_with_output().unwrap().status.success());
-    log_in(&{
-        let (hears, _) = start(host.sources(), &["hub", "serve", "--listen", "127.0.0.1:0"]);
-        let told = hears.recv_timeout(Duration::from_secs(10)).unwrap();
-        told.rsplit_once("//").unwrap().1.to_owned()
-    });
+    let hub = told.trim().rsplit_once("//").unwrap().1;
+    let cookie = log_in(hub);
+    let bearer = format!("Authorization: Bearer {}\r\n", token.trim());
+    let report = r#"{"processor":0.5}"#;
+    assert_eq!(ask(hub, "POST /api/report", &bearer, report).status, 200);
+    let state = ask(hub, "GET /api/state", &cookie, "").body;
+    assert_eq!(state["machines"][0]["report"]["processor"], 0.5);
+    let setups = ask(hub, "GET /api/setups", &cookie, "").body;
+    assert_eq!(setups["baseline"], "tower");
+    assert_eq!(ask(hub, "GET /", "", "").status, 200);
+    let (code, _) = says(&["remove", "tower"], "");
+    assert_eq!(code, Some(0));
+    assert_eq!(ask(hub, "POST /api/report", &bearer, report).status, 401);
+    serving.kill().unwrap();
+    serving.wait().unwrap();
 }

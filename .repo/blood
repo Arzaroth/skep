@@ -24,6 +24,7 @@ kcov --include-pattern=/src/ "$work/runs/checks" "$work/checks"
 SKEP_PROGRAM=$work/skep cargo test --locked --test cli the_binary_
 .repo/real-job "$work/skep"
 .repo/remote-job "$work/skep" target/debug/skep
+.repo/remote-job target/debug/skep "$work/skep"
 # kcov gives the program another process id, so that test cannot be measured.
 SKEP_PROGRAM=$work/program cargo test --locked --test cli the_binary_ -- --skip the_binary_watches
 
