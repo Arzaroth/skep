@@ -9,6 +9,8 @@ changing a rule and record new ones in the
 
 - A reading that fails is an error. Never report a machine as free because
   something could not be read.
+- Releases ship the Blood version. Make a change of behaviour in both it and the
+  Rust one.
 - skep owns the queue and what it reads from the machine. Accounts belong to
   Remuda, token counts to TokenGauge and local models to Kiln. Read them, never
   copy their logic.

@@ -68,7 +68,7 @@ secrets. `machine`, `fits`, `queue`, `sizes` and `storage` take `--json`. Sizes 
 `--path` picks the folder whose disk counts.
 
 On Linux, `run` needs systemd 254 or newer, and NVIDIA cards are read through `nvidia-smi`.
-Macs with Apple silicon work too, with [weaker limits](brain/features/mac.md#limits).
+Macs with Apple silicon and macOS 15 or newer work too, with [weaker limits](brain/features/mac.md#limits).
 
 ## Disk space
 

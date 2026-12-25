@@ -19,11 +19,11 @@ One binary with three roles.
 | Tokens and quota forecast | TokenGauge | `tokengauge --json` |
 | Local models | Kiln | `kiln list --json` |
 
-The binary is written in Rust and is being
-[rewritten in Blood](../decisions/DEC-20261225-a090fc-blood-port.md). Both are in
-`src/`, one `.blood` file next to the `.rs` file it replaces. The Blood one has
-every command, on Linux and [on a Mac](../features/mac.md). Machines and hubs of both
-versions work together. It is not released.
+The binary is [written in Blood](../decisions/DEC-20261225-a090fc-blood-port.md), from
+the `.blood` files in `src/`. The Rust version it was ported from is next to it: the
+tests compare both, and it is the way back. Both have every command, on Linux and
+[on a Mac](../features/mac.md), and machines and hubs of both work together.
+[Releases](../decisions/DEC-20261225-5410f5-distribution.md) hold the Blood one.
 
 ## Sources
 

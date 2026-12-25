@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- skep is now written in [Blood](https://github.com/anomalyco/blood) instead of Rust. The
+  commands and the files are the same, and machines and hubs of both versions work
+  together. The program is a third smaller, and `skep storage` is faster.
+- On a Mac skep now needs macOS 15.
+- Messages about wrong options are worded differently. The exit codes are the same.
 - The overview explains the colours of the hexagons and how much RAM one stands for. Pointing
   at some shows what they are and their size.
 - The filled part of a bar no longer sits above its track in Chromium browsers.
