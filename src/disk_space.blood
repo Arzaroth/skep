@@ -3,7 +3,7 @@ namespace skep.machine
 @derive(Copy, Eq)
 pub struct Space { total: skep.Bytes, free: skep.Bytes }
 
-pub service Disks {
+pub shareable service Disks {
     fn space(folder: str) -> Space fails { skep.store.BadFile };
 }
 
@@ -12,7 +12,7 @@ pub service Disks {
 @derive(Copy)
 pub struct Statvfs { block: u64, fragment: u64, blocks: u64, free: u64, available: u64, rest: [u64; 9] }
 
-pub extern service LibcDisks {
+pub shareable extern service LibcDisks {
     fn statvfs(path: std.ffi.CStr, mut into: Statvfs) -> i32 fails { std.os.Errno } = "statvfs";
 }
 

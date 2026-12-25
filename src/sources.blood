@@ -12,12 +12,14 @@ pub struct Sources {
     tokengauge: str = "tokengauge",
     curl: str = "curl",
     systemd_run: str = "systemd-run",
+    bwrap: str = "bwrap",
     program: str = "skep",
     poll: u64 = 1000000000,
     runtime: Option<str> = .None,
     state: Option<str> = .None,
     home: Option<str> = .None,
     settings: Option<str> = .None,
+    variables: std.Vec<str> = std.Vec.new(),
 }
 
 /// Where skep remembers things between runs.

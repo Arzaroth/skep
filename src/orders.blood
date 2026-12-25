@@ -1,0 +1,59 @@
+namespace skep.orders
+
+/// A job for another machine, as the hub passes it on.
+@derive(std.Json)
+pub struct Order {
+    id: str = "",
+    from: str = "",
+    on: str = "",
+    snapshot: skep.project.Snapshot = skep.project.Snapshot {},
+    command: std.Vec<str> = std.Vec.new(),
+    bring: std.Vec<str> = std.Vec.new(),
+    ram: skep.Bytes = skep.Bytes { count: 0 },
+    vram: skep.Bytes = skep.Bytes { count: 0 },
+    disk: skep.Bytes = skep.Bytes { count: 0 },
+    cpus: u64 = 0,
+    alone: bool = false,
+    max_wait: Option<u64> = .None,
+}
+
+/// What a machine takes from the others, and the commits it already has of each project.
+@derive(std.Json)
+pub struct Takes {
+    projects: std.Vec<str> = std.Vec.new(),
+    ram: Option<skep.Bytes> = .None,
+    cpus: Option<u64> = .None,
+    known: std.Map<str, std.Vec<str>> = std.Map.new(),
+}
+
+@derive(std.Json)
+pub struct End { code: u8 = 0, error: Option<str> = .None, files: bool = false }
+
+pub const MOST_CHUNK: u64 = 1048576;
+pub const OUT: u8 = 1;
+pub const ERR: u8 = 2;
+pub const END: u8 = 3;
+
+pub struct Frame { kind: u8, bytes: std.bytes.Bytes }
+
+pub fn framed(kind: u8, bytes: [u8]) -> std.bytes.Bytes {
+    let frame = std.bytes.Bytes.new()
+    frame.push_byte(kind)
+    frame.push_u32_be(bytes.len.to_u32())
+    frame.push_bytes(bytes)
+    frame
+}
+
+/// The next whole frame from `at` on, which then moves past it.
+pub fn next_frame(from: std.bytes.Bytes, mut at: u64) -> Option<Frame> {
+    if from.len() < at + 5 { return .None }
+    let size = 0u64
+    for index in 1u64..5 { size = size * 256 + from.byte(at + index).to_u64() }
+    let end = at + 5 + size
+    if from.len() < end { return .None }
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_bytes(from.view_range(at + 5, end))
+    let kind = from.byte(at)
+    at = end
+    .Some(Frame { kind, bytes })
+}

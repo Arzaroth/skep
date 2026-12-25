@@ -1,0 +1,67 @@
+namespace skep.sandbox
+
+/// Where a job of another machine may look and write.
+@derive(std.Json)
+pub struct Sandbox {
+    code: str,
+    folder: str,
+    home: str,
+    read: std.Vec<str> = std.Vec.new(),
+    network: bool = false,
+    gpu: bool = false,
+}
+
+/// The command inside a sandbox that shows it `home` as its home.
+pub fn Sandbox.hold(sandbox: Sandbox, sources: skep.Sources, command: std.Vec<str>) -> std.Vec<str> needs { std.sys.Fs } fails { skep.run.Refused } {
+    let .Some(home) = sources.home else { fail skep.run.Refused { why: "HOME is not set" } }
+    let parts = std.text.split(sandbox.code, "/")
+    let work = "/work/${parts[parts.len() - 1]}"
+    let words = [sources.bwrap.clone(), "--unshare-all", "--die-with-parent", "--new-session"].to_vec()
+    if sandbox.network {
+        words.push("--share-net")
+        for folder in ["/run/systemd/resolve", "/run/NetworkManager"] { bind(mut words, "--ro-bind-try", folder, folder) }
+    }
+    for folder in ["/usr", "/etc"] { bind(mut words, "--ro-bind", folder, folder) }
+    for folder in ["/bin", "/sbin", "/lib", "/lib32", "/lib64"] {
+        let target: Option<str> = try { .Some(std.sys.Fs.read_link(folder)?) } catch { std.sys.IoError { .. } => .None }
+        if target is .Some(to) { bind(mut words, "--symlink", to, folder) } else { bind(mut words, "--ro-bind-try", folder, folder) }
+    }
+    for word in ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"] { words.push(word.clone()) }
+    if sandbox.gpu {
+        bind(mut words, "--ro-bind", "/sys", "/sys")
+        for device in cards() { bind(mut words, "--dev-bind-try", device, device) }
+    }
+    bind(mut words, "--bind", sandbox.home, home)
+    for folder in sandbox.read { bind(mut words, "--ro-bind-try", folder, folder) }
+    bind(mut words, "--bind", sandbox.code, work)
+    bind(mut words, "--ro-bind", "${sandbox.code}/.git", "${work}/.git")
+    words.push("--chdir")
+    words.push(if sandbox.folder == "" { work } else { "${work}/${sandbox.folder}" })
+    for name in sources.variables {
+        if name.contains("\u{fffd}") { fail skep.run.Refused { why: "a variable has a name that is not UTF-8, and it cannot be kept from the job" } }
+        if !is_passed_on(name, sandbox.gpu) {
+            words.push("--unsetenv")
+            words.push(name.clone())
+        }
+    }
+    words.push("--")
+    for word in command { words.push(word.clone()) }
+    words
+}
+
+fn bind(mut words: std.Vec<str>, how: str, from: str, to: str) { for word in [how.clone(), from.clone(), to.clone()] { words.push(word.clone()) } }
+
+fn is_passed_on(name: str, has_card: bool) -> bool {
+    match name {
+        "PATH" | "HOME" | "USER" | "LOGNAME" | "LANG" | "LC_ALL" | "TERM" => true,
+        "CUDA_VISIBLE_DEVICES" => has_card,
+        _ => false,
+    }
+}
+
+fn cards() -> std.Vec<str> needs { std.sys.Fs } {
+    let found = std.Vec.new<str>()
+    let devices = std.sys.Fs.list("/dev") catch { std.sys.IoError { .. } => return found }
+    for one in devices { if one.name.starts_with("nvidia") || one.name == "dri" { found.push("/dev/${one.name}") } }
+    found
+}

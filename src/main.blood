@@ -2,6 +2,8 @@ namespace skep
 
 /// The places on this machine, from its environment.
 fn here() -> Sources needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let variables = std.Vec.new<str>()
+    for one in std.sys.Env.vars_bytes() { variables.push(std.text.from_utf8_lossy(one.key.view_of())) }
     let home = std.sys.Env.var("HOME")
     Sources {
         program: std.sys.Process.self_path() ?? "skep",
@@ -9,6 +11,7 @@ fn here() -> Sources needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
         state: folder_of("XDG_STATE_HOME", home, ".local/state"),
         settings: if folder_of("XDG_CONFIG_HOME", home, ".config") is .Some(folder) { .Some("${folder}/skep/config.toml") } else { .None },
         home,
+        variables,
     }
 }
 

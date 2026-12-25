@@ -1,0 +1,205 @@
+namespace skep.project
+
+@derive(std.Json)
+pub struct Snapshot { project: str = "", folder: str = "", head: str = "", files: str = "" }
+
+pub struct Work { root: str, changed: u64, snapshot: Snapshot }
+
+const LAST: str = "refs/skep/last";
+
+fn refused(why: str) -> skep.run.Refused { skep.run.Refused { why: why.clone() } }
+
+fn unusable(error: std.sys.IoError) -> skep.run.Refused { skep.run.Refused { why: "${error}" } }
+
+/// The project as it is in this folder, committed beside its branches and without touching its index.
+pub fn snapshot(sources: skep.Sources, folder: str, spare: str) -> Work needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+    let root = ask(sources, folder, ["rev-parse", "--show-toplevel"]) catch { skep.run.Refused { why } => fail refused("only a git project can be sent: ${why}") }
+    let url = ask(sources, root, ["remote", "get-url", "origin"]) catch { _ => fail refused("this project has no `origin`, which is what names it on other machines") }
+    let head = ask(sources, root, ["rev-parse", "--verify", "HEAD^{commit}"])?
+    if ask(sources, root, ["rev-parse", "--is-shallow-repository"])? == "true" { fail refused("this clone is shallow, run `git fetch --unshallow` first") }
+    let index = ask(sources, root, ["rev-parse", "--git-path", "index"])?
+    if !index.starts_with("/") { index = "${root}/${index}" }
+    copy_with_date(index, spare) catch {
+        std.sys.IoError { kind: .NotFound, .. } => (),
+        error => fail unusable(error),
+    }
+    let with = ["GIT_INDEX_FILE=${spare}"].to_vec()
+    let _ = ask(sources, root, ["add", "--all"], with)?
+    let tree = ask(sources, root, ["write-tree"], with)?
+    let changed = ask(sources, root, ["diff-index", "--cached", "--name-only", head.clone()], with)?
+    let me = ["GIT_AUTHOR_NAME=skep", "GIT_AUTHOR_EMAIL=skep", "GIT_COMMITTER_NAME=skep", "GIT_COMMITTER_EMAIL=skep"].to_vec()
+    let files = ask(sources, root, ["commit-tree", "--no-gpg-sign", "-p", head.clone(), "-m", "skep", tree], me)?
+    let (whole, inside) = try { (std.sys.Fs.resolve(root)?, std.sys.Fs.resolve(folder)?) } catch { std.sys.IoError { kind, path } => fail unusable(std.sys.io(kind, path)) }
+    let below = if inside.starts_with("${whole}/") { inside[whole.len + 1..inside.len].clone() } else { "" }
+    Work { changed: std.text.lines(changed).len(), snapshot: Snapshot { project: identity(url)?, folder: below, head, files }, root }
+}
+
+/// Git trusts a file as old as the index less, which finds an edit made in the same second.
+fn copy_with_date(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(from))?.modified
+    let _ = std.sys.Fs.copy_file_with(from, to, std.sys.CopyOptions {})?
+    std.sys.Fs.set_times(to, .Omit, .At { value: at })?
+}
+
+/// Writes what the other machine lacks of the project, given the commits it says it has.
+pub fn pack(sources: skep.Sources, work: Work, known: std.Vec<str>, to: str) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+    let wanted = "${work.snapshot.files}\n${work.snapshot.head}\n"
+    for commit in known {
+        if !is_commit(commit) { continue }
+        let is_here = try { let _ = ask(sources, work.root, ["cat-file", "-e", commit.clone()])?; true } catch { _ => false }
+        if is_here { wanted = "${wanted}^${commit}\n" }
+    }
+    let list = "${to}.list"
+    std.sys.write_text(list, wanted) catch { error => fail unusable(error) }
+    let command = git(sources, work.root, ["pack-objects", "--revs", "--thin", "--stdout", "-q"])
+    let packed: Option<str> = try { let _ = fed(command, list, .File { path: to.clone() })?; .None } catch { skep.run.Refused { why } => .Some(why) }
+    std.sys.Fs.remove(list) ?? ()
+    if packed is .Some(why) { fail refused(why) }
+}
+
+/// Puts the project in `code` as it is on the machine that sent it, keeping what git ignores there.
+pub fn unpack(sources: skep.Sources, code: str, pack: str, snapshot: Snapshot) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+    let (head, files) = (snapshot.head.clone(), snapshot.files.clone())
+    if !is_commit(head) || !is_commit(files) { fail refused("the job does not name its commit") }
+    std.sys.Fs.make_dir_all(code) catch { error => fail unusable(error) }
+    if !(std.sys.Fs.exists("${code}/.git") ?? false) { let _ = own(sources, code, ["init", "--quiet"])? }
+    std.sys.Fs.remove("${code}/.git/index.lock") ?? ()
+    let _ = fed(mine(sources, code, ["index-pack", "--stdin", "--fix-thin"]), pack, .Capture) catch { skep.run.Refused { why } => fail refused("the project did not arrive whole: ${why}") }
+    let has_last = try { let _ = own(sources, code, ["rev-parse", "--verify", "--quiet", LAST])?; true } catch { _ => false }
+    if has_last { let _ = own(sources, code, ["reset", "--quiet", LAST])? }
+    let _ = own(sources, code, ["update-ref", LAST, files.clone()])?
+    let _ = own(sources, code, ["reset", "--quiet", "--hard", files])?
+    let _ = own(sources, code, ["clean", "-ffdq"])?
+    let _ = own(sources, code, ["update-ref", "--no-deref", "HEAD", head])?
+    let _ = own(sources, code, ["reset", "--quiet"])?
+    let _ = own(sources, code, ["gc", "--auto", "--quiet"]) catch { _ => "" }
+}
+
+/// The same name for a project however its server is reached.
+pub fn identity(url: str) -> str fails { skep.run.Refused } {
+    let nowhere = refused("`origin` does not name a project on a server")
+    let rest = if url.contains("://") {
+        let parts = halves(url, "://") ?? fail nowhere
+        if parts.before == "file" { fail nowhere }
+        parts.after.clone()
+    } else {
+        let parts = halves(url, ":") ?? fail nowhere
+        "${parts.before}/${parts.after}"
+    }
+    let parts = halves(rest, "/") ?? fail nowhere
+    let host = parts.before.clone()
+    let logins = std.text.split(host, "@")
+    host = logins[logins.len() - 1].clone()
+    host = std.text.split(host, ":")[0].clone()
+    let path = parts.after.clone()
+    while path.starts_with("/") { path = path[1..path.len].clone() }
+    while path.ends_with("/") { path = path[0..path.len - 1].clone() }
+    if path.ends_with(".git") { path = path[0..path.len - 4].clone() }
+    let project = "${std.text.lower(host)}/${path}"
+    if !is_project(project) { fail nowhere }
+    project
+}
+
+fn halves(text: str, at: str) -> Option<std.text.Pair> { .Some(std.text.split_once(text, at) catch { std.NotFound { .. } => return .None }) }
+
+pub fn is_project(name: str) -> bool {
+    let parts = std.text.split(name, "/")
+    for part in parts {
+        if part == "" || part.starts_with(".") { return false }
+        for at in 0..part.len {
+            let byte = std.text.byte(part, at)
+            let is_plain = std.text.is_ascii_alnum(byte) || byte == '.' || byte == '_' || byte == '-'
+            if !is_plain { return false }
+        }
+    }
+    parts.len() > 1
+}
+
+pub fn accepts(patterns: std.Vec<str>, project: str) -> bool {
+    let project = std.text.lower(project)
+    for one in patterns {
+        let pattern = std.text.lower(one)
+        let is_one = if pattern.ends_with("*") { project.starts_with(pattern[0..pattern.len - 1]) } else { project == pattern }
+        if is_one { return true }
+    }
+    false
+}
+
+/// The path without what does nothing in it, refused when it could leave the project.
+pub fn below(path: str) -> str fails { skep.run.Refused } {
+    let plain = std.Vec.new<str>()
+    let is_wrong = path.starts_with("/")
+    for part in std.text.split(path, "/") {
+        if part == "" || part == "." { continue }
+        if part == ".." || std.text.ascii_lower_str(part) == ".git" { is_wrong = true }
+        plain.push(part.clone())
+    }
+    if is_wrong { fail refused("`${path}` is not a path inside the project") }
+    std.text.join(plain, "/")
+}
+
+fn is_commit(text: str) -> bool {
+    for at in 0..text.len { if !std.text.is_ascii_hexdigit(std.text.byte(text, at)) { return false } }
+    text.len >= 40 && text.len <= 64
+}
+
+/// Git on this folder, whatever repository the one who started skep was in.
+fn git(sources: skep.Sources, folder: str, words: [str], with: std.Vec<str> = std.Vec.new()) -> std.sys.Command {
+    let command = std.sys.command("env")
+    for name in sources.variables {
+        if name.starts_with("GIT_") {
+            std.sys.arg(mut command, "-u")
+            std.sys.arg(mut command, name)
+        }
+    }
+    for word in with { std.sys.arg(mut command, word) }
+    for word in ["git", "-C", folder.clone(), "-c", "core.fsmonitor=false"] { std.sys.arg(mut command, word) }
+    for word in words { std.sys.arg(mut command, word) }
+    command
+}
+
+/// Git without the settings and hooks of anybody.
+fn mine(sources: skep.Sources, code: str, words: [str]) -> std.sys.Command {
+    let all = std.Vec.new<str>()
+    for word in ["-c", "core.hooksPath=/dev/null"] { all.push(word.clone()) }
+    for word in words { all.push(word.clone()) }
+    git(sources, code, all, ["GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"].to_vec())
+}
+
+fn ask(sources: skep.Sources, folder: str, words: [str], with: std.Vec<str> = std.Vec.new()) -> str needs { std.sys.Process } fails { skep.run.Refused } {
+    let output = std.sys.Process.run_status(git(sources, folder, words, with)) catch { error => fail unusable(error) }
+    finish(output)?
+}
+
+fn own(sources: skep.Sources, code: str, words: [str]) -> str needs { std.sys.Process } fails { skep.run.Refused } {
+    let output = std.sys.Process.run_status(mine(sources, code, words)) catch { error => fail unusable(error) }
+    finish(output)?
+}
+
+fn finish(output: std.sys.Output) -> str fails { skep.run.Refused } {
+    if !(output.status is .Code { code: 0 }) { fail refused(std.text.trim(output.stderr)) }
+    std.text.trim(output.stdout).clone()
+}
+
+/// Runs a command with this file as its input.
+fn fed(command: std.sys.Command, path: str, stdout: std.sys.Stream) -> str needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+    let output = try {
+        let file = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close(move file) ?? ()
+        let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Pipe, stdout: stdout.clone(), stderr: .Capture, own_group: false, reset_sigpipe: true })?
+        let chunk = std.bytes.Bytes.new()
+        let lost: Option<std.sys.IoError> = .None
+        loop {
+            chunk.clear()
+            let size = std.sys.Fs.read_some(file, mut chunk) catch { error => { lost = .Some(error); 0 } }
+            if size == 0 { break }
+            let is_open = try { child.write_all(chunk.view_of())?; true } catch { std.sys.IoError { .. } => false }
+            if !is_open { break }
+        }
+        child.close_stdin()
+        let output = std.sys.IoChild.close(move child)?
+        if lost is .Some(error) { fail std.sys.io(error.kind, error.path) }
+        output
+    } catch { std.sys.IoError { kind, path } => fail unusable(std.sys.io(kind, path)) }
+    finish(output)?
+}
