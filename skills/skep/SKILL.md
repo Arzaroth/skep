@@ -37,9 +37,12 @@ file do not need skep.
 
 ## Choose the size
 
-- Use the size the project documents or that worked earlier in this session.
+- Run `skep sizes` first. It lists what past commands used here and a size to ask
+  for. Else use the size the project documents or that worked in this session.
   Otherwise make a fair guess: 2 to 4 GB for a small build or test suite, 6 to
   8 GB for a large one.
+- When `skep run` says that the same command needs far less, or was killed at that
+  size, use the size it gives next time.
 - The whole amount is held back from other jobs, so do not ask for far more than
   the command needs. If it cannot fit, lower its parallelism (`-j 4`,
   `--maxWorkers=2`) and ask for less.

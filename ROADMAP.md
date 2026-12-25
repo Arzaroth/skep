@@ -28,8 +28,8 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
 - [ ] `skep run --alone` for benchmarks. It waits until no other job runs and
       holds back later ones until it ends.
 - [ ] Let a job ask for disk. `skep fits` already checks it, `skep run` does not.
-- [ ] Remember the most RAM each program used in a folder and suggest a size.
-      _Open: who records the end, since skep has become the command by then._
+- [x] Remember the most RAM each command used in a project and suggest a size
+      (`skep sizes`).
 - [ ] Ask Kiln to unload an idle model when a job needs its memory.
       _Open: whether an agent may trigger that, or only the owner._
 - [ ] A first release with ready-made binaries and `skep --update`, like Remuda

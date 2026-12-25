@@ -44,7 +44,22 @@ within the outer limit.
 | 125 | skep could not run the command |
 | any other | the command's own, or 2 for a mistake in the options |
 
-A missing command exits with 1, from systemd-run. It needs systemd 254 or newer.
+A command that does not exist is refused before the wait. `run` needs systemd 254
+or newer.
+
+## End and sizes
+
+A watcher stays in the scope beside the command. It records the most RAM the job
+used, and whether something in it was killed, in `$XDG_STATE_HOME/skep/sizes.json`.
+Jobs shorter than two seconds are left out.
+
+`skep sizes` lists them with a size to ask for: a quarter above the highest peak,
+or half as much again after a kill. `skep run` says so when a job asks for twice
+that, or for a size at which the same command was killed. The same command means
+the same words in the same project, whichever worktree it runs in.
+
+A command that ends may leave processes behind, such as a build daemon. The queue
+shows the job as `ended` until they stop, and counts only the RAM they use.
 
 ## Coding agents
 
@@ -57,5 +72,7 @@ exit codes it describes.
 - [src/queue.rs](../../src/queue.rs) `short_for`, `holds_its_place`, `update`
 - [src/run.rs](../../src/run.rs) `start`, `held`, `list`
 - [src/cli.rs](../../src/cli.rs) `line`
+- [src/enter.rs](../../src/enter.rs) `enter`, `watch`, `follow`
+- [src/sizes.rs](../../src/sizes.rs) `Size`, `project`
 - [src/main.rs](../../src/main.rs)
 - [tests/cli.rs](../../tests/cli.rs)

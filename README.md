@@ -34,13 +34,16 @@ $ skep queue
 A small job may start before a large one that waits. After 10 minutes the large
 one holds its place, unless its memory is held by something other than a job.
 
+`skep sizes` shows how much RAM past commands used and what to ask for next time.
+`run` also says so when a size is far off.
+
 `run` keeps the command's output and exit code. It exits with 75 when
 `--max-wait` runs out and 125 when it cannot run the command. `--vram` waits for
 GPU memory but does not limit it.
 
 `fits` exits with 0 when the job fits, 1 when it does not and 2 on an error.
 `queue` names the program of a job and never its arguments, which can hold
-secrets. `machine`, `fits` and `queue` take `--json`. Sizes are binary, so `8G` is 8 GiB.
+secrets. `machine`, `fits`, `queue` and `sizes` take `--json`. Sizes are binary, so `8G` is 8 GiB.
 `--path` picks the folder whose disk counts.
 
 Linux only for now, and `run` needs systemd 254 or newer. NVIDIA cards are read through `nvidia-smi`.
