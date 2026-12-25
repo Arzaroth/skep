@@ -19,7 +19,7 @@ use crate::{
     queue::{Job, ram_used, started, update, vram_used},
     room::{Reason, Room, Used, explain, threads, verdict},
     sandbox::Sandbox,
-    settings::{KeepFree, kept, settings},
+    settings::{kept, settings},
     sizes,
 };
 
@@ -183,8 +183,7 @@ fn refuse_the_impossible(job: &Job, sources: &Sources) -> Result<(), String> {
         vram: largest(&gpus, |gpu| gpu.vram_total),
         disk: disk.map_or(Bytes(0), |space| space.total),
     };
-    let KeepFree { ram, vram, disk } = settings(sources)?.keep_free;
-    let keep = Amounts { ram, vram, disk };
+    let keep = settings(sources)?.keep_free.amounts(total.disk);
     match shortfalls(job.wants(), total, keep).first() {
         None => Ok(()),
         Some(short) => Err(format!(
@@ -274,8 +273,8 @@ fn room(jobs: &[Job], sources: &Sources) -> Result<(Room, Seen), String> {
         seen.on_cards = vram_by_process(sources)?;
     }
     for disk in jobs.iter().filter_map(|job| job.disk_on.as_ref()) {
-        let free = (sources.space)(&disk.folder)?.free;
-        room.disks.insert(disk.device.clone(), free);
+        let space = (sources.space)(&disk.folder)?;
+        room.disks.insert(disk.device.clone(), space);
     }
     Ok((room, seen))
 }

@@ -21,7 +21,7 @@ Jobs start in the order they arrived, as long as they fit:
 |---|---|
 | `--ram` | required, and enforced |
 | `--vram` | on one GPU. The job gets the one with the most room, through `CUDA_VISIBLE_DEVICES` |
-| `--disk`, `--path` | counts in full on the disk of that folder until the job ends |
+| `--disk`, `--path` | counts in full on the disk of that folder until the job ends, above the [reserve](fits.md) of that disk |
 | `--cpus` | the job is pinned to that many threads, apart from other jobs that ask. Tools that count processors see only those |
 | `--alone` | starts when nothing else runs, and nothing starts beside it |
 

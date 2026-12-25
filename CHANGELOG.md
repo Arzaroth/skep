@@ -7,6 +7,9 @@
   Building skep from source needs npm.
 - The quotas on the page also show an account that has no figure, with the reason, like a
   login that expired. It was left out before.
+- A disk keeps a tenth of its size free, and 20 GiB at most, instead of 20 GiB whatever its
+  size. Small partitions no longer show as almost full, and accept jobs that fit. A `disk`
+  set in `[keep_free]` applies as before.
 
 ## 0.3.0 - 2026-12-25
 

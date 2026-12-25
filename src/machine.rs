@@ -27,6 +27,7 @@ pub struct Machine {
     pub threads: usize,
     pub ram_total: Bytes,
     pub ram_free: Bytes,
+    pub disk_total: Bytes,
     pub disk_free: Bytes,
     pub gpus: Vec<Gpu>,
 }
@@ -67,7 +68,7 @@ pub struct Sources {
     pub secret: fn(&str, Asked) -> Result<String, String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Space {
     pub total: Bytes,
     pub free: Bytes,
@@ -134,11 +135,13 @@ impl Sources {
 impl Machine {
     pub fn read(sources: &Sources, disk: &Path) -> Result<Self, String> {
         let (ram_total, ram_free) = memory(sources)?;
+        let space = (sources.space)(disk)?;
         Ok(Self {
             threads: available_parallelism().map_or(1, Into::into),
             ram_total,
             ram_free,
-            disk_free: (sources.space)(disk)?.free,
+            disk_total: space.total,
+            disk_free: space.free,
             gpus: gpus(sources)?,
         })
     }

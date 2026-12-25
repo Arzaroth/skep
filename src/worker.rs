@@ -25,7 +25,7 @@ use crate::{
         REPORT_EVERY,
         jobs::{End, Kind, MOST_CHUNK, Order, Takes, frame},
     },
-    machine::{Sources, named},
+    machine::{Sources, Space, named},
     project::{accepts, below, is_project, unpack},
     run::RUN_FAILED,
     sandbox::Sandbox,
@@ -387,7 +387,7 @@ impl Task<'_> {
     }
 
     fn follow(&self, child: &mut Child, code: &Path) -> Result<u8, String> {
-        let keep = settings(self.sources)?.keep_free.disk;
+        let keep = settings(self.sources)?.keep_free;
         loop {
             if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
                 let signal = status.signal().map_or(0, |signal| 128 + signal);
@@ -397,7 +397,8 @@ impl Task<'_> {
             if self.output.is_stopped() {
                 return Err("stopped".into());
             }
-            let free = (self.sources.space)(code)?.free;
+            let Space { total, free } = (self.sources.space)(code)?;
+            let keep = keep.disk_of(total);
             if free < keep {
                 return Err(format!(
                     "stopped, only {free} of disk is left and {keep} is kept free"

@@ -7,8 +7,9 @@ A resource it does not ask for never blocks it, even when that one is full.
   [another way](mac.md#what-it-reads).
 - GPU memory is the freest single card. A job cannot spread over two.
 - Disk is what an unprivileged user can still write under `--path`.
-- The reserve is 4 GiB of RAM, 512 MiB of GPU memory and 20 GiB of disk, unless
-  the settings say otherwise.
+- The reserve is 4 GiB of RAM, 512 MiB of GPU memory and a tenth of the disk, up to
+  20 GiB, unless the settings say otherwise. A `disk` that is set applies to every
+  disk as it is.
 
 A machine without `nvidia-smi` has no GPU. If the tool is there and fails, or
 prints something unreadable, the command fails with 2.

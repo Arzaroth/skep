@@ -55,7 +55,7 @@ way. Bubblewrap hides the rest of the machine, and a Mac uses
 - It sees only its own processes and no variable of the agent but `PATH`, `HOME`, the user
   and the language. The user's services and keys are out of reach.
 - It gets the GPUs only when it asks for `--vram`.
-- It is stopped when the disk falls below what the machine keeps free.
+- It is stopped when the disk falls below what the machine [keeps free](fits.md) on it.
 
 ## The results
 

@@ -87,7 +87,7 @@ pub fn alerts(seen: &BTreeMap<String, Seen>, now: u64) -> Vec<Alert> {
                 );
                 continue;
             }
-            if disk.free >= report.disk_kept {
+            if disk.free >= disk.kept.unwrap_or(report.disk_kept) {
                 continue;
             }
             let title = format!("{} is almost full on {machine}", disk.folder);
@@ -211,6 +211,32 @@ mod tests {
             ..Report::default()
         };
         assert!(titles(report, 10_000).is_empty());
+    }
+
+    #[test]
+    fn a_disk_is_almost_full_below_its_own_reserve() {
+        let disk = |folder: &str, free, kept| DiskSpace {
+            folder: folder.into(),
+            free: Bytes::gib(free),
+            kept,
+            ..DiskSpace::default()
+        };
+        let report = Report {
+            disk_kept: Bytes::gib(20),
+            disks: vec![
+                disk("/usr", 2, Some(Bytes::gib(1))),
+                disk("/opt", 3, Some(Bytes::gib(4))),
+                disk("/from-an-older-skep", 19, None),
+            ],
+            ..Report::default()
+        };
+        assert_eq!(
+            titles(report, 10_000),
+            [
+                "/opt is almost full on tower",
+                "/from-an-older-skep is almost full on tower"
+            ]
+        );
     }
 
     #[test]

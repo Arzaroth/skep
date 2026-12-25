@@ -135,6 +135,7 @@ fn a_machine_reports_until_the_hub_refuses_it() {
     assert_eq!(tower["report"]["ram_free"], 12u64 << 30);
     assert_eq!(tower["report"]["cards"][0]["name"], "Card");
     assert_eq!(tower["report"]["disks"][0]["folder"], "/");
+    assert_eq!(tower["report"]["disks"][0]["kept"], 10u64 << 30);
     assert_eq!(tower["report"]["jobs"][0]["state"], "waiting");
     assert_eq!(tower["report"]["ended"][0]["killed"], true);
     assert_eq!(tower["peak"]["ram"], 0.813);

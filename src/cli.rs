@@ -280,7 +280,9 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
                 disk: *disk,
             };
             let kept = kept(sources)?;
-            let short = shortfalls(job, Machine::read(sources, path)?.free(), kept.amounts);
+            let machine = Machine::read(sources, path)?;
+            let keep = kept.free.amounts(machine.disk_total);
+            let short = shortfalls(job, machine.free(), keep);
             let fits = short.is_empty() && kept.closed_for.is_none();
             let text = if *json {
                 json!({ "fits": fits, "short": short, "reserved_for": kept.closed_for }).to_string()

@@ -5,6 +5,7 @@ use serde::Serialize;
 use crate::{
     admission::{Amounts, Shortfall, shortfalls},
     bytes::Bytes,
+    machine::Space,
     queue::Job,
     settings::Kept,
 };
@@ -15,7 +16,7 @@ pub const PASSABLE_SECONDS: u64 = 10 * 60;
 pub struct Room {
     pub ram: Bytes,
     pub cards: BTreeMap<String, Bytes>,
-    pub disks: BTreeMap<String, Bytes>,
+    pub disks: BTreeMap<String, Space>,
     pub threads: usize,
     pub kept: Kept,
 }
@@ -159,12 +160,13 @@ impl Plan {
             });
         }
         let disk = job.disk_on.as_ref().map(|disk| self.disk(&disk.device));
+        let disk = disk.unwrap_or_default();
         let free = Amounts {
             ram: self.room.ram,
             vram: self.best_card().map_or(Bytes(0), |(_, free)| free),
-            disk: disk.unwrap_or_default(),
+            disk: disk.free,
         };
-        let shorts = shortfalls(job.wants(), free, self.room.kept.amounts);
+        let shorts = shortfalls(job.wants(), free, self.room.kept.free.amounts(disk.total));
         reasons.extend(shorts.into_iter().map(|short| Reason::Short {
             behind: self.held.get(short.resource).copied(),
             short,
@@ -179,13 +181,14 @@ impl Plan {
         reasons
     }
 
-    fn disk(&self, device: &str) -> Bytes {
+    fn disk(&self, device: &str) -> Space {
         self.room.disks.get(device).copied().unwrap_or_default()
     }
 
     fn take_disk(&mut self, job: &Job) {
         if let Some(disk) = &job.disk_on {
-            let left = self.disk(&disk.device).minus(job.disk);
+            let mut left = self.disk(&disk.device);
+            left.free = left.free.minus(job.disk);
             self.room.disks.insert(disk.device.clone(), left);
         }
     }
@@ -298,11 +301,16 @@ mod tests {
     use super::*;
     use crate::queue::Disk;
 
+    const SSD: Space = Space {
+        total: Bytes::gib(400),
+        free: Bytes::gib(100),
+    };
+
     fn room() -> Room {
         Room {
             ram: Bytes::gib(20),
             cards: [("a".into(), Bytes::gib(10))].into(),
-            disks: [("ssd".into(), Bytes::gib(100))].into(),
+            disks: [("ssd".into(), SSD)].into(),
             threads: 16,
             kept: Kept::default(),
         }
@@ -493,7 +501,7 @@ mod tests {
             let jobs = [job(1, ram, 0)];
             explain(&verdict(&jobs[0], &jobs, room, 0, |_| Used::default()).reasons)
         };
-        room.kept.amounts.ram = Bytes::gib(10);
+        room.kept.free.ram = Bytes::gib(10);
         assert_eq!(why(&room, 10), "");
         assert!(why(&room, 11).contains("10 GiB kept back"));
         room.kept.closed_for = Some(5400);

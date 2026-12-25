@@ -1,5 +1,11 @@
 export interface Card { name: string; total: number; free: number }
-export interface Disk { folder: string; total: number; free: number; error: string | null }
+export interface Disk {
+  folder: string;
+  total: number;
+  free: number;
+  kept: number | null;
+  error: string | null;
+}
 export interface Held { name: string; ram: number }
 export interface Reserved { until: number; whole: boolean; ram: number; vram: number; cpus: number }
 export interface Job {

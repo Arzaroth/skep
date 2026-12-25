@@ -93,15 +93,32 @@ pub struct Kiln {
     pub unload_idle_after: Option<Duration>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+const SMALL_DISK_PART: u64 = 10;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct KeepFree {
     #[serde(deserialize_with = "size")]
     pub ram: Bytes,
     #[serde(deserialize_with = "size")]
     pub vram: Bytes,
-    #[serde(deserialize_with = "size")]
-    pub disk: Bytes,
+    #[serde(deserialize_with = "some_size")]
+    pub disk: Option<Bytes>,
+}
+
+impl KeepFree {
+    pub fn disk_of(&self, total: Bytes) -> Bytes {
+        let part = Bytes(total.0 / SMALL_DISK_PART);
+        self.disk.unwrap_or(KEEP_FREE.disk.min(part))
+    }
+
+    pub fn amounts(&self, disk: Bytes) -> Amounts {
+        Amounts {
+            ram: self.ram,
+            vram: self.vram,
+            disk: self.disk_of(disk),
+        }
+    }
 }
 
 impl Default for KeepFree {
@@ -109,7 +126,7 @@ impl Default for KeepFree {
         Self {
             ram: KEEP_FREE.ram,
             vram: KEEP_FREE.vram,
-            disk: KEEP_FREE.disk,
+            disk: None,
         }
     }
 }
@@ -189,36 +206,44 @@ pub fn reserve(sources: &Sources, wanted: Option<Reservation>) -> Result<(), Str
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Kept {
-    pub amounts: Amounts,
+    pub free: KeepFree,
     pub cpus: usize,
     pub closed_for: Option<u64>,
 }
 
-impl Default for Kept {
-    fn default() -> Self {
-        Self {
-            amounts: KEEP_FREE,
-            cpus: 0,
-            closed_for: None,
-        }
-    }
-}
-
 pub fn kept(sources: &Sources) -> Result<Kept, String> {
-    let KeepFree { ram, vram, disk } = settings(sources)?.keep_free;
+    let keep = settings(sources)?.keep_free;
     let reserved = reservation(sources)?;
     let part = reserved.unwrap_or_default();
     Ok(Kept {
-        amounts: Amounts {
-            ram: ram.plus(part.ram),
-            vram: vram.plus(part.vram),
-            disk,
+        free: KeepFree {
+            ram: keep.ram.plus(part.ram),
+            vram: keep.vram.plus(part.vram),
+            ..keep
         },
         cpus: part.cpus,
         closed_for: reserved
             .filter(Reservation::is_whole)
             .map(|kept| kept.left()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_small_disk_keeps_a_tenth_and_a_set_amount_is_kept_as_is() {
+        let keep = KeepFree::default();
+        assert_eq!(keep.disk_of(Bytes::gib(40)), Bytes::gib(4));
+        assert_eq!(keep.disk_of(Bytes::gib(200)), Bytes::gib(20));
+        assert_eq!(keep.disk_of(Bytes::gib(4000)), Bytes::gib(20));
+        let set = KeepFree {
+            disk: Some(Bytes::gib(50)),
+            ..keep
+        };
+        assert_eq!(set.disk_of(Bytes::gib(40)), Bytes::gib(50));
+    }
 }

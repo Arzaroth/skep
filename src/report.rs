@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
+    admission::KEEP_FREE,
     bytes::Bytes,
     holders::holders,
     hub::jobs::Takes,
@@ -57,6 +58,7 @@ pub struct DiskSpace {
     pub folder: String,
     pub total: Bytes,
     pub free: Bytes,
+    pub kept: Option<Bytes>,
     pub error: Option<String>,
 }
 
@@ -134,7 +136,7 @@ fn read(sources: &Sources, tools: BTreeMap<String, Tool>) -> Result<Report, Stri
         ram_total,
         ram_free,
         ram_kept: keep.ram,
-        disk_kept: keep.disk,
+        disk_kept: keep.disk.unwrap_or(KEEP_FREE.disk),
         cards: cards(sources)?,
         disks: disks(sources)?
             .into_iter()
@@ -148,6 +150,7 @@ fn read(sources: &Sources, tools: BTreeMap<String, Tool>) -> Result<Report, Stri
                     Ok(space) => DiskSpace {
                         total: space.total,
                         free: space.free,
+                        kept: Some(keep.disk_of(space.total)),
                         ..known
                     },
                     Err(error) => DiskSpace {

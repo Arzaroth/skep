@@ -35,12 +35,13 @@
     {#if disk.error}
       <Fact name="Disk {disk.folder}" value="cannot be read" note={disk.error} />
     {:else}
-      {const isLow = $derived(disk.free < report.disk_kept)}
+      {const kept = $derived(disk.kept ?? report.disk_kept)}
+      {const isLow = $derived(disk.free < kept)}
       <Fact
         name="Disk {disk.folder}"
         value="{size(disk.free)} free of {size(disk.total)}"
         share={1 - disk.free / disk.total}
-        note={isLow ? `less than the ${size(report.disk_kept)} to keep` : null}
+        note={isLow ? `less than the ${size(kept)} to keep` : null}
         {isLow}
       />
     {/if}

@@ -758,10 +758,10 @@ fn jobs_share_the_threads_the_disk_and_the_machine() {
     let text = host.skep(&["queue"]).unwrap().text;
     assert!(text.ends_with(", 20 GiB of disk"), "{text}");
     first(r#","disk":21474836480,"disk_on":{"device":"/dev/sda","folder":"/"}"#);
-    let (_, text) = make(&["--disk", "21G"]).unwrap_err();
-    assert!(text.contains("21 GiB of disk (40 GiB left"), "{text}");
-    let (_, text) = make(&["--disk", "81G"]).unwrap_err();
-    assert!(text.contains("80 GiB at most"), "{text}");
+    let (_, text) = make(&["--disk", "31G"]).unwrap_err();
+    assert!(text.contains("31 GiB of disk (40 GiB left"), "{text}");
+    let (_, text) = make(&["--disk", "91G"]).unwrap_err();
+    assert!(text.contains("90 GiB at most"), "{text}");
     let (_, text) = make(&["--disk", "1G", "--path", "/nonexistent"]).unwrap_err();
     assert!(text.contains("/nonexistent"), "{text}");
 
@@ -877,6 +877,10 @@ fn the_amounts_that_stay_free_can_be_set() {
     assert_eq!(fits("9G"), Ok(1));
     settings("[keep_free]\nram = \"2G\"\n");
     assert_eq!(fits("10G"), Ok(0));
+    let fits_disk = |disk| host.skep(&["fits", "--disk", disk]).map(|reply| reply.code);
+    assert_eq!(fits_disk("50G"), Ok(0));
+    settings("[keep_free]\ndisk = \"20G\"\n");
+    assert_eq!((fits_disk("40G"), fits_disk("41G")), (Ok(0), Ok(1)));
     for wrong in ["[keep_free]\nrma = \"2G\"", "[keep_free]\nram = 2", "["] {
         settings(wrong);
         assert!(fits("1G").unwrap_err().contains("config.toml"));
@@ -982,7 +986,7 @@ fn a_model_that_would_not_make_room_is_not_named() {
     let server = ModelServer::new();
     for wants in [
         ["--ram", "1G", "--vram", "10G"],
-        ["--ram", "1G", "--disk", "50G"],
+        ["--ram", "1G", "--disk", "60G"],
         ["--ram", "12G", "--cpus", "1"],
     ] {
         let mut said = Vec::new();

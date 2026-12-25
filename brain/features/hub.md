@@ -60,7 +60,7 @@ hub did not confirm it, because the session may then still be open.
 
 - A machine that was silent for two minutes, or cannot be read. A silent one shows
   nothing else, because its figures are old.
-- RAM or a disk below its reserve.
+- RAM or a disk below its [reserve](fits.md), which each machine reports for each disk.
 - A job that waited half an hour, or was killed and did not succeed since.
 - A tool that fails, or a quota that is used up.
 
