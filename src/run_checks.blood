@@ -82,6 +82,9 @@ pub fn a_command_that_can_never_fit_is_refused_at_once(tmp: std.r#test.TempDir) 
 pub fn a_command_started_by_a_job_runs_inside_it(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, std.Malformed } {
     let request = skep.run.Request { command: ["make", "all"].to_vec(), ..at_once(900000) }
     assert make(tmp, host(tmp)?, request, [("SKEP_JOB", "a")])?.result == "make all"
+    let sandbox = skep.sandbox.Sandbox { code: "/code/app", folder: "", home: "/home/b" }
+    let said = make(tmp, host(tmp)?, skep.run.Request { sandbox: .Some(sandbox), ..at_once(1) }, [("SKEP_JOB", "a")])?.result
+    assert said.contains("--unit=") && said.contains(" bwrap ") && !said.contains("SKEP_JOB=a ")
 }
 
 pub fn a_command_that_does_not_exist_fails_before_it_waits(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, std.Malformed } {

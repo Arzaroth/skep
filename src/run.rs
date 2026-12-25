@@ -47,7 +47,7 @@ pub fn start(
     sources: &Sources,
     tell: &mut dyn FnMut(&str),
 ) -> Result<Start, String> {
-    if sources.inside_job {
+    if sources.inside_job && request.sandbox.is_none() {
         return Ok(Start::Ready(command(request.command)));
     }
     if request.ram == Bytes(0) {

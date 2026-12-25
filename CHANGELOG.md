@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- An agent started from inside a job, like a shell under `skep run`, ran the jobs of other
+  machines without their sandbox and their limits. They now always have both.
 - The page is now an app: every machine, the quotas, the models and the agent setups have
   their own view and address, and what is open or pointed at stays so while figures change.
   Building skep from source needs npm.

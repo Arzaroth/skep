@@ -25,7 +25,7 @@ pub enum Start {
 pub fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("skep: ${line}") }
 
 pub fn start(request: Request, sources: skep.Sources) -> Start needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, skep.machine.Disks } fails { Refused, skep.store.BadFile } {
-    if std.sys.Env.var("SKEP_JOB") is .Some(_) { return .Ready { next: Next { words: request.command.clone() } } }
+    if request.sandbox is .None && std.sys.Env.var("SKEP_JOB") is .Some(_) { return .Ready { next: Next { words: request.command.clone() } } }
     if request.ram.count == 0 { fail Refused { why: "--ram must be more than 0" } }
     let program = request.command[0]
     if std.sys.which(program, .AllowScripts) is .None { fail Refused { why: "`${program}` is not a command that can run here" } }

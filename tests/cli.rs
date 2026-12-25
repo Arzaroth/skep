@@ -504,6 +504,27 @@ fn a_command_started_by_a_job_runs_inside_it() {
         panic!("the inner command did not start");
     };
     assert_eq!(words(&command), ["make", "all"]);
+
+    let sandbox = r#"{"code":"/code/app","folder":"","home":"/home/b","read":[],"network":false,"gpu":false}"#;
+    let asked = [
+        "skep",
+        "run",
+        "--ram",
+        "1G",
+        "--sandbox",
+        sandbox,
+        "--",
+        "make",
+    ];
+    let cli = Cli::try_parse_from(asked).unwrap();
+    let Ok(Outcome::Become(command)) = run(&cli, &sources, &mut |_| {}) else {
+        panic!("the job of another machine did not start");
+    };
+    let words = words(&command).join(" ");
+    assert!(
+        words.contains("bwrap") && words.contains("MemoryMax"),
+        "{words}"
+    );
 }
 
 #[test]
