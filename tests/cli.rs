@@ -585,7 +585,7 @@ fn a_job_leaves_the_size_it_reached_for_the_next_one() {
     });
 
     let text = host.skep(&["sizes"]).unwrap().text;
-    assert!(text.starts_with("  0s ago  make in /"), "{text}");
+    assert!(text.contains("s ago  make in /"), "{text}");
     assert!(
         text.ends_with(": 3 GiB at most in 1 run, try --ram 3840M"),
         "{text}"

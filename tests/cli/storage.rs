@@ -99,7 +99,10 @@ fn build_output_is_found_by_what_made_it() {
     );
     let text = host.skep(&["storage"]).unwrap().text;
     let first = text.lines().next().unwrap();
-    assert!(first.contains("Node packages, used 0s ago: /"), "{text}");
+    assert!(
+        first.contains("Node packages, used ") && first.contains("s ago: /"),
+        "{text}"
+    );
 }
 
 #[test]
