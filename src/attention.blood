@@ -1,0 +1,131 @@
+namespace skep.attention
+
+const SILENT_AFTER: u64 = 120;
+const WAITS_TOO_LONG: u64 = 1800;
+
+/// The last report of a machine.
+@derive(std.Json)
+pub struct Seen { at: u64 = 0, report: skep.report.Report = skep.report.Report {} }
+
+@derive(std.Json)
+pub struct Alert { key: str = "", machine: str = "", title: str = "", detail: str = "", since: u64 = 0, is_urgent: bool = false }
+
+/// Since when something needs attention, and whether the owner was told.
+@derive(std.Json, Eq)
+pub struct Known { since: u64 = 0, told: bool = false }
+
+/// Gives each alert the time it was first seen, and forgets those that are over.
+pub fn date(mut alerts: std.Vec<Alert>, mut known: std.Map<str, Known>, now: u64) {
+    let current = std.Map.new<str, Known>()
+    for index in 0..alerts.len() {
+        let key = alerts[index].key.clone()
+        let first = known.lookup(key) ?? Known { since: now }
+        if alerts[index].since == 0 { alerts[index].since = first.since }
+        current.insert(key, first)
+    }
+    known = current
+    alerts.sort_by_key({ alert => (!alert.is_urgent, 18446744073709551615 - alert.since) })
+}
+
+pub fn alerts(seen: std.Map<str, Seen>, now: u64) -> std.Vec<Alert> {
+    let alerts = std.Vec.new<Alert>()
+    let machines = seen.keys()
+    machines.sort()
+    for machine in machines {
+        let told = Told { machine: machine.clone() }
+        if seen.get_view(machine) is .Some(one) { told.about(one, now) }
+        for alert in told.alerts { alerts.push(alert.clone()) }
+    }
+    used_up(seen, mut alerts)
+    alerts
+}
+
+/// The alerts of one machine.
+struct Told { machine: str, alerts: std.Vec<Alert> = std.Vec.new() }
+
+fn Told.add(mut told: Told, kind: str, is_urgent: bool, since: u64, title: str, detail: str) {
+    told.alerts.push(Alert { key: "${told.machine}/${kind}", machine: told.machine.clone(), title: title.clone(), detail: detail.clone(), since, is_urgent })
+}
+
+fn Told.about(mut told: Told, seen: Seen, now: u64) {
+    let machine = told.machine.clone()
+    if std.u64.saturating_sub(now, seen.at) > SILENT_AFTER {
+        return told.add("silent", true, seen.at, "${machine} stopped reporting", "Its last figures are shown until it is back.")
+    }
+    let report = seen.report
+    if report.error is .Some(error) { return told.add("error", true, 0, "${machine} cannot be read", error) }
+    if report.ram_free < report.ram_kept {
+        told.add("ram", true, 0, "${machine} is short of memory", "${report.ram_free} free, ${report.ram_kept} should stay free")
+    }
+    for disk in report.disks {
+        if disk.error is .Some(error) {
+            told.add("disk ${disk.device}", true, 0, "${disk.folder} cannot be read on ${machine}", error)
+        } else if disk.free < (disk.kept ?? report.disk_kept) {
+            told.add("disk ${disk.device}", true, 0, "${disk.folder} is almost full on ${machine}", "${disk.free} free of ${disk.total}")
+        }
+    }
+    for job in report.jobs {
+        let since = job.since ?? now
+        let waited = std.u64.saturating_sub(now, since)
+        if job.state != "waiting" || waited < WAITS_TOO_LONG { continue }
+        told.add("wait ${job.pid} ${since}", false, since, "${job.program} has waited ${skep.room.age(waited)} on ${machine}", "${job.folder}: needs ${job.why}")
+    }
+    for run in report.ended {
+        if !run.killed || !is_newest(run, report.ended) { continue }
+        told.add("killed ${run.command} ${run.project}", false, run.at, "${run.program} was killed on ${machine}", "${run.project}: it needed more than ${run.asked}")
+    }
+    let names = report.tools.keys()
+    names.sort()
+    for name in names {
+        let .Some(tool) = report.tools.lookup(name) else { continue }
+        if tool.error is .Some(error) { told.add("tool ${name}", false, 0, "${name} fails on ${machine}", error) }
+    }
+}
+
+fn is_newest(run: skep.report.Ended, all: std.Vec<skep.report.Ended>) -> bool {
+    for other in all { if other.command == run.command && other.project == run.project && other.at > run.at { return false } }
+    true
+}
+
+/// Quotas are of an account and not of a machine, so the newest reading speaks for all of them.
+fn used_up(seen: std.Map<str, Seen>, mut alerts: std.Vec<Alert>) {
+    let newest: Option<skep.readings.Tool> = .None
+    for one in seen.values() {
+        let .Some(tool) = one.report.tools.get_view("TokenGauge") else { continue }
+        if tool.error is .Some(_) || tool.value.is_null() { continue }
+        let is_newer = if newest is .Some(known) { tool.read_at >= known.read_at } else { true }
+        if is_newer { newest = .Some(tool.to_owned()) }
+    }
+    let .Some(tool) = newest else { return () }
+    for row in items(tool.value, "rows") {
+        let provider = text(row, "label")
+        for window in items(row, "overview") {
+            let fraction = if window.get_view("fraction") is .Some(value) { value.as_f64() ?? 0.0 } else { 0.0 }
+            if fraction < 1.0 { continue }
+            let label = text(window, "label")
+            alerts.push(Alert { key: "quota ${provider} ${label}", title: "${provider} has no quota left", detail: "${label}, resets in ${text(window, "reset")}" })
+        }
+    }
+}
+
+fn items(value: std.json.Value, name: str) -> std.Vec<std.json.Value> {
+    let found = std.Vec.new<std.json.Value>()
+    if value.get_view(name) is .Some(list) { for index in 0..list.len() { if list.at_view(index) is .Some(one) { found.push(one.to_owned()) } } }
+    found
+}
+
+fn text(value: std.json.Value, name: str) -> str { if value.get_view(name) is .Some(one) { one.as_str() ?? "" } else { "" } }
+
+/// Sends one alert to the address in the settings.
+pub fn send(sources: skep.Sources, alert: Alert) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused, skep.store.BadFile } {
+    let wanted = skep.settings.settings(sources)?
+    let .Some(url) = wanted.notify_url else { fail skep.run.Refused { why: "set `notify_url` under `[hub]` in config.toml first" } }
+    let headers = ["Title: ${alert.title}"].to_vec()
+    if alert.is_urgent { headers.push("Priority: high") }
+    if wanted.page_url is .Some(page) { headers.push("Click: ${page}") }
+    let _ = skep.web.post(sources.curl, url, headers, alert.detail) catch { error => fail skep.run.Refused { why: "cannot send a notification: ${error.text()}" } }
+}
+
+pub fn send_test(sources: skep.Sources) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused, skep.store.BadFile } {
+    send(sources, Alert { title: "skep can reach you", detail: "What needs attention will arrive like this." })?
+}

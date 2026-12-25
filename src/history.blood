@@ -1,0 +1,108 @@
+namespace skep.history
+
+const DAY: u64 = 86400;
+pub const DAYS_KEPT: u64 = 30;
+
+/// What a machine used at one moment, as shares of what it has.
+@derive(std.Json, Eq)
+pub struct Sample {
+    at: u64 = 0,
+    machine: str = "",
+    processor: f64 = 0.0,
+    ram: f64 = 0.0,
+    vram: f64 = 0.0,
+    running: u64 = 0,
+    waiting: u64 = 0,
+}
+
+pub fn sample(machine: str, at: u64, report: skep.report.Report) -> Sample {
+    let vram = 0.0
+    for card in report.cards { vram = larger(vram, used(card.total, card.free)) }
+    let running = 0u64
+    let waiting = 0u64
+    for job in report.jobs {
+        if job.state == "running" { running += 1 }
+        if job.state == "waiting" { waiting += 1 }
+    }
+    Sample {
+        at,
+        machine: machine.clone(),
+        processor: rounded(report.processor),
+        ram: rounded(used(report.ram_total, report.ram_free)),
+        vram: rounded(vram),
+        running,
+        waiting,
+    }
+}
+
+fn larger(one: f64, other: f64) -> f64 { if other > one { other } else { one } }
+
+fn used(total: skep.Bytes, free: skep.Bytes) -> f64 {
+    if total.count == 0 { 0.0 } else { total.minus(free).count.to_f64() / total.count.to_f64() }
+}
+
+fn rounded(share: f64) -> f64 {
+    if !(share > 0.0) { return 0.0 }
+    if share > 1.0 { return 1.0 }
+    (share * 1000.0 + 0.5).to_u64().to_f64() / 1000.0
+}
+
+fn Sample.raise(mut sample: Sample, other: Sample) {
+    sample.at = std.num.max(sample.at, other.at)
+    sample.processor = larger(sample.processor, other.processor)
+    sample.ram = larger(sample.ram, other.ram)
+    sample.vram = larger(sample.vram, other.vram)
+    sample.running = std.num.max(sample.running, other.running)
+    sample.waiting = std.num.max(sample.waiting, other.waiting)
+}
+
+pub fn add(folder: str, sample: Sample) needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let day = sample.at / DAY
+    let path = "${folder}/${day}.jsonl"
+    try {
+        std.sys.Fs.make_dir_all(folder)?
+        let is_new = !std.sys.Fs.exists(path)?
+        let file = std.sys.Fs.open(path, .Append)?
+        defer std.sys.Fs.close(move file) ?? ()
+        std.sys.Fs.write_all(file, "${std.json.encode(sample)}\n")?
+        if is_new { forget_before(folder, std.u64.saturating_sub(day, DAYS_KEPT)) }
+    } catch { std.sys.IoError { kind, path } => fail skep.store.BadFile.Unusable { path, why: "${kind}" } }
+}
+
+fn forget_before(folder: str, oldest: u64) needs { std.sys.Fs } {
+    for entry in std.sys.Fs.list(folder) ?? std.Vec.new() {
+        let day = std.num.parse_u64(std.text.split(entry.name, ".")[0]) catch { _ => continue }
+        if day < oldest { std.sys.Fs.remove("${folder}/${entry.name}") ?? () }
+    }
+}
+
+pub fn since(folder: str, start: u64, now: u64) -> std.Vec<Sample> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let samples = std.Vec.new<Sample>()
+    for day in start / DAY..now / DAY + 1 {
+        let path = "${folder}/${day}.jsonl"
+        let text = std.sys.Fs.read_text(path) catch {
+            std.sys.IoError { kind: .NotFound, .. } => continue,
+            std.sys.IoError { kind, path } => fail skep.store.BadFile.Unusable { path, why: "${kind}" },
+            std.Malformed { .. } => fail skep.store.BadFile.Unusable { path, why: "it is not text" },
+        }
+        for line in std.text.lines(text) {
+            let sample = std.json.decode<Sample>(line) catch { std.json.Bad { .. } => continue }
+            if sample.at >= start && sample.at <= now { samples.push(sample) }
+        }
+    }
+    samples
+}
+
+/// The most that was used in each of `points` equal parts of this time, with none where nothing was told.
+pub fn peaks(samples: std.Vec<Sample>, start: u64, now: u64, points: u64) -> std.Vec<Option<Sample>> {
+    let step = std.num.max(std.u64.saturating_sub(now, start) / std.num.max(points, 1), 1)
+    let peaks = std.Vec.new<Option<Sample>>()
+    for _ in 0..points { peaks.push(.None) }
+    for sample in samples {
+        let index = std.num.min(std.u64.saturating_sub(sample.at, start) / step, std.u64.saturating_sub(points, 1))
+        let peak = if peaks[index] is .Some(peak) { peak.clone() } else { sample.clone() }
+        peak.raise(sample)
+        peaks[index] = .Some(peak)
+    }
+    peaks
+}

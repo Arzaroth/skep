@@ -1,0 +1,154 @@
+namespace skep.auth
+
+const SESSION_SECONDS: u64 = 2592000;
+const FREE_TRIES: u64 = 5;
+const LONGEST_PAUSE: u64 = 300;
+const SHORTEST_PASSWORD: u64 = 12;
+const SECOND: u64 = 1000000000;
+
+/// What the hub knows its machines and its owner by. Only hashes are kept.
+@derive(std.Json)
+struct Secrets {
+    password: Option<str> = .None,
+    machines: std.Map<str, str> = std.Map.new(),
+    only_report: std.Vec<str> = std.Vec.new(),
+    sessions: std.Map<str, u64> = std.Map.new(),
+}
+
+/// The wrong tries since the last login, and when the next one is open again.
+pub struct Tries { count: u64 = 0, open_at: u64 = 0 }
+
+pub enum Login { Open { session: str }, Wrong, Paused { seconds: u64 }, Failed { why: str } }
+
+fn refused(why: str) -> skep.run.Refused { skep.run.Refused { why: why.clone() } }
+
+fn read(folder: str) -> Secrets needs { std.sys.Fs } fails { skep.store.BadFile } { skep.store.read<Secrets>(folder, "secrets", Secrets {})? }
+
+fn change<T>(folder: str, change: |mut Secrets| -> T fails E) -> T needs { std.sys.Fs, skep.enter.LibcThreads } fails { skep.store.BadFile, E } {
+    skep.store.make_private(folder)?
+    skep.store.update<Secrets, T>(folder, "secrets", Secrets {}, change)?
+}
+
+pub fn set_password(folder: str, password: str) needs { std.sys.Fs, std.sys.Random, skep.enter.LibcThreads } fails { skep.store.BadFile, skep.run.Refused } {
+    let count = 0u64
+    for _ in password.chars() { count += 1 }
+    if count < SHORTEST_PASSWORD { fail refused("a password needs ${SHORTEST_PASSWORD} characters or more") }
+    let salt = random(16)?
+    let made: Option<str> = .Some("${salt} ${stretch(password, salt)?}")
+    change<()>(folder, { mut secrets =>
+        secrets.password = made.clone()
+        secrets.sessions = std.Map.new()
+    })?
+}
+
+pub fn has_password(folder: str) -> bool needs { std.sys.Fs } fails { skep.store.BadFile } { read(folder)?.password is .Some(_) }
+
+pub fn add_machine(folder: str, name: str, only_reports: bool) -> str needs { std.sys.Fs, std.sys.Random, skep.enter.LibcThreads } fails { skep.store.BadFile, skep.run.Refused } {
+    let is_fine = name != "" && name.len <= 64
+    for letter in name.chars() {
+        if !((letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z') || (letter >= '0' && letter <= '9') || letter == '-' || letter == '_' || letter == '.') { is_fine = false }
+    }
+    if !is_fine { fail refused("`${name}` is not a name, use letters, digits, `-`, `_` and `.`") }
+    let token = random(32)?
+    let is_new = change<bool>(folder, { mut secrets =>
+        if secrets.machines.contains(name) { false } else {
+            secrets.machines.insert(name.clone(), digest(token))
+            if only_reports { secrets.only_report.push(name.clone()) }
+            true
+        }
+    })?
+    if !is_new { fail refused("${name} is already known, remove it first") }
+    token
+}
+
+pub fn remove_machine(folder: str, name: str) needs { std.sys.Fs, skep.enter.LibcThreads } fails { skep.store.BadFile, skep.run.Refused } {
+    let was_known = change<bool>(folder, { mut secrets =>
+        let was_known = secrets.machines.contains(name)
+        let _ = secrets.machines.remove(name)
+        let others = std.Vec.new<str>()
+        for one in secrets.only_report { if one != name { others.push(one.clone()) } }
+        secrets.only_report = others
+        was_known
+    })?
+    if !was_known { fail refused("${name} is not known") }
+}
+
+pub fn machines(folder: str) -> std.Vec<str> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let names = read(folder)?.machines.keys()
+    names.sort()
+    names
+}
+
+/// The machine this token was made for.
+pub fn machine(folder: str, token: str) -> Option<str> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let wanted = digest(token)
+    let secrets = read(folder)?
+    for name in secrets.machines.keys() { if secrets.machines.lookup(name) == .Some(wanted.clone()) { return .Some(name.clone()) } }
+    .None
+}
+
+pub fn only_reports(folder: str, name: str) -> bool needs { std.sys.Fs } fails { skep.store.BadFile } { read(folder)?.only_report.contains(name) }
+
+/// One try at a time. After a few wrong ones the next has to wait, longer each time.
+pub fn log_in(folder: str, tries: std.sync.Mutex<Tries>, password: str) -> Login needs { std.sys.Fs, std.sys.Clock, std.sys.Random, skep.enter.LibcThreads } fails { skep.store.BadFile, skep.run.Refused } {
+    let login = tries.with({ mut tries =>
+        attempt(folder, mut tries, password) catch {
+            skep.store.BadFile.Unusable { path, why } => Login.Failed { why: "${path}: ${why}" },
+            skep.run.Refused { why } => Login.Failed { why },
+        }
+    })
+    if login is .Failed { why } { fail refused(why) }
+    let .Open { session } = login else { return login }
+    let now = skep.settings.now()
+    change<()>(folder, { mut secrets =>
+        for old in secrets.sessions.keys() { if (secrets.sessions.lookup(old) ?? 0) <= now { let _ = secrets.sessions.remove(old) } }
+        secrets.sessions.insert(digest(session), now + SESSION_SECONDS)
+    })?
+    login
+}
+
+fn attempt(folder: str, mut tries: Tries, password: str) -> Login needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { skep.store.BadFile, skep.run.Refused } {
+    let left = std.u64.saturating_sub(tries.open_at, std.sys.Clock.now())
+    if left > 0 { return .Paused { seconds: left / SECOND + 1 } }
+    if is_password(folder, password)? {
+        tries = Tries {}
+        return .Open { session: random(32)? }
+    }
+    tries.count = std.num.min(tries.count + 1, 1000)
+    let extra = std.num.min(std.u64.saturating_sub(tries.count, FREE_TRIES - 1), 10)
+    if extra == 0 { return .Wrong }
+    let pause = std.num.min(1u64 << extra, LONGEST_PAUSE)
+    tries.open_at = std.sys.Clock.now() + pause * SECOND
+    .Paused { seconds: pause + 1 }
+}
+
+fn is_password(folder: str, password: str) -> bool needs { std.sys.Fs } fails { skep.store.BadFile, skep.run.Refused } {
+    let .Some(known) = read(folder)?.password else { return false }
+    let parts = std.text.split(known, " ")
+    parts.len() == 2 && std.crypto.ct_eq(stretch(password, parts[0])?, parts[1])
+}
+
+pub fn is_logged_in(folder: str, session: str) -> bool needs { std.sys.Fs, std.sys.Clock } fails { skep.store.BadFile } {
+    (read(folder)?.sessions.lookup(digest(session)) ?? 0) > skep.settings.now()
+}
+
+pub fn log_out(folder: str, session: str) needs { std.sys.Fs, skep.enter.LibcThreads } fails { skep.store.BadFile } {
+    change<()>(folder, { mut secrets => let _ = secrets.sessions.remove(digest(session)) })?
+}
+
+pub fn random(count: u64) -> str needs { std.sys.Random } fails { skep.run.Refused } {
+    let bytes = std.sys.Random.bytes(count) catch { std.os.Errno { code } => fail refused("this machine gives no random bytes (error ${code})") }
+    std.enc.hex_str(bytes)
+}
+
+/// The settings the Rust version hashes with, so that both know the same password.
+fn stretch(password: str, salt: str) -> str fails { skep.run.Refused } {
+    let hash = std.crypto.argon2id(password, salt, 19456, 2, 1, 32) catch { _ => fail refused("cannot hash the password") }
+    std.enc.hex_str(hash)
+}
+
+fn digest(text: str) -> str {
+    let hash = std.crypto.Sha256.new()
+    hash.update(text)
+    std.enc.hex_str(hash.finish())
+}

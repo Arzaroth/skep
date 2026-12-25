@@ -1,0 +1,213 @@
+namespace skep.listen
+
+const MOST_HEAD: u64 = 16384;
+const MOST_LINE: u64 = 4096;
+const MOST_READ: u64 = 65536;
+const MOST_LEFT_UNREAD: u64 = 8388608;
+const SECOND: u64 = 1000000000;
+const QUIET_FOR: u64 = 30;
+const SMALL_WITHIN: u64 = 60;
+
+/// One request and its answer. The connection is closed after it, so nothing left of one request can
+/// be taken for the next.
+pub struct Connection {
+    fd: std.os.Fd,
+    held: std.bytes.Bytes = std.bytes.Bytes.new(),
+    at: u64 = 0,
+    left: u64 = 0,
+    is_chunked: bool = false,
+    is_over: bool = true,
+    is_awaited: bool = false,
+    is_head: bool = false,
+    until: u64,
+}
+
+pub struct Ask { method: str = "", path: str = "", query: str = "", headers: std.Vec<(str, str)> = std.Vec.new() }
+
+/// `file` is sent after the head instead of `body`.
+pub struct Answer { status: u64, kind: str, body: std.Vec<u8> = std.Vec.new(), cookie: Option<str> = .None, file: Option<str> = .None }
+
+/// The status that says why a request could not be read.
+pub struct Unread { status: u64 }
+
+pub fn Ask.header(ask: Ask, name: str) -> Option<str> {
+    for (known, value) in ask.headers { if known == name { return .Some(value.clone()) } }
+    .None
+}
+
+pub fn Ask.field(ask: Ask, name: str) -> Option<str> {
+    for field in std.text.split(ask.query, "&") { if field.starts_with("${name}=") { return .Some(field[name.len + 1..field.len].clone()) } }
+    .None
+}
+
+pub fn Ask.number(ask: Ask, name: str) -> Option<u64> {
+    let .Some(text) = ask.field(name) else { return .None }
+    let number = std.num.parse_u64(text) catch { _ => return .None }
+    .Some(number)
+}
+
+fn quiet_for(fd: std.os.Fd, seconds: u64) needs { skep.enter.LibcThreads } {
+    let time = skep.enter.Timeval { seconds: seconds.to_i64(), micros: 0 }
+    for name in [20i32, 21] { let _ = skep.enter.LibcThreads.setsockopt(fd.borrow().raw_fd(), 1, name, time, 16) ?? 0 }
+}
+
+pub fn accept(listener: std.os.Fd) -> Connection needs { std.sys.Net, std.sys.Clock, skep.enter.LibcThreads } fails { std.sys.IoError } {
+    let fd = std.sys.Net.accept(listener)?
+    quiet_for(fd, QUIET_FOR)
+    Connection { fd, until: std.sys.Clock.now() + SMALL_WITHIN * SECOND }
+}
+
+/// Reads some more. A request that takes too long is dropped, however little it asks for.
+fn Connection.fill(mut c: Connection) needs { std.sys.Net, std.sys.Clock } fails { Unread } {
+    c.held.consume(c.at)
+    c.at = 0
+    if std.sys.Clock.now() > c.until { fail Unread { status: 408 } }
+    let size = std.sys.Net.recv_upto(c.fd, mut c.held, MOST_READ) catch { std.sys.IoError { .. } => fail Unread { status: 408 } }
+    if size == 0 { fail Unread { status: 400 } }
+}
+
+fn Connection.line(mut c: Connection, most: u64) -> str needs { std.sys.Net, std.sys.Clock } fails { Unread } {
+    let size = 0u64
+    loop {
+        while c.at + size < c.held.len() && c.held.byte(c.at + size) != '\n' { size += 1 }
+        if size > most { fail Unread { status: 431 } }
+        if c.at + size < c.held.len() { break }
+        c.fill()?
+    }
+    let line = c.held.to_str_range(c.at, c.at + size) catch { _ => fail Unread { status: 400 } }
+    c.at += size + 1
+    if line.ends_with("\r") { line[0..line.len - 1].clone() } else { line }
+}
+
+/// What is asked for, without its body.
+pub fn Connection.ask(mut c: Connection) -> Ask needs { std.sys.Net, std.sys.Clock } fails { Unread } {
+    let first = std.text.split(c.line(MOST_HEAD)?, " ")
+    if first.len() != 3 || !first[2].starts_with("HTTP/1.") || !first[1].starts_with("/") { fail Unread { status: 400 } }
+    let (path, query) = if skep.project.halves(first[1], "?") is .Some(two) { (two.before.clone(), two.after.clone()) } else { (first[1].clone(), "") }
+    let ask = Ask { method: first[0].clone(), path, query }
+    let most = MOST_HEAD
+    loop {
+        let line = c.line(most)?
+        if line == "" { break }
+        most = std.u64.saturating_sub(most, line.len + 1)
+        let .Some(two) = skep.project.halves(line, ":") else { fail Unread { status: 400 } }
+        ask.headers.push((std.text.ascii_lower_str(two.before), std.text.trim(two.after).clone()))
+    }
+    c.is_awaited = ask.header("expect") is .Some(_)
+    c.is_head = ask.method == "HEAD"
+    let sizes = 0u64
+    for (name, value) in ask.headers {
+        if name == "transfer-encoding" {
+            if std.text.ascii_lower_str(value) != "chunked" { fail Unread { status: 501 } }
+            c.is_chunked = true
+            sizes += 1
+        } else if name == "content-length" {
+            c.left = std.num.parse_u64(value) catch { _ => fail Unread { status: 400 } }
+            sizes += 1
+        }
+    }
+    if sizes > 1 { fail Unread { status: 400 } }
+    c.is_over = !c.is_chunked && c.left == 0
+    ask
+}
+
+/// For a body that may take as long as it keeps moving.
+pub fn Connection.take_your_time(mut c: Connection) { c.until = 18446744073709551615 }
+
+/// Adds the next part of the body, and says how much it was. The body is over once that is nothing.
+pub fn Connection.some(mut c: Connection, mut out: std.bytes.Bytes, most: u64) -> u64 needs { std.sys.Net, std.sys.Clock } fails { Unread } {
+    if c.is_over || most == 0 { return 0 }
+    if c.is_awaited && c.at == c.held.len() { std.sys.Net.send(c.fd, "HTTP/1.1 100 Continue\r\n\r\n") catch { std.sys.IoError { .. } => fail Unread { status: 400 } } }
+    c.is_awaited = false
+    if c.is_chunked && c.left == 0 {
+        let line = c.line(MOST_LINE)?
+        c.left = std.num.parse_u64_radix(std.text.trim(std.text.split(line, ";")[0]), 16) catch { _ => fail Unread { status: 400 } }
+        if c.left == 0 {
+            while c.line(MOST_LINE)? != "" {}
+            c.is_over = true
+            return 0
+        }
+    }
+    if c.at == c.held.len() { c.fill()? }
+    let size = std.num.min(std.num.min(c.held.len() - c.at, c.left), most)
+    out.push_bytes(c.held.view_range(c.at, c.at + size))
+    c.at += size
+    c.left -= size
+    if c.left == 0 { if c.is_chunked { if c.line(MOST_LINE)? != "" { fail Unread { status: 400 } } } else { c.is_over = true } }
+    size
+}
+
+/// The whole body, when it is no larger than this.
+pub fn Connection.all(mut c: Connection, most: u64) -> std.bytes.Bytes needs { std.sys.Net, std.sys.Clock } fails { Unread } {
+    let body = std.bytes.Bytes.new()
+    while c.some(mut body, most + 1 - body.len())? > 0 {}
+    if body.len() > most { fail Unread { status: 413 } }
+    body
+}
+
+pub fn Connection.text(mut c: Connection, most: u64) -> str needs { std.sys.Net, std.sys.Clock } fails { Unread } {
+    let body = c.all(most)?
+    std.bytes.Bytes.into_str(body) catch { _ => fail Unread { status: 400 } }
+}
+
+/// Puts the body in this file, and says whether it was small enough.
+pub fn Connection.save(mut c: Connection, path: str, most: u64) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Fs } fails { Unread, std.sys.IoError } {
+    c.take_your_time()
+    let file = std.sys.Fs.open(path, .Truncate)?
+    defer std.sys.Fs.close(move file) ?? ()
+    let part = std.bytes.Bytes.new()
+    let size = 0u64
+    while size <= most && c.some(mut part, MOST_READ)? > 0 {
+        std.sys.Fs.write_all(file, part.view_of())?
+        size += part.len()
+        part.clear()
+    }
+    size <= most
+}
+
+fn reason(status: u64) -> str {
+    match status { 200 => "OK", 400 => "Bad Request", 401 => "Unauthorized", 403 => "Forbidden", 404 => "Not Found", 409 => "Conflict", 413 => "Content Too Large", 429 => "Too Many Requests", _ => if status < 500 { "Refused" } else { "Failed" } }
+}
+
+const HEADERS: str = "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'\r\nConnection: close\r\n";
+
+/// Answers and hangs up. Whoever asked may already be gone, which is no failure of the hub.
+pub fn Connection.answer(move c: Connection, answer: Answer) needs { std.sys.Net, std.sys.Clock, std.sys.Fs, skep.enter.LibcThreads } {
+    c.send(answer) catch { std.sys.IoError { .. } => () }
+    let Connection { fd, is_over, .. } = move c
+    if !is_over { hear_out(fd) }
+    std.sys.Net.close(move fd) ?? ()
+}
+
+fn Connection.send(c: Connection, answer: Answer) needs { std.sys.Net, std.sys.Fs } fails { std.sys.IoError } {
+    let size = if answer.file is .Some(path) { std.sys.Fs.stat(path)?.len } else { answer.body.len() }
+    let head = "HTTP/1.1 ${answer.status} ${reason(answer.status)}\r\nContent-Type: ${answer.kind}\r\nContent-Length: ${size}\r\n${HEADERS}"
+    if answer.cookie is .Some(cookie) { head = "${head}Set-Cookie: ${cookie}\r\n" }
+    std.sys.Net.send(c.fd, "${head}\r\n")?
+    if c.is_head { return () }
+    let .Some(path) = answer.file else { return std.sys.Net.send(c.fd, answer.body)? }
+    let file = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close(move file) ?? ()
+    let at = 0u64
+    let part = std.bytes.Bytes.new()
+    while at < size && std.sys.Fs.read_at(file, at, std.num.min(MOST_READ, size - at), mut part)? > 0 {
+        std.sys.Net.send(c.fd, part.view_of())?
+        at += part.len()
+        part.clear()
+    }
+}
+
+/// Reads what is still being sent for a while. Closing at once would throw away the answer too.
+fn hear_out(fd: std.os.Fd) needs { std.sys.Net, std.sys.Clock, skep.enter.LibcThreads } {
+    std.sys.Net.shutdown_write(fd) ?? ()
+    quiet_for(fd, 1)
+    let until = std.sys.Clock.now() + 5 * SECOND
+    let read = 0u64
+    let rest = std.bytes.Bytes.new()
+    while read < MOST_LEFT_UNREAD && std.sys.Clock.now() < until {
+        rest.clear()
+        let size = std.sys.Net.recv_upto(fd, mut rest, MOST_READ) ?? 0
+        if size == 0 { break }
+        read += size
+    }
+}
