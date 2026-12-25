@@ -14,7 +14,7 @@
 
 **Where** `package.blood`, `package.lock`, `src/*.blood`, `c/*.c`, `.repo/sqlite`, `.repo/page`
 
-**Tests** `src/*_checks.blood`, `src/*_tests.blood` and `tests/cli.rs`, whose program tests run the Blood program when SKEP_PROGRAM names it. `.repo/mac-job` runs real jobs with both versions on a Mac. CI runs `.repo/blood` on x86_64 and on arm64.
+**Tests** `src/*_checks.blood`, `src/*_tests.blood` and `tests/cli.rs`, whose program tests run the Blood program when SKEP_PROGRAM names it. `.repo/mac-job` runs real jobs with both versions on a Mac. CI runs `.repo/blood` on x86_64 and, without the coverage, on arm64.
 
 **Evidence** Blood 0.0.22. On 20,000 random queues both versions gave the same 70,054 verdicts. On the 785 files of the TOML conformance suite both read the same values. On 20,000 damaged copies they differ on 13: numbers too large for a decimal, line breaks inside quoted texts, and four files that Blood refuses and Rust accepts. On 800,000 made-up texts both versions hid the same secrets. On 5,000 pairs of made-up homes they listed the same differences, except for 2 times written without seconds. Rust also reads some decimals of 17 digits slightly wrong. From 905 real transcripts, 2.4 GiB, both made the same index of 87,964 messages, and 225 searches of one index gave the same answers. Real jobs of each version waited for the other under systemd. Hubs of both versions, started on copies of one folder, gave the same answers to about 55 requests, except for the words of two errors, and machines of each version ran jobs through the hub of the other. On 2026-12-25 the Blood version passed `.repo/mac-job` on macOS 26 in CI.
 

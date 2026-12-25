@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Tests the Blood version, as the static program a release would hold, and keeps its
 # line coverage at 98%. It needs kcov, bubblewrap, musl or BLOOD_MUSL_SYSROOT, a user
-# session and 5 GiB of free RAM.
+# session and 5 GiB of free RAM. With --no-coverage it does not need kcov.
 set -euo pipefail
+[[ $# == 0 || $* == --no-coverage ]] || { echo "usage: .repo/blood [--no-coverage]" >&2; exit 2; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/runs"
@@ -17,9 +18,15 @@ if grep -E 'INTERP|NEEDED' <<<"$headers"; then
   echo "blood: the program is not static" >&2
   exit 1
 fi
+
+SKEP_PROGRAM=$work/skep cargo test --locked --test cli the_binary_
+.repo/real-job "$work/skep"
+.repo/remote-job "$work/skep" target/debug/skep
+.repo/remote-job target/debug/skep "$work/skep"
+[[ $# == 0 ]] || exit 0
+
 blood build skep.main --dev --symbols -o "$work/measured"
 blood build skep.covered.main --dev --symbols -o "$work/checks"
-
 cat >"$work/program" <<PROGRAM
 #!$BASH
 exec "$(command -v kcov)" --include-pattern=/src/ "$work/runs/\$\$" "$work/measured" "\$@"
@@ -27,10 +34,6 @@ PROGRAM
 chmod +x "$work/program"
 
 kcov --include-pattern=/src/ "$work/runs/checks" "$work/checks"
-SKEP_PROGRAM=$work/skep cargo test --locked --test cli the_binary_
-.repo/real-job "$work/skep"
-.repo/remote-job "$work/skep" target/debug/skep
-.repo/remote-job target/debug/skep "$work/skep"
 # kcov gives the program another process id, so that test cannot be measured.
 SKEP_PROGRAM=$work/program cargo test --locked --test cli the_binary_ -- --skip the_binary_watches
 
