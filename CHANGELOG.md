@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-25
+
 - `[search] exclude` leaves projects out of the search by the git server they use, like
   `git.example.com`, or by folder. Nothing said there is written to the index.
 - `skep hub add --only-reports` adds a machine that somebody else controls. Its token can
