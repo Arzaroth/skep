@@ -565,10 +565,10 @@ fn a_job_leaves_the_size_it_reached_for_the_next_one() {
     host.queued("[]");
     thread::scope(|scope| {
         let following = scope.spawn(|| host.skep(&["__follow", &job]).unwrap());
-        thread::sleep(Duration::from_millis(30));
+        thread::sleep(Duration::from_millis(300));
         host.uses(42, 1 << 30);
         fs::remove_dir_all(host.path().join("proc/42")).unwrap();
-        thread::sleep(Duration::from_millis(30));
+        thread::sleep(Duration::from_millis(300));
         let waited = !following.is_finished();
         fs::write(group.join("cgroup.procs"), format!("{me}\n")).unwrap();
         assert!(waited, "a process was left running");
@@ -822,7 +822,11 @@ fn the_owner_keeps_the_machine_for_a_while() {
         (fits.text.as_str(), fits.code),
         ("its owner keeps the machine for 2h", 1)
     );
-    assert!(say(&["machine"]).ends_with("\nKept  the whole machine for its owner, for 2h"));
+    let text = say(&["machine"]);
+    assert!(
+        text.ends_with("\nKept  the whole machine for its owner, for 2h"),
+        "{text}"
+    );
     assert_eq!(say(&["release"]), "given back to the jobs");
     assert!(make(&[]).is_ok());
 
@@ -838,6 +842,8 @@ fn the_owner_keeps_the_machine_for_a_while() {
     let value: serde_json::Value = serde_json::from_str(&say(&["machine", "--json"])).unwrap();
     assert_eq!(value["reserved"]["cpus"], 6);
 
+    let text = say(&["reserve", "--for=5395s"]);
+    assert!(text.ends_with(", for 1h 30m"), "{text}");
     say(&["reserve", "--for", "0s"]);
     assert!(make(&["--cpus", "3"]).is_ok());
 }
@@ -1030,6 +1036,11 @@ fn a_failing_kiln_never_stops_a_job() {
         "cannot ask Kiln about its models: exit status: 3 broken"
     );
     assert_eq!(said.len(), 3);
+    server.host.script("bin/kiln", "exit 124");
+    let (said, _) = server.wait("1s");
+    assert!(said[2].ends_with("no answer within 20 seconds"), "{said:?}");
+    fs::remove_file(server.host.path().join("bin/kiln")).unwrap();
+    assert_eq!(server.wait("1s").0.len(), 2);
     server.host.script("bin/kiln", "echo '{'");
     let (said, _) = server.wait("1s");
     assert!(said[2].starts_with("cannot ask Kiln about its models: "));
