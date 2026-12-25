@@ -51,7 +51,7 @@ pub fn runs(count: u64) -> str { "${count} run${if count == 1 { "" } else { "s" 
 pub fn record(sources: skep.Sources, job: skep.queue.Job, run: Run) needs { std.sys.Fs } fails { skep.store.BadFile } {
     let .Some(command) = job.command else { return () }
     let project = project(job.folder)
-    skep.store.update(folder(sources)?, "sizes", std.Vec.new<Size>(), { mut sizes =>
+    skep.store.update(sources.state_folder()?, "sizes", std.Vec.new<Size>(), { mut sizes =>
         let known = Size { program: job.program.clone(), project: project.clone(), command, runs: std.Vec.new() }
         let is_known = false
         let others = std.Vec.new<Size>()
@@ -70,20 +70,13 @@ pub fn record(sources: skep.Sources, job: skep.queue.Job, run: Run) needs { std.
 }
 
 pub fn known(sources: skep.Sources) -> std.Vec<Size> needs { std.sys.Fs } fails { skep.store.BadFile } {
-    skep.store.read(folder(sources)?, "sizes", std.Vec.new<Size>())?
+    skep.store.read(sources.state_folder()?, "sizes", std.Vec.new<Size>())?
 }
 
 pub fn of(sources: skep.Sources, job: skep.queue.Job) -> Option<Size> needs { std.sys.Fs } fails { skep.store.BadFile } {
     let project = project(job.folder)
     for size in known(sources)? { if job.command == .Some(size.command) && size.project == project { return .Some(size.clone()) } }
     .None
-}
-
-fn folder(sources: skep.Sources) -> str fails { skep.store.BadFile } {
-    match sources.state {
-        .Some(state) => "${state}/skep",
-        .None => fail skep.store.BadFile.Unusable { path: "XDG_STATE_HOME", why: "neither it nor HOME is set" },
-    }
 }
 
 /// The folder in the main checkout that a folder in a worktree stands for.

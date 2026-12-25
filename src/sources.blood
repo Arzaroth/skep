@@ -16,3 +16,9 @@ pub struct Sources {
     home: Option<str> = .None,
     settings: Option<str> = .None,
 }
+
+/// Where skep remembers things between runs.
+pub fn Sources.state_folder(sources: Sources) -> str fails { skep.store.BadFile } {
+    let .Some(state) = sources.state else { fail skep.store.BadFile.Unusable { path: "XDG_STATE_HOME", why: "neither it nor HOME is set" } }
+    "${state}/skep"
+}
