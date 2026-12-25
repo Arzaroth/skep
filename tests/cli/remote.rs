@@ -224,7 +224,12 @@ fn a_job_runs_on_another_machine_as_if_it_ran_here() {
         .worker
         .path()
         .join("state/skep/work/example.com~me~app");
-    assert_eq!(fs::read_dir(known.join("jobs")).unwrap().count(), 0);
+    let left = || fs::read_dir(known.join("jobs")).unwrap().count();
+    let since = Instant::now();
+    while left() > 0 {
+        assert!(since.elapsed() < Duration::from_secs(10), "not cleaned up");
+        thread::sleep(Duration::from_millis(20));
+    }
 }
 
 #[test]
