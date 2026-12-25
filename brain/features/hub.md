@@ -18,7 +18,8 @@ hours. It never holds the arguments of a job. Once a
 minute it also reads Remuda, TokenGauge and Kiln, and keeps only the fields the page
 needs, so no email address or token leaves the machine. Every six hours it looks for
 [folders worth cleaning](storage.md). It also says which
-projects the machine takes jobs of. A machine that cannot be read
+projects the machine takes jobs of. How its [agents are set up](setups.md) is sent apart,
+when it changes. A machine that cannot be read
 reports why instead.
 
 ## Page
@@ -40,6 +41,8 @@ to wait, up to five minutes.
 | `/api/jobs`, `/api/work` | carry [jobs to other machines](remote.md) |
 | `GET /api/state` | the last report of each machine, its peak in the last hour, and what needs attention |
 | `GET /api/history?machine=&hours=` | the peaks of a machine over time |
+| `POST`, `GET /api/setup` | takes the [setup](setups.md) of a machine, tells it how it differs |
+| `GET /api/setups` | how every machine differs |
 
 ## What needs attention
 
@@ -57,7 +60,7 @@ repeated every 10 seconds and printed once.
 
 `$XDG_STATE_HOME/skep/hub` holds `secrets.json` (hashes of the password, the
 tokens and the sessions), `seen.json` (last reports, to start again with),
-`attention.json` (what was notified) and one file of samples per day, deleted after
+`attention.json` (what was notified), `setups.json` (agent setups) and one file of samples per day, deleted after
 30 days.
 
 ## Sources

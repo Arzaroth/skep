@@ -7,6 +7,8 @@
   back.
 - A machine takes jobs only of the projects its owner names, and runs them in a sandbox
   without network by default.
+- `skep drift` and the page show how the instructions, settings and skills of the coding
+  agents differ between machines. `skep hub baseline` chooses the machine to compare with.
 - skep runs on Macs with Apple silicon, for local jobs and jobs from other machines. A
   job is killed when it goes over its RAM.
 - `skep storage` finds build output, packages and merged worktrees that take disk space.

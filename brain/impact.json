@@ -3,6 +3,7 @@
   "brain/features/run.md": ["src/queue.rs", "src/room.rs", "src/run.rs", "src/sandbox.rs", "src/enter.rs", "src/sizes.rs", "src/holders.rs", "src/kiln.rs", "src/main.rs", "skills/skep/SKILL.md"],
   "brain/features/hub.md": ["src/hub/mod.rs", "src/hub/auth.rs", "src/hub/history.rs", "src/hub/attention.rs", "src/hub/notify.rs", "src/hub/page/*.js", "src/agent.rs", "src/report.rs", "src/tools.rs"],
   "brain/features/remote.md": ["src/remote.rs", "src/project.rs", "src/worker.rs", "src/hub/jobs.rs"],
+  "brain/features/setups.md": ["src/setups.rs", "src/secrets.rs"],
   "brain/features/mac.md": ["src/mac.rs"],
   "brain/features/storage.md": ["src/storage.rs"],
   "brain/architecture/shape.md": ["src/lib.rs", "src/store.rs"]

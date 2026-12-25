@@ -67,7 +67,7 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
 
 ## M3 - Agents
 
-- [ ] Compare each machine's agent instructions, configuration and skills with
+- [x] Compare each machine's agent instructions, configuration and skills with
       a baseline, for each coding agent. Show the difference and change nothing.
 - [ ] Search the transcripts agents already write. The index stays on the machine
       that holds them, secrets are hidden in results, and work and personal

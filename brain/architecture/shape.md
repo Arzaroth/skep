@@ -13,8 +13,8 @@ One binary with three roles.
 
 | Subject | Owner | Read through |
 |---|---|---|
-| Queue, machines, storage | skep | |
-| Agent configuration, transcripts (planned) | skep | |
+| Queue, machines, storage, [agent setups](../features/setups.md) | skep | |
+| Transcripts (planned) | skep | |
 | Accounts and routing | Remuda | `remuda list --json` |
 | Tokens and quota forecast | TokenGauge | `tokengauge --json` |
 | Local models | Kiln | `kiln list --json` |

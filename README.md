@@ -136,6 +136,22 @@ notify_url = "https://ntfy.example.com/skep"
 page_url = "https://skep.example.com"
 ```
 
+### Compare how agents are set up
+
+```console
+$ skep hub baseline tower   # on the hub, once
+
+$ skep drift --lines        # on another machine
+compared with tower, read 2m ago
+Claude Code
+  CLAUDE.md differs
+      - - Run heavy commands through skep.
+  skills/release is missing here
+```
+
+The page shows this for every machine. Keys and passwords are hidden before anything is
+sent, and skep never changes a file.
+
 ### Run a job on another machine
 
 ```sh

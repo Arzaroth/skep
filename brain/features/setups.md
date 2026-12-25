@@ -1,0 +1,55 @@
+# Agent setups
+
+One machine is the baseline. skep shows how the coding agents of the others are set up
+differently: instructions, settings, skills, subagents and commands. It changes nothing.
+
+`skep hub baseline <machine>` chooses it, on the hub. `skep drift` lists the differences
+of the machine it runs on, `--lines` what differs inside each file, and the page shows
+every machine.
+
+## What is compared
+
+| Agent | Folder | Also |
+|---|---|---|
+| Claude Code | `~/.claude` | `mcpServers` of `~/.claude.json` |
+| Codex | `~/.codex` | |
+| OpenCode | `~/.config/opencode` | |
+| Gemini | `~/.gemini` | |
+| Pi | `~/.pi/agent` | |
+| any | `~/.agents` | |
+
+- Instructions are compared line by line.
+- Settings are compared one by one. `projects`, `notice` and `tui` of a file are left out,
+  since they belong to one machine.
+- Skills, subagents, commands and hooks are compared file by file. One that links into
+  `~/.agents` is compared by the link, so it does not count twice.
+- The home folder reads as `~`, so two machines with different users can match.
+- A file that cannot be read is shown as such, and never as the same.
+
+## What leaves a machine
+
+`skep agent` looks once a minute and sends its setup when it changed. The hub keeps the
+last one in `setups.json` until the machine is removed. A machine only gets its own
+comparison back.
+
+- The text of instructions, with [secrets](../../src/secrets.rs) replaced by `[hidden]`.
+- The names of settings. Numbers and switches are sent as they are, and so are short texts
+  that do not look secret. Everything under `env` and `headers`, under a name such as
+  `token`, or that looks random is sent as eight digits of a checksum.
+- The names of the files of a skill with such digits, and never what is in them.
+
+Hiding goes by the names and shapes secrets usually have, so it can miss one. To send
+nothing, set this in `config.toml`:
+
+```toml
+[setups]
+share = false
+```
+
+## Sources
+
+- [src/setups.rs](../../src/setups.rs) `AGENTS`, `read`, `compare`, `shown`
+- [src/secrets.rs](../../src/secrets.rs) `hide`
+- [src/agent.rs](../../src/agent.rs) `share_setup`
+- [src/hub/mod.rs](../../src/hub/mod.rs) `take_setup`, `own_setup`
+- [tests/cli/setups.rs](../../tests/cli/setups.rs)
