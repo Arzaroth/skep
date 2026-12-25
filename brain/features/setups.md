@@ -38,7 +38,8 @@ comparison back.
   `token`, or that looks random is sent as eight digits of a checksum.
 - The names of the files of a skill with such digits, and never what is in them.
 
-Hiding goes by the names and shapes secrets usually have, so it can miss one. To send
+Whoever can read the files of the hub could check a guess of a weak secret against its
+digits. Hiding goes by the names and shapes secrets usually have, so it can miss one. To send
 nothing, set this in `config.toml`:
 
 ```toml

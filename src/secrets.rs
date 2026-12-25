@@ -11,6 +11,7 @@ struct Rules {
     quoted: Regex,
     names: Regex,
     login: Regex,
+    placeholder: Regex,
     mixed: Regex,
 }
 
@@ -34,6 +35,10 @@ static RULES: LazyLock<Rules> = LazyLock::new(|| {
         )),
         names: rule(&format!("(?i){NAMES}|bearer|cookie")),
         login: rule(r"(://[^\s/:@]*:)[^\s/@]+@"),
+        placeholder: rule(concat!(
+            r"^(?:\$(?:[A-Z0-9_]+|[a-z_]+)|\$\{[^}]*\}|\{\{.*\}\}|<[^<>]+>)\W*$",
+            r"|^\$\(",
+        )),
         mixed: rule(r"[A-Za-z0-9_+=-]{32,}"),
     }
 });
@@ -44,14 +49,14 @@ pub fn hide(text: &str) -> Cow<'_, str> {
     let named = |found: &Captures| {
         let separated = found[1].ends_with([':', '=', '"', '\'']) || found[1].contains([':', '=']);
         let is_flag = !separated && !looks_random(&found[2], 12);
-        if is_flag || found[2].starts_with(['$', '<', '{', '[']) {
+        if is_flag || rules.placeholder.is_match(&found[2]) {
             return found[0].to_owned();
         }
         format!("{}{HIDDEN}", &found[1])
     };
     let quoted = |found: &Captures| {
         let (quote, value) = found[2].split_at(1);
-        if value.starts_with(['$', '<', '{', '[']) {
+        if rules.placeholder.is_match(value) {
             return found[0].to_owned();
         }
         format!("{}{quote}{HIDDEN}", &found[1])
@@ -134,6 +139,12 @@ mod tests {
                 format!("password: \"{} of words\"", "a phrase"),
                 "password: \"[hidden]\"",
             ),
+            (format!("password=${}1!", "uperSecret"), "password=[hidden]"),
+            (format!("token=[{}]", "abc123xyz"), "token=[hidden]"),
+            (
+                format!("password: \"{{{}!}}\"", "s3cret"),
+                "password: \"[hidden]\"",
+            ),
             (format!("signed {}", random(40)), "signed [hidden]"),
             (
                 format!(
@@ -156,6 +167,7 @@ mod tests {
         for text in [
             "the token count of each session",
             "password: $PASSWORD, token={{ token }}",
+            "token={{token}} password=<password> secret=$(cat file)",
             "password: \"${DATABASE_PASSWORD}\"",
             "commit f138b4c396c32bab8767be23528bddcdec5c26f4",
             "see https://example.com:8443/path and src/main.rs:12",

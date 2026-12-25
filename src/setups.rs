@@ -1,7 +1,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
-    io::ErrorKind,
+    fs::{self, File},
+    io::{self, BufRead, BufReader, ErrorKind},
     path::Path,
 };
 
@@ -143,7 +143,25 @@ fn load(home: &Path, path: &Path) -> Result<Option<String>, String> {
 }
 
 fn digest(bytes: impl AsRef<[u8]>) -> String {
-    format!("content #{}", hex(&Sha256::digest(bytes)[..4]))
+    shown_as(Sha256::new_with_prefix(bytes))
+}
+
+fn digest_of(path: &Path) -> io::Result<String> {
+    let mut file = BufReader::new(File::open(path)?);
+    let mut read = Sha256::new();
+    loop {
+        let bytes = file.fill_buf()?;
+        if bytes.is_empty() {
+            return Ok(shown_as(read));
+        }
+        read.update(bytes);
+        let size = bytes.len();
+        file.consume(size);
+    }
+}
+
+fn shown_as(read: Sha256) -> String {
+    format!("content #{}", hex(&read.finalize()[..4]))
 }
 
 fn text(home: &Path, path: &Path) -> Result<Option<Item>, String> {
@@ -274,9 +292,9 @@ fn entry_parts(home: &Path, path: &Path) -> Result<BTreeMap<String, String>, Str
     let mut left = vec![(real, String::new())];
     while let Some((path, name)) = left.pop() {
         if !path.is_dir() {
-            let bytes = fs::read(&path).map_err(|e| named(&path, e))?;
+            let content = digest_of(&path).map_err(|e| named(&path, e))?;
             let name = if name.is_empty() { "file" } else { &name };
-            parts.insert(name.to_owned(), digest(bytes));
+            parts.insert(name.to_owned(), content);
             if parts.len() > MOST_FILES {
                 return Err(format!("more than {MOST_FILES} files"));
             }
@@ -457,7 +475,10 @@ pub fn describe(differences: &[Difference], with_lines: bool) -> String {
             (What::Differs, _) => "differs",
             (What::Unreadable, _) => "cannot be read",
         };
-        text.push(format!("  {} {what}", difference.item).replace("   ", "  "));
+        text.push(match difference.item.as_str() {
+            "" => format!("  {what}"),
+            item => format!("  {item} {what}"),
+        });
         if with_lines {
             for Part {
                 name,
