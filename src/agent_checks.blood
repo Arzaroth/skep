@@ -2,7 +2,7 @@ namespace skep.checks
 
 /// A hub that answers with what stands in `answer`, or refuses with it when there is a `code`.
 fn hub(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError } {
-    script(tmp, "bin/curl", "cat >> \"$$0.asked\"; cat \"$$0.answer\" 2>/dev/null; exit $$(cat \"$$0.code\" 2>/dev/null || echo 0)")?
+    script(tmp, "bin/curl", "cat >> \"$$0.asked\"; code=$$(cat \"$$0.code\" 2>/dev/null); cat \"$$0.answer\" 2>/dev/null; exit $${code:-0}")?
 }
 
 fn sent(tmp: std.r#test.TempDir) -> str needs { std.sys.Fs } {
