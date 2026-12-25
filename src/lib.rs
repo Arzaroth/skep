@@ -16,3 +16,4 @@ pub mod sizes;
 pub mod store;
 pub mod tools;
 pub mod update;
+pub mod web;

@@ -1,11 +1,5 @@
 use std::{
-    collections::BTreeMap,
-    fs,
-    io::Write,
-    os::unix::fs::OpenOptionsExt,
-    path::PathBuf,
-    process::{Command, Stdio},
-    thread,
+    collections::BTreeMap, fs, io::Write, os::unix::fs::OpenOptionsExt, path::PathBuf, thread,
 };
 
 use serde::{Deserialize, Serialize};
@@ -15,6 +9,7 @@ use crate::{
     machine::{Sources, named},
     report::{Tool, report},
     tools::tools,
+    web,
 };
 
 const READ_TOOLS_EVERY: u64 = 6;
@@ -95,44 +90,15 @@ pub fn keep_reporting(sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<(
 }
 
 pub fn post(sources: &Sources, link: &Link, path: &str, body: &str) -> Result<String, String> {
-    let quote = |text: &str| text.replace('\\', "\\\\").replace('"', "\\\"");
-    let config = format!(
-        "url = \"{}{path}\"\nheader = \"Authorization: Bearer {}\"\n\
-         header = \"Content-Type: application/json\"\ndata-binary = \"{}\"\n",
-        quote(&link.url),
-        quote(&link.token),
-        quote(body)
+    let headers = [
+        format!("Authorization: Bearer {}", link.token),
+        "Content-Type: application/json".to_owned(),
+    ];
+    let answer = web::post(
+        &sources.curl,
+        &format!("{}{path}", link.url),
+        &headers,
+        body,
     );
-    let mut child = Command::new(&sources.curl)
-        .args([
-            "-sS",
-            "--fail-with-body",
-            "--max-time",
-            "20",
-            "--config",
-            "-",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| named(&sources.curl, e))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(config.as_bytes());
-    }
-    let output = child
-        .wait_with_output()
-        .map_err(|e| named(&sources.curl, e))?;
-    let answer = String::from_utf8_lossy(&output.stdout).into_owned();
-    if output.status.success() {
-        return Ok(answer);
-    }
-    let refused = serde_json::from_str::<serde_json::Value>(&answer).ok();
-    let refused = refused.and_then(|value| Some(value["error"].as_str()?.to_owned()));
-    let said = String::from_utf8_lossy(&output.stderr);
-    Err(format!(
-        "{}: {}",
-        link.url,
-        refused.unwrap_or_else(|| said.trim().to_owned())
-    ))
+    answer.map_err(|error| format!("{}: {error}", link.url))
 }
