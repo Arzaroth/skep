@@ -4,6 +4,8 @@ mod hub;
 mod mac;
 #[path = "cli/remote.rs"]
 mod remote;
+#[path = "cli/setups.rs"]
+mod setups;
 #[path = "cli/storage.rs"]
 mod storage;
 
@@ -45,6 +47,7 @@ impl Host {
         .unwrap();
         let host = Self(dir);
         fs::create_dir(host.path().join("bin")).unwrap();
+        fs::create_dir(host.path().join("home")).unwrap();
         host.script("bin/make", "");
         host.script("nvidia-smi", smi);
         host.process(process::id());

@@ -18,7 +18,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tiny_http::{Header, Method, Request, Response, Server};
 
-use crate::{machine::Sources, report::Report, run::now, store};
+use crate::{
+    machine::Sources,
+    report::Report,
+    run::now,
+    setups::{Kept, Read as ReadSetup, Setup},
+    store,
+};
 use attention::{Alert, Known, alerts, date};
 use auth::Auth;
 use history::{History, Sample, peaks};
@@ -211,6 +217,8 @@ impl Hub {
         match (ask.method.as_str(), ask.path.as_str()) {
             ("POST", "/api/report") => return self.take_report(ask),
             ("POST", "/api/login") => return self.log_in(ask),
+            ("POST", "/api/setup") => return self.take_setup(ask),
+            ("GET", "/api/setup") => return self.own_setup(ask),
             _ => {}
         }
         let session = ask.session.as_deref().unwrap_or_default();
@@ -226,9 +234,56 @@ impl Hub {
             }
             ("GET", "/api/state") => self.state(now()),
             ("GET", "/api/history") => self.past(ask, now()),
+            ("GET", "/api/setups") => Ok(Answer::json(200, &json!(self.setups()?.compared()))),
             ("GET", path) => Ok(page(path)),
             _ => Ok(Answer::refused(404, "there is nothing here")),
         }
+    }
+
+    fn setups(&self) -> Result<Kept, String> {
+        let machines = self.auth.machines()?;
+        let mut kept: Kept = store::read(&self.folder, "setups")?;
+        kept.keep_only(&machines);
+        Ok(kept)
+    }
+
+    pub fn set_baseline(&self, name: &str) -> Result<(), String> {
+        if !self.auth.machines()?.iter().any(|known| known == name) {
+            return Err(format!("there is no machine named `{name}`"));
+        }
+        store::update(&self.folder, "setups", |kept: &mut Kept| {
+            kept.baseline = Some(name.to_owned());
+            Ok(())
+        })
+    }
+
+    fn take_setup(&self, ask: &Ask) -> Result<Answer, String> {
+        let token = ask.token.as_deref().unwrap_or_default();
+        let Some(machine) = self.auth.machine(token)? else {
+            return Ok(Answer::refused(401, "this token is not known"));
+        };
+        let setup: Setup = match serde_json::from_str(&ask.body) {
+            Ok(setup) => setup,
+            Err(error) => return Ok(Answer::refused(400, &error.to_string())),
+        };
+        let machines = self.auth.machines()?;
+        store::update(&self.folder, "setups", |kept: &mut Kept| {
+            kept.keep_only(&machines);
+            kept.machines
+                .insert(machine, ReadSetup { at: now(), setup });
+            Ok(())
+        })?;
+        Ok(Answer::json(200, &json!({})))
+    }
+
+    fn own_setup(&self, ask: &Ask) -> Result<Answer, String> {
+        let token = ask.token.as_deref().unwrap_or_default();
+        let Some(machine) = self.auth.machine(token)? else {
+            return Ok(Answer::refused(401, "this token is not known"));
+        };
+        let mut compared = self.setups()?.compared();
+        compared.machines.retain(|name, _| *name == machine);
+        Ok(Answer::json(200, &json!(compared)))
     }
 
     fn take_report(&self, ask: &Ask) -> Result<Answer, String> {
@@ -453,7 +508,7 @@ fn read(hub: &Hub, request: &mut Request) -> Result<Ask, u16> {
     };
     let most = match ask.path.as_str() {
         "/api/login" => MOST_LOGIN_BYTES,
-        "/api/report" if hub.knows(&ask) => MOST_BYTES,
+        "/api/report" | "/api/setup" if hub.knows(&ask) => MOST_BYTES,
         _ => return Ok(ask),
     };
     let mut body = request.as_reader().take(most + 1);

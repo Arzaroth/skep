@@ -5,7 +5,7 @@ use serde_json::json;
 
 use crate::{
     admission::{Amounts, shortfalls},
-    agent::{join, keep_reporting, link, send},
+    agent::{compared, join, keep_reporting, link, send, share_setup},
     bytes::Bytes,
     enter::{enter, follow, watch},
     holders::{self, holders},
@@ -16,6 +16,7 @@ use crate::{
     run::{Listed, RUN_FAILED, Request, Start, list, now, start},
     sandbox::Sandbox,
     settings::{Reservation, duration, kept, reservation, reserve},
+    setups::{self, Compared},
     sizes::{Size, known, runs},
     storage::{self, Place},
     tools::tools,
@@ -131,6 +132,14 @@ pub enum Action {
         #[arg(long)]
         json: bool,
     },
+    /// Compare how agents are set up here with the baseline of the hub, changing nothing
+    Drift {
+        /// Show what differs inside each file
+        #[arg(long)]
+        lines: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// Serve the page that shows every machine
     Hub {
         #[command(subcommand)]
@@ -174,6 +183,8 @@ pub enum HubAction {
     Add { name: String },
     /// Send a test notification to `notify_url`
     Notify,
+    /// Compare the agents of every machine with those of this one
+    Baseline { name: String },
     /// Refuse a machine from now on
     Remove { name: String },
 }
@@ -382,6 +393,13 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
             };
             Ok(Outcome::Reply { text, code: 0 })
         }
+        Action::Drift { lines, json } => {
+            let compared = compared(sources)?;
+            if *json {
+                return Ok(said(json!(compared).to_string()));
+            }
+            Ok(said(drift(&compared, *lines)))
+        }
         Action::Hub { command } => Ok(hub(command, sources, tell)?),
         Action::Join { url } => {
             let token = (sources.secret)("Token of this machine", Asked::Once)?;
@@ -394,6 +412,7 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
             if *once {
                 let link = link(sources)?;
                 send(sources, &link, &tools(sources))?;
+                share_setup(sources, &link, &mut None)?;
                 return Ok(said(format!("reported to {}", link.url)));
             }
             keep_reporting(sources, tell)?;
@@ -452,11 +471,33 @@ fn hub(
             Ok(said("sent".into()))
         }
         HubAction::Add { name } => Ok(said(hub.auth.add_machine(name)?)),
+        HubAction::Baseline { name } => {
+            hub.set_baseline(name)?;
+            Ok(said(format!("every machine is compared with {name}")))
+        }
         HubAction::Remove { name } => {
             hub.auth.remove_machine(name)?;
             Ok(said(format!("{name} can no longer report")))
         }
     }
+}
+
+fn drift(compared: &Compared, lines: bool) -> String {
+    let Some(baseline) = &compared.baseline else {
+        return "no machine is the baseline, choose one on the hub with `skep hub baseline`".into();
+    };
+    let Some(at) = compared.baseline_at else {
+        return format!("{baseline} is the baseline and has not sent its setup yet");
+    };
+    let Some(mine) = compared.machines.values().next() else {
+        return "this machine is the baseline, or does not share its setup".into();
+    };
+    if mine.differences.is_empty() {
+        return format!("the same as {baseline}");
+    }
+    let read = age(now().saturating_sub(at));
+    let differences = setups::describe(&mine.differences, lines);
+    format!("compared with {baseline}, read {read} ago\n{differences}")
 }
 
 fn describe_places(places: &[Place]) -> String {

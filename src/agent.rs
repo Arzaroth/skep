@@ -4,6 +4,7 @@ use std::{
     io::Write,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -16,6 +17,8 @@ use crate::{
     machine::{Sources, named},
     report::{Tool, report},
     run::now,
+    settings::settings,
+    setups::{self, Compared, Setup},
     storage, store,
     tools::tools,
     web::{self, Call, Failed, Send, Wait},
@@ -24,6 +27,7 @@ use crate::{
 
 const LEAST_URGENT: i32 = 19;
 const READ_TOOLS_EVERY: u64 = 6;
+const SEND_AGAIN_AFTER: Duration = Duration::from_secs(3600);
 const SEARCH_AGAIN_AFTER: Duration = Duration::from_secs(3600);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -82,10 +86,42 @@ pub fn send(sources: &Sources, link: &Link, tools: &BTreeMap<String, Tool>) -> R
     Ok(())
 }
 
+pub fn share_setup(
+    sources: &Sources,
+    link: &Link,
+    sent: &mut Option<(Instant, Setup)>,
+) -> Result<(), String> {
+    if !settings(sources)?.setups.share {
+        return Ok(());
+    }
+    let setup = setups::read(sources)?;
+    let is_known = sent
+        .as_ref()
+        .is_some_and(|(at, sent)| *sent == setup && at.elapsed() < SEND_AGAIN_AFTER);
+    if is_known {
+        return Ok(());
+    }
+    let body = serde_json::json!(setup).to_string();
+    let send = Send::Text(&body);
+    call(sources, link, "/api/setup", send, None, Wait::Seconds(20))?;
+    *sent = Some((Instant::now(), setup));
+    Ok(())
+}
+
+pub fn compared(sources: &Sources) -> Result<Compared, String> {
+    let link = link(sources)?;
+    share_setup(sources, &link, &mut None)?;
+    let (send, wait) = (Send::Nothing, Wait::Seconds(20));
+    let answer = call(sources, &link, "/api/setup", send, None, wait)?;
+    serde_json::from_slice(&answer).map_err(|e| e.to_string())
+}
+
 pub fn keep_reporting(sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<(), String> {
     let link = link(sources)?;
     let mut last = None;
     let mut read = BTreeMap::new();
+    let setup = Arc::new(Mutex::new(SharedSetup::default()));
+    let mut sharing: Option<JoinHandle<()>> = None;
     let mut turn = 0u64;
     let mut search = None;
     let worker = (sources.clone(), link.clone());
@@ -95,7 +131,11 @@ pub fn keep_reporting(sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<(
             read = tools(sources);
         }
         look_for_storage(sources, &mut search);
-        let error = send(sources, &link, &read).err();
+        let reported = send(sources, &link, &read);
+        if reported.is_ok() && turn.is_multiple_of(READ_TOOLS_EVERY) {
+            share_in_background(sources, &link, &setup, &mut sharing);
+        }
+        let error = reported.err().or_else(|| locked(&setup).error.clone());
         if last.as_ref() != Some(&error) {
             tell(error.as_deref().unwrap_or("reporting to the hub"));
         }
@@ -103,6 +143,37 @@ pub fn keep_reporting(sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<(
         turn = turn.wrapping_add(1);
         thread::sleep(sources.poll * REPORT_EVERY as u32);
     }
+}
+
+#[derive(Default)]
+struct SharedSetup {
+    sent: Option<(Instant, Setup)>,
+    error: Option<String>,
+}
+
+fn locked(setup: &Mutex<SharedSetup>) -> MutexGuard<'_, SharedSetup> {
+    setup.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn share_in_background(
+    sources: &Sources,
+    link: &Link,
+    setup: &Arc<Mutex<SharedSetup>>,
+    sharing: &mut Option<JoinHandle<()>>,
+) {
+    if sharing
+        .as_ref()
+        .is_some_and(|sharing| !sharing.is_finished())
+    {
+        return;
+    }
+    let (sources, link, setup) = (sources.clone(), link.clone(), setup.clone());
+    *sharing = Some(thread::spawn(move || {
+        let _ = nice(LEAST_URGENT);
+        let mut sent = locked(&setup).sent.take();
+        let error = share_setup(&sources, &link, &mut sent).err();
+        *locked(&setup) = SharedSetup { sent, error };
+    }));
 }
 
 fn look_for_storage(sources: &Sources, search: &mut Option<(Instant, JoinHandle<()>)>) {

@@ -25,6 +25,19 @@ pub struct Settings {
     pub hub: Hub,
     pub storage: Storage,
     pub jobs: Jobs,
+    pub setups: Setups,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Setups {
+    pub share: bool,
+}
+
+impl Default for Setups {
+    fn default() -> Self {
+        Self { share: true }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]

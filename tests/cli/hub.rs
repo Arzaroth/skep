@@ -39,7 +39,7 @@ pub fn start(sources: Sources, args: &'static [&str]) -> (mpsc::Receiver<String>
     (hears, running)
 }
 
-fn hub(host: &Host) -> String {
+pub fn hub(host: &Host) -> String {
     host.skep(&["hub", "password"]).unwrap();
     let (hears, _) = start(host.sources(), &["hub", "serve", "--listen", "127.0.0.1:0"]);
     let told = hears.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -68,7 +68,7 @@ fn login(given: &str) -> String {
     json!({ "password": given }).to_string()
 }
 
-fn log_in(hub: &str) -> String {
+pub fn log_in(hub: &str) -> String {
     let answer = ask(hub, "POST /api/login", "", &login("correct horse battery"));
     assert_eq!(answer.status, 200);
     let cookie = answer
@@ -417,6 +417,9 @@ fn nothing_is_shown_before_a_login() {
         ("POST /api/logout", "", "", 401),
         ("PUT /api/state", "", "", 401),
         ("POST /api/report", bearer, "{}", 401),
+        ("POST /api/setup", bearer, "{}", 401),
+        ("GET /api/setup", bearer, "", 401),
+        ("GET /api/setups", "", "", 401),
         ("POST /api/login", "", &login("wrong"), 403),
         ("POST /api/login", "", "not json", 403),
         ("GET /nothing", "", "", 404),
