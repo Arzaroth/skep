@@ -23,7 +23,7 @@ The binary is written in Rust and is being
 [rewritten in Blood](../decisions/DEC-20261225-a090fc-blood-port.md). Both are in
 `src/`, one `.blood` file next to the `.rs` file it replaces. The Blood one has
 every command, on Linux and [on a Mac](../features/mac.md). Machines and hubs of both
-versions work together. It is not released.
+versions work together. It is not released, and it has not run on a real Mac yet.
 
 ## Sources
 
