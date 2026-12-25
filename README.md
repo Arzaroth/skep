@@ -31,6 +31,9 @@ $ skep queue
 48377    waiting    3m  npm in /home/me/site: needs 6 GiB of RAM (6.1 GiB left after the jobs before it, 4 GiB kept back)
 ```
 
+A small job may start before a large one that waits. After 10 minutes the large
+one holds its place, unless its memory is held by something other than a job.
+
 `run` keeps the command's output and exit code. It exits with 75 when
 `--max-wait` runs out and 125 when it cannot run the command. `--vram` waits for
 GPU memory but does not limit it.

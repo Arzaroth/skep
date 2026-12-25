@@ -5,12 +5,17 @@ keeps its process number, output and exit code.
 
 ## Waiting
 
-Jobs start in the order they arrived, with two adjustments:
+Jobs start in the order they arrived, as long as they fit:
 
 - A running job counts at the size it asked for, less the RAM it already uses.
   GPU memory counts in full, since skep cannot tell which job uses it.
-- An earlier job that is short of GPU memory holds back later jobs that want the
-  GPU, and nobody else. The same goes for RAM.
+- An earlier job that fits and is about to start keeps its room.
+- An earlier job that is short lets later ones pass for its first 10 minutes.
+  Then it holds its place: later jobs that want the RAM or GPU memory it is short
+  of wait behind it.
+- It never holds its place when it would not fit even with every running job
+  ended. The memory is then held outside skep, and making others wait does not
+  free it.
 
 A size that could never fit is refused at once. A job that waits is a process
 that waits, so stopping it takes it out of the queue. There is no daemon.
@@ -49,7 +54,7 @@ exit codes it describes.
 
 ## Sources
 
-- [src/queue.rs](../../src/queue.rs) `short_for`, `update`
+- [src/queue.rs](../../src/queue.rs) `short_for`, `holds_its_place`, `update`
 - [src/run.rs](../../src/run.rs) `start`, `held`, `list`
 - [src/cli.rs](../../src/cli.rs) `line`
 - [src/main.rs](../../src/main.rs)

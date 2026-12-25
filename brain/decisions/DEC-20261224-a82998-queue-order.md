@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer approved starting on `skep run`, with admitted jobs counted at the size they asked for. The agent chose the ordering and the storage.
 

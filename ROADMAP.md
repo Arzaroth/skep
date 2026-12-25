@@ -19,10 +19,8 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
 - [ ] `skep reserve` keeps the machine, or part of it, for its owner. Running
       jobs finish and waiting ones stay queued. A reservation ends on its own
       after a set time, so that a forgotten one does not block the agents.
-- [ ] Let small jobs start while a large one waits for memory that will not come
-      back soon. Today one waiting job holds back every later job that needs the
-      same resource, whatever its size.
-      _Open: how long a large job may be passed before it holds its place._
+- [x] Let small jobs start while a large one waits. After 10 minutes the large
+      one holds its place, unless ending jobs would not make room for it.
 - [ ] Say what holds the memory when a job waits: the largest processes, and the
       files kept in RAM under `/tmp`.
 - [ ] Share the processor too. Builds that fit in memory together each start one
