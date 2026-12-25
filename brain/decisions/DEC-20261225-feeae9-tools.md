@@ -12,7 +12,7 @@
 
 **Why** Each tool owns its subject, so skep reads what it prints and computes nothing again. A list of what may leave is safer than a list of what may not, since these tools can gain fields.
 
-**Where** `src/tools.rs`, `src/agent.rs`, `src/kiln.rs`, `src/machine.rs`, `src/cli.rs`, `src/lib.rs`, `src/hub/attention.rs`, `src/hub/page/app.js`, `src/hub/page/app.css`
+**Where** `src/tools.rs`, `src/agent.rs`, `src/kiln.rs`, `src/machine.rs`, `src/cli.rs`, `src/lib.rs`, `src/hub/attention.rs`, `web/src/app.js`, `web/src/app.css`
 
 **Tests** `tests/cli/hub.rs` reports three fake tools, with private fields, a failure and a missing one. `tests/cli.rs` covers Kiln.
 

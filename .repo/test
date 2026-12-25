@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
-node --test tests/page.test.mjs
+node --test web/page.test.mjs
 exec cargo llvm-cov --locked --fail-under-lines 98

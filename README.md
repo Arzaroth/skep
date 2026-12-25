@@ -218,4 +218,4 @@ npx skills add Arzaroth/skep -s skep -g
 [AGENTS.md](AGENTS.md) before changing anything.
 
 [MIT](LICENSE). The page uses Familjen Grotesk under the
-[SIL Open Font License](src/hub/page/familjen-grotesk-license.txt).
+[SIL Open Font License](web/public/familjen-grotesk-license.txt).

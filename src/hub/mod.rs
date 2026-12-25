@@ -403,14 +403,18 @@ fn is_about_jobs(path: &str) -> bool {
 
 fn page(path: &str) -> Answer {
     match path {
-        "/" => Answer::file("text/html", include_bytes!("page/index.html")),
-        "/app.js" => Answer::file("text/javascript", include_bytes!("page/app.js")),
-        "/comb.js" => Answer::file("text/javascript", include_bytes!("page/comb.js")),
-        "/app.css" => Answer::file("text/css", include_bytes!("page/app.css")),
+        "/" => Answer::file("text/html", include_bytes!("../../web/index.html")),
+        "/app.js" => Answer::file("text/javascript", include_bytes!("../../web/src/app.js")),
+        "/comb.js" => Answer::file(
+            "text/javascript",
+            include_bytes!("../../web/src/lib/comb.js"),
+        ),
+        "/app.css" => Answer::file("text/css", include_bytes!("../../web/src/app.css")),
         "/icon.svg" => Answer::file("image/svg+xml", include_bytes!("../../icon.svg")),
-        "/familjen-grotesk.woff2" => {
-            Answer::file("font/woff2", include_bytes!("page/familjen-grotesk.woff2"))
-        }
+        "/familjen-grotesk.woff2" => Answer::file(
+            "font/woff2",
+            include_bytes!("../../web/public/familjen-grotesk.woff2"),
+        ),
         _ => Answer::refused(404, "there is nothing here"),
     }
 }
