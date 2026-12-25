@@ -28,6 +28,7 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, skep.
     skep.sizes.suggests_more_after_a_kill_until_a_larger_run_lives()
     skep.checks.every_reason_can_be_read_by_a_program()
     skep.tools.only_a_missing_tool_is_no_error()
+    skep.checks.a_small_disk_keeps_a_tenth_and_a_set_amount_is_kept_as_is()
     for number in 0..48 {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)

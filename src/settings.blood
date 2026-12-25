@@ -1,7 +1,7 @@
 namespace skep.settings
 
 pub struct Settings {
-    keep_free: skep.room.Amounts,
+    keep_free: skep.room.KeepFree,
     unload_idle_after: Option<u64> = .None,
     notify_url: Option<str> = .None,
     page_url: Option<str> = .None,
@@ -114,7 +114,7 @@ fn from_text(file: str) -> Settings fails { BadSetting } {
             match value.name {
                 "keep_free.ram" => all.keep_free.ram = size(value)?,
                 "keep_free.vram" => all.keep_free.vram = size(value)?,
-                "keep_free.disk" => all.keep_free.disk = size(value)?,
+                "keep_free.disk" => all.keep_free.disk = .Some(size(value)?),
                 "kiln.unload_idle_after" => all.unload_idle_after = .Some(time(value)?),
                 "hub.notify_url" => all.notify_url = .Some(text(value)?),
                 "hub.page_url" => all.page_url = .Some(text(value)?),

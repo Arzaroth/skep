@@ -43,7 +43,7 @@ pub fn a_model_that_would_not_make_room_is_not_named(tmp: std.r#test.TempDir) ne
     let sources = model_server(tmp)?
     let requests = [
         skep.run.Request { ram: skep.Bytes.gib(1), vram: skep.Bytes.gib(10), max_wait: .Some(30), command: ["make"].to_vec() },
-        skep.run.Request { ram: skep.Bytes.gib(1), disk: skep.Bytes.gib(50), max_wait: .Some(30), command: ["make"].to_vec() },
+        skep.run.Request { ram: skep.Bytes.gib(1), disk: skep.Bytes.gib(55), max_wait: .Some(30), command: ["make"].to_vec() },
         patient(12, 30),
     ]
     for request in requests {

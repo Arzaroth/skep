@@ -22,11 +22,11 @@ pub fn reserve(sources: skep.Sources, wanted: Option<Reservation>) needs { std.s
 }
 
 /// What stays free of jobs: the settings and what the owner reserved.
-pub struct Kept { amounts: skep.room.Amounts, cpus: u64 = 0, closed_for: Option<u64> = .None }
+pub struct Kept { free: skep.room.KeepFree, cpus: u64 = 0, closed_for: Option<u64> = .None }
 
 pub fn kept(sources: skep.Sources) -> Kept needs { std.sys.Fs, std.sys.Clock } fails { skep.store.BadFile } {
     let keep = settings(sources)?.keep_free
-    let .Some(part) = reservation(sources)? else { return Kept { amounts: keep } }
-    let amounts = skep.room.Amounts { ram: keep.ram.plus(part.ram), vram: keep.vram.plus(part.vram), disk: keep.disk }
-    Kept { amounts, cpus: part.cpus, closed_for: if part.is_whole() { .Some(part.left(now())) } else { .None } }
+    let .Some(part) = reservation(sources)? else { return Kept { free: keep } }
+    let free = skep.room.KeepFree { ram: keep.ram.plus(part.ram), vram: keep.vram.plus(part.vram), ..keep }
+    Kept { free, cpus: part.cpus, closed_for: if part.is_whole() { .Some(part.left(now())) } else { .None } }
 }

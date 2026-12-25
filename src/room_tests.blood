@@ -16,6 +16,8 @@ test "jobs on different cards do not share their memory" { skep.checks.jobs_on_d
 
 test "promised disk counts on its own disk only" { skep.checks.promised_disk_counts_on_its_own_disk_only() }
 
+test "a small disk keeps a tenth and a set amount is kept as is" { skep.checks.a_small_disk_keeps_a_tenth_and_a_set_amount_is_kept_as_is() }
+
 test "a reserved machine starts nothing and a reserved part stays free" { skep.checks.a_reserved_machine_starts_nothing_and_a_reserved_part_stays_free() }
 
 test "times are short" { skep.checks.times_are_short() }

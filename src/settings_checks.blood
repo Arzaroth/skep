@@ -48,7 +48,7 @@ pub fn every_setting_is_read(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails
         """
     std.sys.write_text("${tmp.path()}/config.toml", text)?
     let all = settings(at(tmp))?
-    assert all.keep_free == skep.room.Amounts { ram: skep.Bytes.gib(6), vram: skep.Bytes.gib(1), disk: skep.Bytes.gib(50) }
+    assert all.keep_free == skep.room.KeepFree { ram: skep.Bytes.gib(6), vram: skep.Bytes.gib(1), disk: .Some(skep.Bytes.gib(50)) }
     assert all.unload_idle_after == .Some(1800) && all.at_least == skep.Bytes.gib(1)
     assert all.notify_url == .Some("https://example.com/n") && all.page_url == .Some("https://example.com")
     assert std.text.join(all.look_in, " ") == "~/work"
@@ -108,10 +108,10 @@ pub fn a_reservation_counts_until_it_ends(tmp: std.r#test.TempDir) needs { std.s
     assert reservation(skep.Sources {})? is .None && reservation(sources)? is .None
     reserve(sources, .Some(Reservation { until: now() + 600, ram: skep.Bytes.gib(8), vram: none, cpus: 2 }))?
     let part = kept(sources)?
-    assert part.amounts == skep.room.Amounts { ram: usual.ram.plus(skep.Bytes.gib(8)), ..usual } && part.cpus == 2 && part.closed_for is .None
+    assert part.free == skep.room.KeepFree { ram: usual.ram.plus(skep.Bytes.gib(8)), ..usual } && part.cpus == 2 && part.closed_for is .None
     reserve(sources, .Some(Reservation { until: now() + 600, ram: none, vram: none, cpus: 0 }))?
     let whole = kept(sources)?
-    assert whole.amounts == usual && whole.closed_for is .Some(seconds) && seconds > 590 && seconds <= 600
+    assert whole.free == usual && whole.closed_for is .Some(seconds) && seconds > 590 && seconds <= 600
     reserve(sources, .Some(Reservation { until: now(), ram: none, vram: none, cpus: 0 }))?
     assert reservation(sources)? is .None && kept(sources)?.closed_for is .None
     reserve(sources, .None)?

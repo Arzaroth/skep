@@ -104,7 +104,7 @@ fn refuse_the_impossible(job: skep.queue.Job, sources: skep.Sources) needs { std
         for gpu in skep.machine.gpus(sources)? { if gpu.vram_total > total.vram { total.vram = gpu.vram_total } }
     }
     if job.disk_on is .Some(disk) { total.disk = skep.machine.Disks.space(disk.folder)?.total }
-    let short = skep.room.shortfalls(wants(job), total, skep.settings.settings(sources)?.keep_free)
+    let short = skep.room.shortfalls(wants(job), total, skep.settings.settings(sources)?.keep_free.amounts(total.disk))
     if short.len() > 0 {
         let first = short[0]
         fail Refused { why: "${first.wanted} of ${first.resource} never fits here, a job can have ${first.free.minus(first.kept)} at most" }
@@ -165,7 +165,7 @@ pub struct Seen { room: skep.room.Room, on_cards: std.Vec<skep.machine.Holding> 
 pub fn look(jobs: std.Vec<skep.queue.Job>, sources: skep.Sources) -> Seen needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { skep.store.BadFile } {
     let kept = skep.settings.kept(sources)?
     let threads = std.u64.saturating_sub(skep.machine.threads(sources)?.len(), kept.cpus)
-    let room = skep.room.Room { ram: skep.machine.memory(sources)?.free, threads, kept: kept.amounts, closed_for: kept.closed_for }
+    let room = skep.room.Room { ram: skep.machine.memory(sources)?.free, threads, kept: kept.free, closed_for: kept.closed_for }
     let on_cards = std.Vec.new<skep.machine.Holding>()
     let wants_card = false
     for job in jobs {
@@ -173,7 +173,10 @@ pub fn look(jobs: std.Vec<skep.queue.Job>, sources: skep.Sources) -> Seen needs 
         if job.disk_on is .Some(disk) {
             let is_known = false
             for one in room.disks { if one.name == disk.device { is_known = true } }
-            if !is_known { room.disks.push(skep.room.Space { name: disk.device.clone(), free: skep.machine.Disks.space(disk.folder)?.free }) }
+            if !is_known {
+                let space = skep.machine.Disks.space(disk.folder)?
+                room.disks.push(skep.room.Space { name: disk.device.clone(), total: space.total, free: space.free })
+            }
         }
     }
     room.disks.sort_by_key({ one => one.name.clone() })

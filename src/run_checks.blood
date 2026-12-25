@@ -71,7 +71,7 @@ pub fn a_command_that_can_never_fit_is_refused_at_once(tmp: std.r#test.TempDir) 
     assert make(tmp, sources, at_once(61), [])?.result == "125: 61 GiB of RAM never fits here, a job can have 60 GiB at most"
     assert make(tmp, sources, skep.run.Request { vram: skep.Bytes.gib(16), ..at_once(1) }, [])?.result.ends_with(" 15.5 GiB at most")
     assert make(tmp, sources, skep.run.Request { cpus: 9, ..at_once(1) }, [])?.result == "125: 9 processor threads never fit here, this machine has 8 for jobs"
-    assert make(tmp, sources, skep.run.Request { disk: skep.Bytes.gib(81), ..at_once(1) }, [])?.result.ends_with(" 80 GiB at most")
+    assert make(tmp, sources, skep.run.Request { disk: skep.Bytes.gib(91), ..at_once(1) }, [])?.result.ends_with(" 90 GiB at most")
     assert make(tmp, sources, skep.run.Request { disk: skep.Bytes.gib(1), path: "/nonexistent", ..at_once(1) }, [])?.result.starts_with("2: /nonexistent: ")
     assert make(tmp, sources, at_once(0), [])?.result == "125: --ram must be more than 0"
     std.sys.Fs.remove_tree("${tmp.path()}/proc")?
@@ -115,8 +115,8 @@ pub fn jobs_share_the_threads_the_disk_and_the_machine(tmp: std.r#test.TempDir) 
     let cases = [
         (threads.clone(), skep.run.Request { cpus: 3, ..at_once(1) }, "__enter --threads 2,3,5 -- make"),
         (threads.clone(), skep.run.Request { cpus: 6, ..at_once(1) }, "6 processor threads (5 left after the jobs before it)"),
-        (disk.clone(), skep.run.Request { disk: skep.Bytes.gib(20), ..at_once(1) }, "-- skep __enter -- make"),
-        (disk.clone(), skep.run.Request { disk: skep.Bytes.gib(21), ..at_once(1) }, "21 GiB of disk (40 GiB left after the jobs before it, 20 GiB kept back)"),
+        (disk.clone(), skep.run.Request { disk: skep.Bytes.gib(30), ..at_once(1) }, "-- skep __enter -- make"),
+        (disk.clone(), skep.run.Request { disk: skep.Bytes.gib(31), ..at_once(1) }, "31 GiB of disk (40 GiB left after the jobs before it, 10 GiB kept back)"),
         ("", skep.run.Request { alone: true, ..at_once(1) }, "the machine to itself (after 42)"),
     ]
     for (more, request, wanted) in cases {

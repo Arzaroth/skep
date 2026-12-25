@@ -77,9 +77,10 @@ struct ShownFits { fits: bool, short: std.Vec<skep.room.Shortfall>, reserved_for
 
 fn fits(asked: Fits, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { skep.store.BadFile } {
     let kept = skep.settings.kept(sources)?
-    let free = skep.room.Amounts { ram: skep.machine.memory(sources)?.free, disk: skep.machine.Disks.space(asked.path)?.free }
+    let disk = skep.machine.Disks.space(asked.path)?
+    let free = skep.room.Amounts { ram: skep.machine.memory(sources)?.free, disk: disk.free }
     for gpu in skep.machine.gpus(sources)? { if gpu.vram_free > free.vram { free.vram = gpu.vram_free } }
-    let short = skep.room.shortfalls(skep.room.Amounts { ram: asked.ram.bytes, vram: asked.vram.bytes, disk: asked.disk.bytes }, free, kept.amounts)
+    let short = skep.room.shortfalls(skep.room.Amounts { ram: asked.ram.bytes, vram: asked.vram.bytes, disk: asked.disk.bytes }, free, kept.free.amounts(disk.total))
     let does_fit = short.len() == 0 && kept.closed_for is .None
     let code: u8 = if does_fit { 0 } else { 1 }
     if asked.json { return .Reply { text: std.json.encode(ShownFits { fits: does_fit, short, reserved_for: kept.closed_for }), code } }
