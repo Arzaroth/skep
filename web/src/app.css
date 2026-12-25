@@ -464,10 +464,6 @@ a.stat:hover .label {
   stroke: var(--held-1);
 }
 
-main > section > h1 {
-  padding-block: 2rem;
-}
-
 .block {
   margin-top: 2.5rem;
 }

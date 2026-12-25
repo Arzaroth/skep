@@ -5,17 +5,18 @@
   import Ago from "../parts/Ago.svelte";
   import Comb from "../parts/Comb.svelte";
   import Facts from "../parts/Facts.svelte";
+  import Folders from "../parts/Folders.svelte";
   import Head from "../parts/Head.svelte";
   import Jobs from "../parts/Jobs.svelte";
   import Past from "../parts/Past.svelte";
   import Reserved from "../parts/Reserved.svelte";
   import StateDot from "../parts/StateDot.svelte";
-  import Storage from "../parts/Storage.svelte";
 
   let { machine }: { machine: Machine } = $props();
 
   const report = $derived(machine.report);
   const state = $derived(stateOf(machine, hub.now));
+  const own = $derived([machine]);
 </script>
 
 <section class={["machine", { old: state === "silent" }]}>
@@ -34,7 +35,7 @@
       <Facts {report} peak={machine.peak} />
     </div>
     <Past name={machine.name} />
-    <Jobs {report} />
-    {#if report.storage}<Storage found={report.storage} />{/if}
+    <Jobs machines={own} />
+    <Folders machines={own} />
   {/if}
 </section>

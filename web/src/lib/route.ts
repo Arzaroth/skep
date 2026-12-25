@@ -1,11 +1,16 @@
 export const PAGES = {
+  machines: "Machines",
+  jobs: "Jobs",
+  storage: "Storage",
   quotas: "Quotas",
   models: "Models",
-  setups: "Agents",
+  agents: "Agents",
 } as const;
 export type Page = keyof typeof PAGES;
 
 export type Route = { view: "overview" | "nowhere" | Page } | { view: "machine"; name: string };
+
+const MOVED: Record<string, Page> = { setups: "agents" };
 
 const isPage = (text: string): text is Page => Object.hasOwn(PAGES, text);
 
@@ -20,6 +25,7 @@ export function read(path: string): Route {
     }
   }
   if (second !== undefined) return { view: "nowhere" };
+  if (Object.hasOwn(MOVED, first)) return { view: MOVED[first]! };
   return { view: isPage(first) ? first : "nowhere" };
 }
 

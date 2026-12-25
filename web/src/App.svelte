@@ -3,12 +3,15 @@
   import { PAGES, type Page } from "./lib/route.ts";
   import { router } from "./lib/router.svelte.ts";
   import Icon from "./parts/Icon.svelte";
+  import Agents from "./views/Agents.svelte";
+  import Jobs from "./views/Jobs.svelte";
   import Login from "./views/Login.svelte";
   import MachineView from "./views/Machine.svelte";
+  import Machines from "./views/Machines.svelte";
   import Models from "./views/Models.svelte";
   import Overview from "./views/Overview.svelte";
   import Quotas from "./views/Quotas.svelte";
-  import Setups from "./views/Setups.svelte";
+  import Storage from "./views/Storage.svelte";
 
   const pages = Object.entries(PAGES) as [Page, string][];
 
@@ -18,6 +21,7 @@
   const place = $derived(
     route.view === "machine" ? route.name : route.view in PAGES ? PAGES[route.view as Page] : undefined,
   );
+  const isOn = (page: Page) => route.view === page || (page === "machines" && route.view === "machine");
 </script>
 
 <svelte:head><title>{place ? `${place} - skep` : "skep"}</title></svelte:head>
@@ -35,7 +39,7 @@
       <nav aria-label="Pages">
         <a href="/" aria-current={route.view === "overview" ? "page" : undefined}><Icon name="overview" />Overview</a>
         {#each pages as [page, name] (page)}
-          <a href="/{page}" aria-current={route.view === page ? "page" : undefined}><Icon name={page === "setups" ? "agents" : page} />{name}</a>
+          <a href="/{page}" aria-current={isOn(page) ? "page" : undefined}><Icon name={page} />{name}</a>
         {/each}
       </nav>
       <button class="quiet" onclick={() => hub.logOut()}>Log out</button>
@@ -47,12 +51,18 @@
       <Overview state={hub.state} />
     {:else if machine}
       {#key machine.name}<MachineView {machine} />{/key}
+    {:else if route.view === "machines"}
+      <Machines {machines} />
+    {:else if route.view === "jobs"}
+      <Jobs {machines} />
+    {:else if route.view === "storage"}
+      <Storage {machines} />
     {:else if route.view === "quotas"}
       <Quotas {machines} />
     {:else if route.view === "models"}
       <Models {machines} />
-    {:else if route.view === "setups"}
-      <Setups compared={hub.setups} lost={hub.setupsLost} />
+    {:else if route.view === "agents"}
+      <Agents compared={hub.setups} lost={hub.setupsLost} />
     {:else}
       <div class="alone"><h1>There is nothing here</h1><p><a href="/">Go to the overview</a></p></div>
     {/if}

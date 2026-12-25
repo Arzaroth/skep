@@ -5,11 +5,13 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { compileModule } from "svelte/compiler";
 
+import { rows } from "./src/lib/agents.ts";
 import { highest, trace } from "./src/lib/chart.ts";
 import { cellSize, KEY, parts, places, share, short, size, span } from "./src/lib/comb.ts";
 import * as fleet from "./src/lib/fleet.ts";
 import { GLYPHS, looks, TINTS } from "./src/lib/look.ts";
 import { machinePath, PAGES, read } from "./src/lib/route.ts";
+import { services } from "./src/lib/services.ts";
 import { problems, quotas, readings } from "./src/lib/tools.ts";
 
 const GIB = 2 ** 30;
@@ -94,6 +96,7 @@ test("figures are short", () => {
 
 test("every address opens its own view", () => {
   assert.deepEqual(read("/"), { view: "overview" });
+  assert.deepEqual(read("/setups"), { view: "agents" });
   for (const page of Object.keys(PAGES)) assert.deepEqual(read(`/${page}`), { view: page });
   for (const name of ["forge", "a b", "50%", "a/b", "é"]) {
     assert.deepEqual(read(machinePath(name)), { view: "machine", name });
@@ -163,6 +166,37 @@ test("each machine keeps a look of its own", () => {
   assert.equal(new Set([...found.values()].map(({ glyph }) => glyph)).size, names.length);
   assert.deepEqual(looks(names.toReversed()), found);
   for (const { tint, glyph } of found.values()) assert.ok(tint >= 1 && tint <= TINTS && GLYPHS[glyph]);
+});
+
+test("an agent missing on a machine is not shown as the same", () => {
+  const difference = (agent: string, item: string | null | undefined, what: string) => ({ agent, item, what, parts: [], lines: [] });
+  const [claude, codex, pi] = rows({
+    baseline: "a",
+    baseline_at: 1,
+    baseline_agents: ["Claude", "Codex"],
+    machines: {
+      b: { at: 1, agents: ["Claude", "Pi"], differences: [difference("Codex", null, "missing"), difference("Pi", undefined, "extra")] },
+      c: { at: 1, agents: ["Claude", "Codex"], differences: [difference("Codex", "AGENTS.md", "differs")] },
+    },
+  } as never);
+  const states = (row: typeof claude) => [...row!.cells.values()].map(({ state }) => state);
+  assert.deepEqual(states(claude), ["same", "same"]);
+  assert.deepEqual(states(codex), ["missing", "differs"]);
+  assert.deepEqual(states(pi), ["extra", "absent"]);
+});
+
+test("a service that fails somewhere is not shown as ready", () => {
+  const kiln = (error: string | null, value: object | null) => ({ tools: { Kiln: { read_at: 5, error, value } } });
+  const models = { models: [{ id: "m", loaded: true }], services: {} };
+  const found = (...machines: never[]) => {
+    const all = services(machines, null, null, 100);
+    return Object.fromEntries(all.map(({ name, state, says }) => [name, [state, says]]));
+  };
+  assert.deepEqual(found(machine("a", kiln(null, models)))["Local models"], ["good", "Ready"]);
+  assert.deepEqual(found(machine("a", kiln("no answer", null)))["Local models"], ["bad", "Fails on a"]);
+  assert.deepEqual(found(machine("a", kiln(null, models)), machine("b", kiln("no answer", null)))["Local models"], ["warn", "Fails on b"]);
+  assert.deepEqual(found(machine("a"))["Local models"], ["absent", "Not installed"]);
+  assert.deepEqual(found(machine("a"), machine("b", null))["Queue"], ["warn", "Read on 1 of 2"]);
 });
 
 test("a tool that fails or is absent is told apart from one never read", () => {

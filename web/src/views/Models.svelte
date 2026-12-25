@@ -1,39 +1,61 @@
 <script lang="ts">
+  import { count } from "../lib/fleet.ts";
   import { problems, readings } from "../lib/tools.ts";
   import type { Kiln, Machine } from "../lib/types.ts";
   import Ago from "../parts/Ago.svelte";
+  import Head from "../parts/Head.svelte";
+  import Name from "../parts/Name.svelte";
+  import Stat from "../parts/Stat.svelte";
 
   let { machines }: { machines: Machine[] } = $props();
 
-  const kilns = $derived(readings(machines, "Kiln").filter(({ value, error }) => value || error));
+  const all = $derived(readings(machines, "Kiln"));
+  const kilns = $derived(all.flatMap(({ name, value, read_at }) => (value ? [{ name, value, read_at }] : [])));
+  const models = $derived(kilns.flatMap(({ value }) => value.models));
+  const services = $derived(kilns.flatMap(({ value }) => Object.values(value.services)));
 
-  const broken = (kiln: Kiln) =>
-    Object.entries(kiln.services)
-      .filter(([, service]) => service.running === false || service.health === "unhealthy")
-      .map(([name]) => name);
+  const isDown = ({ running, health }: Kiln["services"][string]) => running === false || health === "unhealthy";
+  const down = $derived(services.filter(isDown).length);
 </script>
 
-<section class="tools">
-  <h1>Models</h1>
-  {#if kilns.length === 0}<p class="none">No machine has Kiln.</p>{/if}
-  <div class="quotas">
-    {#each kilns as { name, value, read_at } (name)}
-      {#if value}
-        {const loaded = $derived(value.models.filter((model) => model.loaded))}
-        {const idle = $derived(value.models.length - loaded.length)}
-        <article>
-          <h2>{name}</h2>
-          {#if loaded.length}
-            <ul>{#each loaded as model (model.id)}<li class="loaded">{model.id}</li>{/each}</ul>
-          {:else}
-            <p>No model is loaded.</p>
-          {/if}
-          <p>{idle} {idle === 1 ? "other is" : "others are"} installed</p>
-          {#each broken(value) as service (service)}<p class="error">{service} is down</p>{/each}
-          <p class="none">Read <Ago at={read_at} /></p>
-        </article>
-      {/if}
-    {/each}
+<Head title="Models" />
+
+{#if kilns.length}
+  <div class="strip">
+    <Stat label="Loaded" value={String(models.filter(({ loaded }) => loaded).length)} note="in GPU memory" />
+    <Stat label="Installed" value={String(models.length)} note="on {count(kilns.length, 'machine')}" />
+    <Stat label="Services" value={String(services.length - down)} of="/ {services.length}" note="up" isBad={down > 0} />
   </div>
-  {#each problems("Kiln", kilns) as text}<p class="none">{text}</p>{/each}
-</section>
+{/if}
+
+{#each kilns as { name, value, read_at } (name)}
+  <section class="block">
+    <div class="over"><h2><Name {name} /></h2><span class="none">read <Ago at={read_at} /></span></div>
+    <div class="pair flush">
+      <table>
+        <tbody>
+          {#each value.models.toSorted((a, b) => Number(b.loaded) - Number(a.loaded)) as { id, loaded } (id)}
+            <tr>
+              <td><strong>{id}</strong></td>
+              <td class="number"><span class="dot {loaded ? 'good' : 'absent'}">{loaded ? "loaded" : "installed"}</span></td>
+            </tr>
+          {:else}
+            <tr><td>No model is installed.</td></tr>
+          {/each}
+        </tbody>
+      </table>
+      <table>
+        <tbody>
+          {#each Object.entries(value.services) as [service, state] (service)}
+            <tr>
+              <td>{service}</td>
+              <td class="number"><span class="dot {isDown(state) ? 'bad' : 'good'}">{isDown(state) ? "down" : "up"}</span></td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{/each}
+{#if all.length === 0}<p class="none">No machine has read Kiln yet.</p>{/if}
+<div class="block">{#each problems("Kiln", all) as text}<p class="none">{text}</p>{/each}</div>

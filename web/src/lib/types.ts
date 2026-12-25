@@ -75,12 +75,12 @@ export interface Report {
 }
 export interface Point { ram: number; processor: number; vram: number }
 export interface Machine { name: string; seen: number; report: Report | null; peak: Point | null }
-export interface Alert { title: string; detail: string; since: number; is_urgent: boolean }
+export interface Alert { title: string; detail: string; since: number; is_urgent: boolean; machine: string | null }
 export interface State { now: number; machines: Machine[]; attention: Alert[] }
 export interface History { start: number; end: number; points: (Point | null)[] }
 export interface Difference {
   agent: string;
-  item: string | null;
+  item?: string | null;
   what: "missing" | "extra" | "differs" | "unreadable";
   parts: { name: string; found: string | null; wanted: string | null }[];
   lines: string[];
@@ -88,5 +88,6 @@ export interface Difference {
 export interface Setups {
   baseline: string | null;
   baseline_at: number | null;
-  machines: Record<string, { at: number; differences: Difference[] }>;
+  baseline_agents: string[];
+  machines: Record<string, { at: number; agents: string[]; differences: Difference[] }>;
 }
