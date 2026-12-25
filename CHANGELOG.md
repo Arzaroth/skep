@@ -5,6 +5,10 @@
 - The page is a dashboard. The overview adds up all machines and shows their load and services,
   and there are new pages for the machines side by side, one queue for all of them, their
   storage and their agents. Each machine has its own colour and sign.
+- A tokens page shows what TokenGauge counts by day or month, as tokens or cost, split by
+  model, machine and account.
+- The quotas page shows how full each quota was over the last 8 days, and TokenGauge's
+  forecast of when it runs out.
 - The agents page shows each agent on each machine, and `skep drift --json` lists the agents
   a machine has. `/setups` now opens `/agents`.
 - The page of a machine no longer stays empty when one folder holds two kinds of build output.

@@ -37,7 +37,9 @@ The page is a Svelte app, built into the binary. Each view has its own address:
 | `/machines/<name>` | one machine: memory, processor, disks, load, jobs and what is worth cleaning |
 | `/jobs` | the jobs of all machines by project, those that ended in the last day and the room left |
 | `/storage` | the space used by each machine, its disks from the fullest, and what is worth cleaning |
-| `/quotas`, `/models` | the quotas and the local models of all machines |
+| `/tokens` | tokens and their cost by day or month, split by model, machine and account |
+| `/quotas` | each quota with its forecast, and how full it was over the last 8 days |
+| `/models` | the local models of all machines |
 | `/agents` | the [agent setups](setups.md) of all machines. `/setups` opens it too |
 
 Each machine has a colour and a sign, always shown with its name. The mark on a bar is the
@@ -62,6 +64,7 @@ hub did not confirm it, because the session may then still be open.
 | `/api/jobs`, `/api/work` | carry [jobs to other machines](remote.md) |
 | `GET /api/state` | the last report of each machine, its peak in the last hour, and what needs attention |
 | `GET /api/history?machine=&hours=` | the peaks of a machine over time |
+| `GET /api/usage?days=` | the token use each machine reported, and how full the quotas were |
 | `POST`, `GET /api/setup` | takes the [setup](setups.md) of a machine, tells it how it differs |
 | `GET /api/setups` | how every machine differs |
 
@@ -81,14 +84,16 @@ repeated every 10 seconds and printed once.
 
 `$XDG_STATE_HOME/skep/hub` holds `secrets.json` (hashes of the password, the
 tokens and the sessions), `seen.json` (last reports, to start again with),
-`attention.json` (what was notified), `setups.json` (agent setups) and one file of samples per day, deleted after
-30 days.
+`attention.json` (what was notified), `setups.json` (agent setups), and one file per day of
+samples and one of [quotas](../decisions/DEC-20261225-961463-quota-history.md), deleted
+after 30 days.
 
 ## Sources
 
 - [src/hub/mod.rs](../../src/hub/mod.rs) `Hub`, `serve`
 - [src/hub/auth.rs](../../src/hub/auth.rs) `Auth`
 - [src/hub/history.rs](../../src/hub/history.rs) `History`, `peaks`
+- [src/hub/limits.rs](../../src/hub/limits.rs) `limits`, `changed`
 - [src/hub/attention.rs](../../src/hub/attention.rs) `alerts`
 - [web/src/App.svelte](../../web/src/App.svelte)
 - [web/src/lib/hub.svelte.ts](../../web/src/lib/hub.svelte.ts) `hub`
