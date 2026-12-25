@@ -40,6 +40,7 @@ The page is a Svelte app, built into the binary. Each view has its own address:
 | `/tokens` | tokens and their cost by day or month, split by model, machine and account |
 | `/quotas` | each quota with its forecast, and how full it was over the last 8 days |
 | `/models` | the local models of all machines |
+| `/search` | what was said to the agents of every machine that [shares it](search.md) |
 | `/agents` | the [agent setups](setups.md) of all machines. `/setups` opens it too |
 
 Each machine has a colour and a sign, always shown with its name. The mark on a bar is the
@@ -61,6 +62,8 @@ hub did not confirm it, because the session may then still be open.
 |---|---|
 | `POST /api/report` | takes a report, with the token of the machine |
 | `POST /api/login`, `POST /api/logout` | starts and ends a session |
+| `POST`, `GET /api/search` | asks all machines, and tells what they answered so far |
+| `GET`, `POST /api/asked` | gives a machine the next question, and takes its answer |
 | `/api/jobs`, `/api/work` | carry [jobs to other machines](remote.md) |
 | `GET /api/state` | the last report of each machine, its peak in the last hour, and what needs attention |
 | `GET /api/history?machine=&hours=` | the peaks of a machine over time |
