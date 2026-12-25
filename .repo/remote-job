@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Sends real jobs through a hub to a worker, all on this machine. It needs a user
+# session, bubblewrap and 5 GiB of free RAM.
+set -euo pipefail
+skep=$(realpath "${1:-target/debug/skep}")
+work=$(mktemp -d)
+trap 'kill $(jobs -p) 2>/dev/null || true; wait; rm -rf "$work"' EXIT
+port=$((20000 + RANDOM % 20000))
+url=http://127.0.0.1:$port
+
+fail() {
+  echo "remote-job: $*" >&2
+  for log in "$work"/*.log; do echo "== $log" && cat "$log"; done >&2
+  exit 1
+}
+as() {
+  local who=$1
+  shift
+  PATH=/usr/bin:/bin XDG_STATE_HOME=$work/$who/state XDG_CONFIG_HOME=$work/$who/config "$skep" "$@"
+}
+job() { (cd "$work/app/sub" && as sender run --on any --ram 256M "$@"); }
+expect() {
+  local wanted=$1 code=0
+  shift
+  "$@" >"$work/out" 2>"$work/err" || code=$?
+  [[ $code == "$wanted" ]] || fail "expected $wanted and got $code from: $*, $(cat "$work/err")"
+}
+
+mkdir -p "$work"/{worker/config/skep,app/sub}
+printf '[jobs]\nprojects = ["example.com/me/*"]\n' >"$work/worker/config/skep/config.toml"
+as hub hub password <<<"a password for a test"
+as hub hub serve --listen "127.0.0.1:$port" >"$work/hub.log" 2>&1 &
+for _ in {1..50}; do curl -so /dev/null "$url" && break; sleep 0.1; done
+for name in worker sender; do
+  as hub hub add "$name" | as "$name" join "$url" >/dev/null
+done
+SECRET=leaked as worker agent >"$work/worker.log" 2>&1 &
+
+cd "$work/app"
+git init -q
+git config user.name test
+git config user.email test@example.com
+git remote add origin https://someone:secret@example.com/me/app.git
+printf 'ignored\n' >.gitignore
+echo one >kept
+echo one >changed
+echo one >removed
+git add -A
+git -c commit.gpgSign=false commit -qm first
+echo two >changed
+echo new >sub/new
+echo no >ignored
+rm removed
+
+expect 0 job -- sh -c 'pwd; cat new ../kept ../changed; ls ..; git rev-parse HEAD; git status --short; echo made >../ignored'
+[[ $(cat "$work/out") == "/work/app/sub
+new
+one
+two
+changed
+kept
+sub
+$(git rev-parse HEAD)
+$(git -C sub status --short)" ]] || fail "the project arrived differently: $(cat "$work/out")"
+grep -q "sent to worker with 3 changed files" "$work/err" || fail "$(cat "$work/err")"
+
+rm sub/new && echo three >sub/newer
+expect 0 job -- sh -c 'cat ../ignored; git status --short'
+[[ $(cat "$work/out") == "made
+$(git -C sub status --short)" ]] || fail "the second job started from: $(cat "$work/out")"
+
+expect 37 job --bring out -- sh -c 'mkdir out; echo result >out/file; echo said >&2; exit 37'
+[[ $(cat out/file sub/out/file 2>/dev/null) == result ]] || fail "the results did not come back"
+grep -qx said "$work/err" || fail "the error output was lost"
+expect 125 job --bring missing -- true
+expect 125 job --bring ../kept -- true
+expect 137 job -- /usr/bin/python3 -c 'x = bytearray(1 << 30)'
+
+expect 0 job -- sh -c 'ls -A ~; echo "$SECRET"; touch /usr/x ../.git/x 2>/dev/null; ls /proc | grep -c "^[0-9]"'
+[[ $(tail -1 "$work/out") -lt 9 && $(sed '$d' "$work/out") == "" ]] || fail "the job saw: $(cat "$work/out")"
+expect 7 job -- curl -s "$url"
+
+git remote set-url origin https://example.com/other/app
+expect 125 job -- true
+grep -q "worker does not take jobs of example.com/other/app" "$work/err" || fail "$(cat "$work/err")"
+echo "remote-job: all passed"

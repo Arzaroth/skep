@@ -24,6 +24,18 @@ pub struct Settings {
     pub kiln: Kiln,
     pub hub: Hub,
     pub storage: Storage,
+    pub jobs: Jobs,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Jobs {
+    pub projects: Vec<String>,
+    pub read: Vec<PathBuf>,
+    pub network: bool,
+    #[serde(deserialize_with = "some_size")]
+    pub ram: Option<Bytes>,
+    pub cpus: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -81,6 +93,10 @@ impl Default for KeepFree {
 
 fn size<'de, D: Deserializer<'de>>(from: D) -> Result<Bytes, D::Error> {
     Bytes::from_str(&String::deserialize(from)?).map_err(D::Error::custom)
+}
+
+fn some_size<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Bytes>, D::Error> {
+    size(from).map(Some)
 }
 
 fn time<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Duration>, D::Error> {

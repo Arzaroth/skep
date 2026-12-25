@@ -19,6 +19,7 @@ use crate::{
     storage, store,
     tools::tools,
     web::{self, Call, Failed, Send, Wait},
+    worker::keep_working,
 };
 
 const LEAST_URGENT: i32 = 19;
@@ -87,6 +88,8 @@ pub fn keep_reporting(sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<(
     let mut read = BTreeMap::new();
     let mut turn = 0u64;
     let mut search = None;
+    let worker = (sources.clone(), link.clone());
+    thread::spawn(move || keep_working(&worker.0, &worker.1));
     loop {
         if turn.is_multiple_of(READ_TOOLS_EVERY) {
             read = tools(sources);

@@ -28,3 +28,9 @@ jobs:
           export XDG_RUNTIME_DIR=/run/user/$(id -u)
           for _ in {1..50}; do [[ -S $XDG_RUNTIME_DIR/bus ]] && break; sleep 0.2; done
           timeout 120 .repo/real-job
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          timeout 120 .repo/remote-job

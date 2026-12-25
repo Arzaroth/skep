@@ -14,6 +14,7 @@ fn main() -> ExitCode {
             println!("{text}");
             ExitCode::from(code)
         }
+        Ok(Outcome::Ended(code)) => ExitCode::from(code),
         Ok(Outcome::Become(mut command)) => {
             let error = command.exec();
             tell(&format!("{}: {error}", command.get_program().display()));

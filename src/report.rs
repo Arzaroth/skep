@@ -6,12 +6,14 @@ use serde_json::Value;
 use crate::{
     bytes::Bytes,
     holders::holders,
+    hub::jobs::Takes,
     machine::{Sources, disks, gpus, memory, threads_busy},
     room::explain,
     run::{list, now},
     settings::{reservation, settings},
     sizes::known,
     storage::{self, Storage},
+    worker::takes,
 };
 
 const REMEMBERED: u64 = 24 * 3600;
@@ -37,6 +39,7 @@ pub struct Report {
     pub ended: Vec<Ended>,
     pub tools: BTreeMap<String, Tool>,
     pub storage: Option<Storage>,
+    pub takes: Option<Takes>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -172,6 +175,7 @@ fn read(sources: &Sources, tools: BTreeMap<String, Tool>) -> Result<Report, Stri
         ended: ended(sources)?,
         tools,
         storage: Some(storage::last(sources)?).filter(|storage| storage.read_at > 0),
+        takes: takes(sources)?,
     })
 }
 

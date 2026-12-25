@@ -21,13 +21,13 @@ use skep::{
 
 use crate::{Host, one_card};
 
-struct Answer {
-    status: u16,
+pub struct Answer {
+    pub status: u16,
     head: String,
-    body: Value,
+    pub body: Value,
 }
 
-fn start(sources: Sources, args: &'static [&str]) -> (mpsc::Receiver<String>, JoinHandle<()>) {
+pub fn start(sources: Sources, args: &'static [&str]) -> (mpsc::Receiver<String>, JoinHandle<()>) {
     let (told, hears) = mpsc::channel();
     let running = thread::spawn(move || {
         let cli = Cli::try_parse_from([&["skep"], args].concat()).unwrap();
@@ -46,7 +46,7 @@ fn hub(host: &Host) -> String {
     told.rsplit_once("//").unwrap().1.to_owned()
 }
 
-fn ask(hub: &str, request: &str, headers: &str, body: &str) -> Answer {
+pub fn ask(hub: &str, request: &str, headers: &str, body: &str) -> Answer {
     let mut stream = TcpStream::connect(hub).unwrap();
     let size = body.len();
     write!(
@@ -60,7 +60,7 @@ fn ask(hub: &str, request: &str, headers: &str, body: &str) -> Answer {
     Answer {
         status: head.split(' ').nth(1).unwrap().parse().unwrap(),
         head: head.to_owned(),
-        body: serde_json::from_str(body).unwrap(),
+        body: serde_json::from_str(body).unwrap_or_default(),
     }
 }
 
@@ -87,7 +87,7 @@ fn worker(host: &Host) -> Sources {
     }
 }
 
-fn working() -> Host {
+pub fn working() -> Host {
     let host = one_card();
     fs::write(host.path().join("proc/stat"), "cpu  4 0 0 4 0 0 0 0 0 0\n").unwrap();
     host
@@ -272,7 +272,7 @@ fn what_lasts_is_notified_once() {
     let short = json!({"tower": {"at": 1000, "report": {"ram_free": 1, "ram_kept": 2}}});
     fs::write(folder.join("seen.json"), short.to_string()).unwrap();
     let sources = host.sources();
-    let hub = Hub::open(&folder).unwrap();
+    let hub = Hub::open(&sources).unwrap();
     notify(&hub, &sources, 1000).unwrap();
     assert_eq!(hub.attention(1050).unwrap()[0].since, 1000);
     assert_eq!(sent(), "");
@@ -288,7 +288,7 @@ fn what_lasts_is_notified_once() {
         sent()
     );
     assert!(sent().contains("Priority: high"));
-    let hub = Hub::open(&folder).unwrap();
+    let hub = Hub::open(&sources).unwrap();
     notify(&hub, &sources, 1080).unwrap();
     assert_eq!(sent().matches("Title").count(), 1);
 

@@ -1,5 +1,7 @@
 #[path = "cli/hub.rs"]
 mod hub;
+#[path = "cli/remote.rs"]
+mod remote;
 #[path = "cli/storage.rs"]
 mod storage;
 
@@ -133,7 +135,7 @@ impl Host {
         let cli = Cli::try_parse_from([&["skep", "run"], args].concat()).unwrap();
         match run(&cli, &self.sources(), tell) {
             Ok(Outcome::Become(command)) => Ok(words(&command)),
-            Ok(Outcome::Reply { .. }) => panic!("run printed a reply"),
+            Ok(_) => panic!("run printed a reply"),
             Err(Failure { text, code }) => Err((code, text)),
         }
     }
@@ -146,7 +148,7 @@ impl Host {
         let cli = Cli::try_parse_from([&["skep"], args].concat()).unwrap();
         match run(&cli, &self.sources(), &mut |_| {}) {
             Ok(Outcome::Reply { text, code }) => Ok(Reply { text, code }),
-            Ok(Outcome::Become(_)) => panic!("a report started a command"),
+            Ok(_) => panic!("a report started a command"),
             Err(failure) => Err(failure.text),
         }
     }
@@ -1101,7 +1103,7 @@ fn an_update_replaces_the_program_only_with_what_was_published() {
         };
         match run(&cli, &sources, &mut |_| {}) {
             Ok(Outcome::Reply { text, .. }) => Ok(text),
-            Ok(Outcome::Become(_)) => panic!("an update started a command"),
+            Ok(_) => panic!("an update started a command"),
             Err(failure) => Err(failure.text),
         }
     };

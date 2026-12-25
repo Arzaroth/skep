@@ -1,4 +1,4 @@
-use std::{ffi::OsString, path::PathBuf, process::Command, time::Duration};
+use std::{env, ffi::OsString, io, path::PathBuf, process::Command, time::Duration};
 
 use clap::{Parser, Subcommand};
 use serde_json::json;
@@ -9,8 +9,9 @@ use crate::{
     bytes::Bytes,
     enter::{enter, follow, watch},
     holders::{self, holders},
-    hub::{Hub, folder, notify::test, serve},
+    hub::{Hub, jobs::Order, notify::test, serve},
     machine::{Asked, Machine, Sources},
+    remote::{self, Screen},
     room::{age, explain, left, threads},
     run::{Listed, RUN_FAILED, Request, Start, list, now, start},
     sandbox::Sandbox,
@@ -86,6 +87,12 @@ pub enum Action {
         /// Give up with 75 after this long, like 90s, 30m or 2h
         #[arg(long, value_parser = duration)]
         max_wait: Option<Duration>,
+        /// Run on another machine, by name, or on `any` that has room
+        #[arg(long, conflicts_with = "path")]
+        on: Option<String>,
+        /// Bring this file or folder back from the other machine
+        #[arg(long, requires = "on")]
+        bring: Vec<String>,
         #[arg(long, hide = true, value_parser = sandbox)]
         sandbox: Option<Sandbox>,
         #[arg(last = true, required = true)]
@@ -178,6 +185,7 @@ fn sandbox(text: &str) -> Result<Sandbox, String> {
 pub enum Outcome {
     Reply { text: String, code: u8 },
     Become(Command),
+    Ended(u8),
 }
 
 pub struct Failure {
@@ -263,9 +271,35 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
             cpus,
             alone,
             max_wait,
+            on,
+            bring,
             sandbox,
             command,
         } => {
+            let failed = |code| move |text| Failure { text, code };
+            if let Some(on) = on {
+                let command = command.iter().map(|word| word.to_str().map(str::to_owned));
+                let command: Option<Vec<_>> = command.collect();
+                let order = Order {
+                    on: on.clone(),
+                    command: command.ok_or_else(|| "the command is not UTF-8".to_owned())?,
+                    bring: bring.clone(),
+                    ram: *ram,
+                    vram: *vram,
+                    disk: *disk,
+                    cpus: *cpus,
+                    alone: *alone,
+                    max_wait: max_wait.map(|wait| wait.as_secs()),
+                    ..Order::default()
+                };
+                let folder = env::current_dir().map_err(|e| e.to_string())?;
+                let mut screen = Screen {
+                    out: &mut io::stdout(),
+                    err: &mut io::stderr(),
+                };
+                let code = remote::send(sources, &folder, order, &mut screen, tell);
+                return Ok(Outcome::Ended(code.map_err(failed(RUN_FAILED))?));
+            }
             let request = Request {
                 ram: *ram,
                 vram: *vram,
@@ -277,7 +311,6 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
                 command,
                 sandbox: sandbox.as_ref(),
             };
-            let failed = |code| move |text| Failure { text, code };
             match start(&request, sources, tell).map_err(failed(RUN_FAILED))? {
                 Start::Ready(command) => Ok(Outcome::Become(command)),
                 Start::WaitedTooLong(reason) => Err(failed(WAITED_TOO_LONG)(reason)),
@@ -400,7 +433,7 @@ fn hub(
     sources: &Sources,
     tell: &mut dyn FnMut(&str),
 ) -> Result<Outcome, String> {
-    let hub = Hub::open(&folder(sources)?)?;
+    let hub = Hub::open(sources)?;
     match command {
         HubAction::Serve { listen } => {
             if !hub.auth.has_password()? {

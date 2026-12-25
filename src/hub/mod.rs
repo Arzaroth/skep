@@ -1,13 +1,15 @@
 pub mod attention;
 pub mod auth;
 pub mod history;
+pub mod jobs;
 pub mod notify;
 
 use std::{
     borrow::Cow,
     collections::BTreeMap,
+    fs::File,
     io::Read,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Mutex, MutexGuard},
     thread,
 };
@@ -20,6 +22,7 @@ use crate::{machine::Sources, report::Report, run::now, store};
 use attention::{Alert, Known, alerts, date};
 use auth::Auth;
 use history::{History, Sample, peaks};
+use jobs::Jobs;
 
 pub const REPORT_EVERY: u64 = 10;
 const HANDLERS: usize = 64;
@@ -41,6 +44,7 @@ pub struct Hub {
     history: History,
     seen: Mutex<BTreeMap<String, Seen>>,
     known: Mutex<BTreeMap<String, Known>>,
+    jobs: Jobs,
 }
 
 #[derive(Debug, Default)]
@@ -53,12 +57,27 @@ pub struct Ask {
     pub body: String,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct Answer {
     pub status: u16,
     pub kind: &'static str,
     pub body: Cow<'static, [u8]>,
     pub cookie: Option<String>,
+    pub file: Option<File>,
+}
+
+impl Ask {
+    fn field(&self, name: &str) -> Option<&str> {
+        let mut fields = self
+            .query
+            .split('&')
+            .filter_map(|field| field.split_once('='));
+        fields.find(|(key, _)| *key == name).map(|(_, value)| value)
+    }
+
+    fn number(&self, name: &str) -> Option<u64> {
+        self.field(name)?.parse().ok()
+    }
 }
 
 impl Answer {
@@ -68,6 +87,7 @@ impl Answer {
             kind,
             body: Cow::Borrowed(body),
             cookie: None,
+            file: None,
         }
     }
 
@@ -75,8 +95,17 @@ impl Answer {
         Self {
             status,
             kind: "application/json",
-            body: Cow::Owned(value.to_string().into_bytes()),
+            ..Self::bytes(value.to_string().into_bytes())
+        }
+    }
+
+    fn bytes(body: Vec<u8>) -> Self {
+        Self {
+            status: 200,
+            kind: "application/octet-stream",
+            body: Cow::Owned(body),
             cookie: None,
+            file: None,
         }
     }
 
@@ -90,13 +119,15 @@ pub fn folder(sources: &Sources) -> Result<PathBuf, String> {
 }
 
 impl Hub {
-    pub fn open(folder: &Path) -> Result<Self, String> {
+    pub fn open(sources: &Sources) -> Result<Self, String> {
+        let folder = &folder(sources)?;
         Ok(Self {
             folder: folder.to_path_buf(),
             auth: Auth::new(folder),
             history: History::new(folder),
             seen: Mutex::new(store::read(folder, "seen")?),
             known: Mutex::new(store::read(folder, "attention")?),
+            jobs: Jobs::new(folder, sources.poll),
         })
     }
 
@@ -108,10 +139,15 @@ impl Hub {
         self.known.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn attention(&self, now: u64) -> Result<Vec<Alert>, String> {
+    fn known_machines(&self) -> Result<BTreeMap<String, Seen>, String> {
         let machines = self.auth.machines()?;
         let mut seen = self.seen().clone();
         seen.retain(|name, _| machines.contains(name));
+        Ok(seen)
+    }
+
+    pub fn attention(&self, now: u64) -> Result<Vec<Alert>, String> {
+        let seen = self.known_machines()?;
         let mut alerts = alerts(&seen, now);
         self.change_known(|known| date(&mut alerts, known, now))?;
         Ok(alerts)
@@ -150,11 +186,25 @@ impl Hub {
         })
     }
 
-    pub fn answer(&self, ask: &Ask) -> Answer {
-        self.route(ask).unwrap_or_else(|error| {
+    pub fn answer(&self, ask: &Ask, body: &mut dyn Read) -> Answer {
+        let answer = if is_about_jobs(&ask.path) {
+            self.about_jobs(ask, body)
+        } else {
+            self.route(ask)
+        };
+        answer.unwrap_or_else(|error| {
             eprintln!("skep: {} {}: {error}", ask.method, ask.path);
             Answer::refused(500, "the hub failed, its log says why")
         })
+    }
+
+    fn about_jobs(&self, ask: &Ask, body: &mut dyn Read) -> Result<Answer, String> {
+        let token = ask.token.as_deref().unwrap_or_default();
+        let Some(machine) = self.auth.machine(token)? else {
+            return Ok(Answer::refused(401, "this token is not known"));
+        };
+        self.jobs
+            .answer(&machine, ask, body, &|| self.known_machines())
     }
 
     fn route(&self, ask: &Ask) -> Result<Answer, String> {
@@ -175,7 +225,7 @@ impl Hub {
                 Ok(answer)
             }
             ("GET", "/api/state") => self.state(now()),
-            ("GET", "/api/history") => self.past(&ask.query, now()),
+            ("GET", "/api/history") => self.past(ask, now()),
             ("GET", path) => Ok(page(path)),
             _ => Ok(Answer::refused(404, "there is nothing here")),
         }
@@ -262,16 +312,14 @@ impl Hub {
         ))
     }
 
-    fn past(&self, query: &str, now: u64) -> Result<Answer, String> {
-        let field = |name| {
-            let mut fields = query.split('&').filter_map(|field| field.split_once('='));
-            fields.find(|(key, _)| *key == name).map(|(_, value)| value)
-        };
-        let hours = field("hours").and_then(|hours| hours.parse::<u64>().ok());
-        let hours = hours.unwrap_or(1).clamp(1, history::DAYS_KEPT * 24);
+    fn past(&self, ask: &Ask, now: u64) -> Result<Answer, String> {
+        let hours = ask
+            .number("hours")
+            .unwrap_or(1)
+            .clamp(1, history::DAYS_KEPT * 24);
         let start = now.saturating_sub(hours * HOUR);
         let points = POINTS.min(hours * 60);
-        let machine = field("machine").unwrap_or_default();
+        let machine = ask.field("machine").unwrap_or_default();
         let mut samples = self.history.since(start, now)?;
         samples.retain(|sample| sample.machine == machine);
         let points = peaks(&samples, start, now, points);
@@ -280,6 +328,10 @@ impl Hub {
             &json!({ "start": start, "end": now, "points": points }),
         ))
     }
+}
+
+fn is_about_jobs(path: &str) -> bool {
+    path == "/api/work" || path == "/api/jobs" || path.starts_with("/api/jobs/")
 }
 
 fn page(path: &str) -> Answer {
@@ -307,6 +359,7 @@ pub fn serve(
     tell: &mut dyn FnMut(&str),
 ) -> Result<(), String> {
     let server = Server::http(listen).map_err(|e| format!("{listen}: {e}"))?;
+    hub.jobs.forget_all()?;
     tell(&format!(
         "the hub listens on http://{}",
         server.server_addr()
@@ -339,9 +392,13 @@ pub fn respond(hub: &Hub, mut request: Request) {
     let ask = read(hub, &mut request);
     let answer = ask.map_or_else(
         |status| Answer::refused(status, "cannot read this request"),
-        |ask| hub.answer(&ask),
+        |ask| hub.answer(&ask, request.as_reader()),
     );
-    let mut response = Response::from_data(answer.body).with_status_code(answer.status);
+    let response = match answer.file {
+        Some(file) => Response::from_file(file).boxed(),
+        None => Response::from_data(answer.body).boxed(),
+    };
+    let mut response = response.with_status_code(answer.status);
     let headers = [
         ("Content-Type", answer.kind),
         ("Cache-Control", "no-store"),

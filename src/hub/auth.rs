@@ -43,7 +43,7 @@ impl Auth {
         &self,
         change: impl FnOnce(&mut Secrets) -> Result<T, String>,
     ) -> Result<T, String> {
-        fs::create_dir_all(&self.folder).map_err(|e| named(&self.folder, e))?;
+        store::make_folder(&self.folder)?;
         let private = fs::Permissions::from_mode(0o700);
         fs::set_permissions(&self.folder, private).map_err(|e| named(&self.folder, e))?;
         store::update(&self.folder, "secrets", change)
@@ -157,6 +157,10 @@ impl Auth {
             Ok(())
         })
     }
+}
+
+pub fn name_at_random() -> Result<String, String> {
+    Ok(hex(&random::<16>()?))
 }
 
 fn random<const N: usize>() -> Result<[u8; N], String> {
