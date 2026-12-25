@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests the Blood version, as the static program a release would hold, and keeps its
-# line coverage at 98%. It needs kcov, bubblewrap, musl or BLOOD_MUSL_SYSROOT, a user
-# session and 5 GiB of free RAM. With the name of a file, it
+# line coverage at 98%. It needs kcov, bubblewrap, qemu-user, musl or
+# BLOOD_MUSL_SYSROOT, a user session and 5 GiB of free RAM. With the name of a file, it
 # puts the tested program there and leaves out the coverage and kcov.
 set -euo pipefail
 [[ $# -le 1 && ${1-} != -* ]] || { echo "usage: .repo/blood [FILE]" >&2; exit 2; }
@@ -13,7 +13,15 @@ mkdir "$work/runs"
 .repo/page
 blood pkg fetch
 blood test
-blood build skep.main --target "$(uname -m)-unknown-linux-musl" -o "$work/skep"
+arch=$(uname -m)
+# Left to itself, Blood builds for processors newer than some that skep runs on.
+case $arch in
+  x86_64) baseline=x86-64 oldest=qemu64 ;;
+  aarch64) baseline=generic oldest=cortex-a53 ;;
+  *) echo "blood: no release for $arch" >&2; exit 1 ;;
+esac
+BLOOD_CPU=$baseline blood build skep.main --target "$arch-unknown-linux-musl" -o "$work/skep"
+"qemu-$arch" -cpu "$oldest" "$work/skep" machine
 headers=$(readelf -ldW "$work/skep")
 if grep -E 'INTERP|NEEDED' <<<"$headers"; then
   echo "blood: the program is not static" >&2
