@@ -1,13 +1,22 @@
-use std::{collections::BTreeMap, path::Path, process::Command, thread};
+use std::{
+    collections::BTreeMap,
+    io::ErrorKind,
+    os::unix::process::CommandExt,
+    path::Path,
+    process::{Command, Stdio},
+    sync::mpsc::channel,
+    thread,
+    time::Duration,
+};
 
+use rustix::process::{Pid, Signal, kill_process_group};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 use crate::{machine::Sources, report::Tool, run::now};
 
-const ANSWER_WITHIN: &str = "20";
+const ANSWER_WITHIN: Duration = Duration::from_secs(20);
 const NOT_FOUND: i32 = 127;
-const TOO_LATE: i32 = 124;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -133,20 +142,63 @@ fn read<S: Serialize + DeserializeOwned>(program: &Path, words: &[&str]) -> Resu
 }
 
 pub fn ask(program: &Path, words: &[&str]) -> Result<Option<String>, String> {
-    let output = Command::new("timeout")
-        .arg(ANSWER_WITHIN)
-        .arg(program)
+    ask_within(ANSWER_WITHIN, program, words)
+}
+
+fn ask_within(limit: Duration, program: &Path, words: &[&str]) -> Result<Option<String>, String> {
+    let started = Command::new(program)
         .args(words)
-        .output()
-        .map_err(|e| format!("timeout: {e}"))?;
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .spawn();
+    let child = match started {
+        Ok(child) => child,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.to_string()),
+    };
+    let group = i32::try_from(child.id()).ok().and_then(Pid::from_raw);
+    let (answers, answer) = channel();
+    thread::spawn(move || answers.send(child.wait_with_output()));
+    let Ok(output) = answer.recv_timeout(limit) else {
+        let _ = group.map(|group| kill_process_group(group, Signal::KILL));
+        return Err(format!("no answer within {} seconds", limit.as_secs()));
+    };
+    let output = output.map_err(|e| e.to_string())?;
     match output.status.code() {
         Some(0) => Ok(Some(String::from_utf8_lossy(&output.stdout).into_owned())),
         Some(NOT_FOUND) => Ok(None),
-        Some(TOO_LATE) => Err(format!("no answer within {ANSWER_WITHIN} seconds")),
         _ => {
             let said = String::from_utf8_lossy(&output.stderr);
             let said = said.trim().lines().next().unwrap_or_default();
             Err(format!("{} {said}", output.status))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_missing_tool_is_no_error() {
+        let ask = |program: &str, words: &[&str]| ask(Path::new(program), words);
+        assert_eq!(ask("/nonexistent", &[]), Ok(None));
+        assert_eq!(ask("sh", &["-c", "exit 127"]), Ok(None));
+        assert!(ask("/", &[]).is_err());
+        assert!(ask("sh", &["-c", "echo no >&2; exit 1"]).is_err());
+    }
+
+    #[test]
+    fn a_tool_that_hangs_is_stopped_with_what_it_started() {
+        let folder = tempfile::tempdir().unwrap();
+        let mark = folder.path().join("mark");
+        let script = format!("(sleep 1; touch {}) & wait", mark.display());
+        let limit = Duration::from_millis(200);
+        let answer = ask_within(limit, Path::new("sh"), &["-c", &script]);
+        assert_eq!(answer, Err("no answer within 0 seconds".into()));
+        thread::sleep(Duration::from_millis(1200));
+        assert!(!mark.exists());
     }
 }

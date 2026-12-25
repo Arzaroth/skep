@@ -7,8 +7,12 @@ use std::{
 };
 
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
-use crate::machine::{Sources, named};
+use crate::{
+    hub::auth::hex,
+    machine::{Sources, named},
+};
 
 const LATEST: &str = "https://api.github.com/repos/Arzaroth/skep/releases/latest";
 const FILES: &str = "https://github.com/Arzaroth/skep/releases/download";
@@ -68,8 +72,8 @@ fn fetch(sources: &Sources, version: &str, asset: &str, next: &PathBuf) -> Resul
 }
 
 fn sum(file: &Path) -> Result<String, String> {
-    let text = output(Command::new("sha256sum").arg("--").arg(file))?;
-    Ok(text.split(' ').next().unwrap_or_default().to_owned())
+    let bytes = fs::read(file).map_err(|e| named(file, e))?;
+    Ok(hex(&Sha256::digest(&bytes)))
 }
 
 fn output(command: &mut Command) -> Result<String, String> {

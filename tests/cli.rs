@@ -1070,9 +1070,6 @@ fn a_failing_kiln_never_stops_a_job() {
         "cannot ask Kiln about its models: exit status: 3 broken"
     );
     assert_eq!(said.len(), 3);
-    server.host.script("bin/kiln", "exit 124");
-    let (said, _) = server.wait("1s");
-    assert!(said[2].ends_with("no answer within 20 seconds"), "{said:?}");
     fs::remove_file(server.host.path().join("bin/kiln")).unwrap();
     assert_eq!(server.wait("1s").0.len(), 2);
     server.host.script("bin/kiln", "echo '{'");
