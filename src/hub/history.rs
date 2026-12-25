@@ -6,7 +6,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{bytes::Bytes, machine::named, report::Report};
+use crate::{bytes::Bytes, machine::named, report::Report, store};
 
 const DAY: u64 = 86400;
 pub const DAYS_KEPT: u64 = 30;
@@ -75,7 +75,7 @@ impl History {
     }
 
     pub fn add(&self, sample: &Sample) -> Result<(), String> {
-        fs::create_dir_all(&self.folder).map_err(|e| named(&self.folder, e))?;
+        store::make_folder(&self.folder)?;
         let path = self.file(sample.at / DAY);
         let is_new = !path.exists();
         let mut line = serde_json::json!(sample).to_string();

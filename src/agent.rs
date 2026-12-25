@@ -3,7 +3,7 @@ use std::{
     fs,
     io::Write,
     os::unix::fs::OpenOptionsExt,
-    path::PathBuf,
+    path::{Path, PathBuf},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -16,25 +16,23 @@ use crate::{
     machine::{Sources, named},
     report::{Tool, report},
     run::now,
-    storage,
+    storage, store,
     tools::tools,
-    web,
+    web::{self, Call, Failed, Send, Wait},
 };
 
 const LEAST_URGENT: i32 = 19;
 const READ_TOOLS_EVERY: u64 = 6;
 const SEARCH_AGAIN_AFTER: Duration = Duration::from_secs(3600);
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Link {
     pub url: String,
     pub token: String,
 }
 
 fn path(sources: &Sources) -> Result<PathBuf, String> {
-    let state = sources.state.as_ref();
-    let state = state.ok_or("neither XDG_STATE_HOME nor HOME is set")?;
-    Ok(state.join("skep/link.json"))
+    sources.keeps("link.json")
 }
 
 pub fn join(sources: &Sources, url: &str, token: &str) -> Result<(), String> {
@@ -53,7 +51,7 @@ pub fn join(sources: &Sources, url: &str, token: &str) -> Result<(), String> {
     send(sources, &link, &tools(sources))?;
     let path = path(sources)?;
     let folder = path.with_file_name("");
-    fs::create_dir_all(&folder).map_err(|e| named(&folder, e))?;
+    store::make_folder(&folder)?;
     let next = path.with_extension("next");
     let _ = fs::remove_file(&next);
     let file = fs::OpenOptions::new()
@@ -78,7 +76,9 @@ pub fn link(sources: &Sources) -> Result<Link, String> {
 pub fn send(sources: &Sources, link: &Link, tools: &BTreeMap<String, Tool>) -> Result<(), String> {
     let report = report(sources, tools.clone());
     let body = serde_json::json!(report).to_string();
-    post(sources, link, "/api/report", &body).map(|_| ())
+    let send = Send::Text(&body);
+    call(sources, link, "/api/report", send, None, Wait::Seconds(20))?;
+    Ok(())
 }
 
 pub fn keep_reporting(sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<(), String> {
@@ -118,16 +118,32 @@ fn look_for_storage(sources: &Sources, search: &mut Option<(Instant, JoinHandle<
     }
 }
 
-pub fn post(sources: &Sources, link: &Link, path: &str, body: &str) -> Result<String, String> {
+pub fn call(
+    sources: &Sources,
+    link: &Link,
+    path: &str,
+    send: Send,
+    save: Option<&Path>,
+    wait: Wait,
+) -> Result<Vec<u8>, Failed> {
+    let kind = match send {
+        Send::File(_) => "application/octet-stream",
+        _ => "application/json",
+    };
     let headers = [
         format!("Authorization: Bearer {}", link.token),
-        "Content-Type: application/json".to_owned(),
+        format!("Content-Type: {kind}"),
     ];
-    let answer = web::post(
-        &sources.curl,
-        &format!("{}{path}", link.url),
-        &headers,
-        body,
-    );
-    answer.map_err(|error| format!("{}: {error}", link.url))
+    let url = format!("{}{path}", link.url);
+    let call = Call {
+        url: &url,
+        headers: &headers,
+        send,
+        save,
+        wait,
+    };
+    web::ask(&sources.curl, &call).map_err(|failed| match failed {
+        Failed::Refused(text) => Failed::Refused(format!("{}: {text}", link.url)),
+        Failed::Lost(text) => Failed::Lost(format!("{}: {text}", link.url)),
+    })
 }

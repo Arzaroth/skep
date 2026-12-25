@@ -111,10 +111,7 @@ pub fn of(sources: &Sources, job: &Job) -> Result<Option<Size>, String> {
 }
 
 fn folder(sources: &Sources) -> Result<PathBuf, String> {
-    let state = sources.state.as_ref();
-    Ok(state
-        .ok_or("neither XDG_STATE_HOME nor HOME is set")?
-        .join("skep"))
+    sources.keeps("")
 }
 
 pub fn project(folder: &Path) -> PathBuf {

@@ -86,9 +86,7 @@ impl Answer {
 }
 
 pub fn folder(sources: &Sources) -> Result<PathBuf, String> {
-    let state = sources.state.as_ref();
-    let state = state.ok_or("neither XDG_STATE_HOME nor HOME is set")?;
-    Ok(state.join("skep/hub"))
+    sources.keeps("hub")
 }
 
 impl Hub {

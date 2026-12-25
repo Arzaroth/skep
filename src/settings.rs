@@ -1,4 +1,10 @@
-use std::{fs, io::ErrorKind, path::PathBuf, str::FromStr, time::Duration};
+use std::{
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    str::FromStr,
+    time::Duration,
+};
 
 use serde::{Deserialize, Deserializer, Serialize, de::Error};
 
@@ -91,6 +97,13 @@ pub fn duration(text: &str) -> Result<Duration, String> {
             count.checked_mul(*seconds).map(Duration::from_secs)
         })
         .ok_or_else(|| format!("`{text}` is not a duration, write it like 90s, 30m or 2h"))
+}
+
+pub fn at_home(sources: &Sources, path: &Path) -> PathBuf {
+    match (path.strip_prefix("~/"), &sources.home) {
+        (Ok(rest), Some(home)) => home.join(rest),
+        _ => path.to_path_buf(),
+    }
 }
 
 pub fn settings(sources: &Sources) -> Result<Settings, String> {

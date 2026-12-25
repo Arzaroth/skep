@@ -111,6 +111,14 @@ impl Default for Sources {
     }
 }
 
+impl Sources {
+    pub fn keeps(&self, name: &str) -> Result<PathBuf, String> {
+        let state = self.state.as_ref();
+        let state = state.ok_or("neither XDG_STATE_HOME nor HOME is set")?;
+        Ok(state.join("skep").join(name))
+    }
+}
+
 impl Machine {
     pub fn read(sources: &Sources, disk: &Path) -> Result<Self, String> {
         let (ram_total, ram_free) = memory(sources)?;

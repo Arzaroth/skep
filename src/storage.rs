@@ -13,7 +13,7 @@ use crate::{
     bytes::Bytes,
     machine::{Sources, named},
     run::now,
-    settings::settings,
+    settings::{at_home, settings},
     store,
 };
 
@@ -61,19 +61,14 @@ pub fn read(sources: &Sources) -> Result<Storage, String> {
 }
 
 fn folder(sources: &Sources) -> Result<PathBuf, String> {
-    let state = sources.state.as_ref();
-    let state = state.ok_or("neither XDG_STATE_HOME nor HOME is set")?;
-    Ok(state.join("skep/storage"))
+    sources.keeps("storage")
 }
 
 fn places(sources: &Sources) -> Result<Vec<Place>, String> {
     let wanted = settings(sources)?.storage;
     let mut search = Search::default();
     for root in wanted.look_in {
-        let root = match (root.strip_prefix("~/"), &sources.home) {
-            (Ok(rest), Some(home)) => home.join(rest),
-            _ => root,
-        };
+        let root = at_home(sources, &root);
         if root.exists() {
             search.look(&root, None, 0)?;
         }
