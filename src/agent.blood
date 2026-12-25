@@ -83,17 +83,19 @@ const REPORTS_PER_READING: u64 = 6
 fn pause(sources: skep.Sources) needs { std.tasks.Tasks } fails { std.tasks.Cancelled } { std.tasks.sleep(std.time.Duration { ns: (sources.poll * 10).to_i64() })? }
 
 /// Reports until it is stopped, and says when that starts to work or to fail.
-pub fn keep_reporting(sources: skep.Sources) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, skep.machine.Disks, skep.storage.Files, skep.enter.LibcThreads } fails { Unlinked } {
+pub fn keep_reporting(sources: skep.Sources) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, skep.machine.Disks, skep.storage.Files, skep.enter.LibcThreads, skep.sql.Sqlite } fails { Unlinked } {
     let link = link(sources)?
     let shared = std.sync.Mutex.new(Shared { is_wanted: false, error: .None })
     scope {
         let sharing = fork { keep_sharing(sources, link, shared) }
         let searching = fork { keep_searching(sources) }
         let working = fork { skep.worker.keep_working(sources, link) }
+        let answering = fork { skep.asked.keep_answering(sources, link) }
         keep_sending(sources, link, shared)
         std.tasks.Task.join_ok(move sharing)
         std.tasks.Task.join_ok(move searching)
         std.tasks.Task.join_ok(move working)
+        std.tasks.Task.join_ok(move answering)
     }
     let _ = std.sync.Mutex.into_inner(move shared)
 }

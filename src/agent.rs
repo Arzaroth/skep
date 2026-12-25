@@ -13,6 +13,7 @@ use rustix::process::nice;
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    asked::keep_answering,
     hub::REPORT_EVERY,
     machine::{Sources, named},
     report::{Tool, report},
@@ -125,7 +126,9 @@ pub fn keep_reporting(sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<(
     let mut turn = 0u64;
     let mut search = None;
     let worker = (sources.clone(), link.clone());
+    let listener = worker.clone();
     thread::spawn(move || keep_working(&worker.0, &worker.1));
+    thread::spawn(move || keep_answering(&listener.0, &listener.1));
     loop {
         if turn.is_multiple_of(READ_TOOLS_EVERY) {
             read = tools(sources);

@@ -4,16 +4,24 @@ use std::{
     os::unix::fs::{MetadataExt, PermissionsExt, symlink},
     path::PathBuf,
     process::Command,
+    thread,
+    time::Duration,
 };
 
 use clap::Parser;
 use serde_json::{Value, json};
 use skep::{
+    agent::join,
     cli::{Cli, run},
+    machine::Sources,
     run::now,
 };
 
-use crate::{Host, one_card, program};
+use crate::{
+    Host,
+    hub::{ask, hub_with, log_in, start, worker, working},
+    one_card, program,
+};
 
 struct Talks(Host);
 
@@ -469,6 +477,95 @@ fn what_cannot_be_read_is_told() {
     let folder = talks.path(".codex/archived_sessions");
     fs::write(folder, "not a folder").unwrap();
     assert!(talks.search(&["parser"]).is_err());
+}
+
+fn answers(address: &str, session: &str, words: &str) -> Value {
+    let asked = ask(address, "POST /api/search", session, words);
+    assert_eq!(asked.status, 200, "{:?}", asked.body);
+    let path = format!("GET /api/search?id={}", asked.body["id"].as_str().unwrap());
+    for _ in 0..200 {
+        let answer = ask(address, &path, session, "").body["machines"].clone();
+        if answer
+            .as_object()
+            .unwrap()
+            .values()
+            .all(|one| !one.is_null())
+        {
+            return answer;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    panic!("nobody answers");
+}
+
+#[test]
+fn a_search_asks_every_machine() {
+    let owner = working();
+    let patient = Sources {
+        poll: Duration::from_millis(50),
+        ..owner.sources()
+    };
+    let address = hub_with(&owner, patient);
+    let session = log_in(&address);
+    let talks = Talks::new();
+    fs::write(
+        talks.0.path().join("proc/stat"),
+        "cpu  4 0 0 4 0 0 0 0 0 0\n",
+    )
+    .unwrap();
+    let old = working();
+    for (name, host) in [("tower", &talks.0), ("old", &old)] {
+        let token = owner.skep(&["hub", "add", name]).unwrap().text;
+        join(&worker(host), &format!("http://{address}"), &token).unwrap();
+    }
+    let _agent = start(worker(&talks.0), &["agent"]);
+    let request = r#"{ "words": ["parser"], "space": null }"#;
+    let is_heard = |answer: &Value| !answer["tower"]["error"].to_string().contains("0.6.0");
+    let mut answer = answers(&address, &session, request);
+    for _ in 0..200 {
+        if is_heard(&answer) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+        answer = answers(&address, &session, request);
+    }
+    let error = answer["tower"]["error"].as_str().unwrap();
+    assert!(error.contains("keeps its transcripts to itself"), "{error}");
+    let error = answer["old"]["error"].as_str().unwrap();
+    assert!(error.contains("needs skep 0.6.0"), "{error}");
+
+    let settings = talks.0.path().join("config.toml");
+    let rules = "[search]\nshare = true\n[search.apart]\nwork = [\"/work\"]\n";
+    fs::write(settings, rules).unwrap();
+    let answer = answers(&address, &session, request);
+    let told = &answer["tower"]["value"];
+    assert_eq!(told["spaces"], json!(["work", "other"]), "{answer}");
+    assert_eq!(told["space"], "other");
+    assert_eq!(told["found"].as_array().unwrap().len(), 1);
+    assert_eq!(told["found"][0]["resume"], "codex resume two");
+    assert!(told["found"][0].get("path").is_none());
+    let request = r#"{ "words": ["parser"], "space": "work", "days": 100000 }"#;
+    let answer = answers(&address, &session, request);
+    assert_eq!(answer["tower"]["value"]["found"][0]["session"], "one");
+    let request = r#"{ "words": ["parser"], "space": "play" }"#;
+    let answer = answers(&address, &session, request);
+    assert_eq!(
+        answer["tower"]["error"],
+        "no projects are kept apart as `play`"
+    );
+
+    let refused =
+        |request: &str, headers: &str, body: &str| ask(&address, request, headers, body).status;
+    assert_eq!(refused("POST /api/search", "", request), 401);
+    assert_eq!(refused("GET /api/search?id=x", "", ""), 401);
+    assert_eq!(refused("GET /api/search?id=x", &session, ""), 404);
+    assert_eq!(
+        refused("POST /api/search", &session, r#"{ "words": [" "] }"#),
+        400
+    );
+    assert_eq!(refused("POST /api/search", &session, "["), 400);
+    assert_eq!(refused("GET /api/asked", &session, ""), 401);
+    assert_eq!(refused("POST /api/asked?id=x", &session, "{}"), 401);
 }
 
 #[test]

@@ -40,8 +40,12 @@ pub fn start(sources: Sources, args: &'static [&str]) -> (mpsc::Receiver<String>
 }
 
 pub fn hub(host: &Host) -> String {
+    hub_with(host, host.sources())
+}
+
+pub fn hub_with(host: &Host, sources: Sources) -> String {
     host.skep(&["hub", "password"]).unwrap();
-    let (hears, _) = start(host.sources(), &["hub", "serve", "--listen", "127.0.0.1:0"]);
+    let (hears, _) = start(sources, &["hub", "serve", "--listen", "127.0.0.1:0"]);
     let told = hears.recv_timeout(Duration::from_secs(10)).unwrap();
     told.rsplit_once("//").unwrap().1.to_owned()
 }
@@ -80,7 +84,7 @@ pub fn log_in(hub: &str) -> String {
     format!("Cookie: {}\r\n", cookie.split(';').next().unwrap())
 }
 
-fn worker(host: &Host) -> Sources {
+pub fn worker(host: &Host) -> Sources {
     Sources {
         curl: "curl".into(),
         ..host.sources()

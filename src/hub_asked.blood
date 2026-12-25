@@ -1,0 +1,138 @@
+namespace skep.hub_asked
+
+const HEARD: u64 = 60;
+const SLOWEST: u64 = 180;
+const KEPT: u64 = 300;
+const MOST_OPEN: u64 = 20;
+const MOST_REPLY: u64 = 4194304;
+const FRESH: u64 = 45;
+
+struct Turn { is_told: bool = false, reply: Option<skep.asked.Reply> = .None }
+
+struct Open { question: skep.asked.Question, since: u64, turns: std.Map<str, Turn> }
+
+/// `heard` is when each machine last waited for a question.
+struct State { open: std.Vec<Open>, heard: std.Map<str, u64>, changed: std.sync.Shared<std.sync.WaitFlag> }
+
+/// What browsers ask of all machines, and what those said. It is never written to the disk.
+pub struct Asked { second: u64, state: std.sync.Mutex<State> }
+
+pub fn open(second: u64) -> Asked {
+    Asked { second, state: std.sync.Mutex.new(State { open: std.Vec.new(), heard: std.Map.new(), changed: skep.hub_jobs.a_flag() }) }
+}
+
+pub fn Asked.close(move asked: Asked) {
+    let Asked { state, .. } = move asked
+    let State { changed, .. } = std.sync.Mutex.into_inner(move state)
+    std.sync.Shared.release_with(move changed, { move flag => std.sync.WaitFlag.close(move flag) })
+}
+
+fn failed(why: str) -> Option<skep.asked.Reply> { .Some(skep.asked.Reply { error: .Some(why.clone()) }) }
+
+/// Forgets what was asked long ago, and stops to wait for the machines that do not answer.
+fn Asked.sweep(asked: Asked, mut state: State) needs { std.sys.Clock } {
+    let open = std.Vec.new<Open>()
+    for one in state.open {
+        let age = skep.hub_jobs.since(one.since)
+        if age > asked.second * KEPT { continue }
+        let turns = one.turns.clone()
+        if age > asked.second * SLOWEST {
+            for name in one.turns.keys() {
+                if one.turns.lookup(name) is .Some(turn) { if turn.reply is .None { turns.insert(name.clone(), Turn { is_told: true, reply: failed("it did not answer in time") }) } }
+            }
+        }
+        open.push(Open { question: one.question.clone(), since: one.since, turns })
+    }
+    state.open = open
+}
+
+@derive(std.Json)
+struct Opened { id: str }
+
+/// Asks every machine that can answer, and says why the others cannot.
+pub fn Asked.ask(asked: Asked, question: skep.asked.Question, seen: std.Map<str, skep.attention.Seen>, only_report: std.Vec<str>) -> skep.listen.Answer needs { std.sys.Clock, std.sys.Random } fails { skep.run.Refused } {
+    let id = skep.auth.random(16)?
+    asked.state.with({ mut state =>
+        asked.sweep(mut state)
+        let turns = std.Map.new<str, Turn>()
+        for name in seen.keys() {
+            let .Some(one) = seen.lookup(name) else { continue }
+            let is_heard = if state.heard.lookup(name) is .Some(at) { skep.hub_jobs.since(at) <= asked.second * HEARD } else { false }
+            let reply: Option<skep.asked.Reply> = if std.u64.saturating_sub(skep.settings.now(), one.at) > FRESH { failed("it is silent") }
+                else if only_report.contains(name) { failed("it may only report to this hub") }
+                else if !is_heard { failed("it takes no questions yet, it needs skep 0.6.0") }
+                else { .None }
+            turns.insert(name.clone(), Turn { reply })
+        }
+        if state.open.len() >= MOST_OPEN { let _ = state.open.remove(0) catch { std.NotFound { .. } => return () } }
+        state.open.push(Open { question: skep.asked.Question { id: id.clone(), ..question.clone() }, since: std.sys.Clock.now(), turns })
+        skep.hub_jobs.tell(mut state.changed)
+    })
+    skep.hub.json(200, Opened { id })
+}
+
+@derive(std.Json)
+struct SoFar { machines: std.Map<str, Option<skep.asked.Reply>> }
+
+pub fn Asked.so_far(asked: Asked, id: str) -> skep.listen.Answer needs { std.sys.Clock } {
+    let found: Option<SoFar> = asked.state.with({ mut state =>
+        asked.sweep(mut state)
+        let found: Option<SoFar> = .None
+        for one in state.open {
+            if one.question.id != id { continue }
+            let machines = std.Map.new<str, Option<skep.asked.Reply>>()
+            for name in one.turns.keys() { if one.turns.lookup(name) is .Some(turn) { machines.insert(name.clone(), turn.reply.clone()) } }
+            found = .Some(SoFar { machines })
+        }
+        found
+    })
+    if found is .Some(so_far) { skep.hub.json(200, so_far) } else { skep.hub.refused(404, "the hub no longer has this question") }
+}
+
+fn Asked.set(asked: Asked, mut state: State, index: u64, name: str, turn: Turn) {
+    let one = state.open[index].clone()
+    one.turns.insert(name.clone(), turn.clone())
+    state.open[index] = one
+}
+
+/// The next question for this machine, or nothing after a while.
+pub fn Asked.next(asked: Asked, machine: str) -> skep.listen.Answer needs { std.sys.Clock, std.tasks.Tasks } {
+    let start = std.sys.Clock.now()
+    loop {
+        let (question, changed) = asked.state.with({ mut state =>
+            asked.sweep(mut state)
+            state.heard.insert(machine.clone(), std.sys.Clock.now())
+            let question: Option<skep.asked.Question> = .None
+            for index in 0..state.open.len() {
+                let .Some(turn) = state.open[index].turns.lookup(machine) else { continue }
+                if question is .Some(_) || turn.is_told || turn.reply is .Some(_) { continue }
+                question = .Some(state.open[index].question.clone())
+                asked.set(mut state, index, machine, Turn { is_told: true })
+            }
+            (question, state.changed.share())
+        })
+        if skep.hub_jobs.is_time(asked.second, start, question is .Some(_), move changed) { return skep.hub.json(200, question) }
+    }
+}
+
+@derive(std.Json)
+struct Done {}
+
+pub fn Asked.take(asked: Asked, machine: str, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Net, std.sys.Clock } fails { skep.listen.Unread } {
+    let text = c.text(MOST_REPLY)?
+    let reply = std.json.decode<skep.asked.Reply>(text) catch { std.json.Bad { .. } => return skep.hub.refused(400, "this is not an answer") }
+    let id = ask.field("id") ?? ""
+    let is_taken = asked.state.with({ mut state =>
+        asked.sweep(mut state)
+        let is_taken = false
+        for index in 0..state.open.len() {
+            if state.open[index].question.id != id { continue }
+            let .Some(turn) = state.open[index].turns.lookup(machine) else { continue }
+            if !turn.is_told || turn.reply is .Some(_) { continue }
+            asked.set(mut state, index, machine, Turn { is_told: true, reply: .Some(reply.clone()) })
+            is_taken = true
+        }
+        is_taken
+    })
+    if is_taken { skep.hub.json(200, Done {}) } else { skep.hub.refused(404, "the hub does not wait for this answer") }
+}

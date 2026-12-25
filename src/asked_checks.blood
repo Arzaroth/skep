@@ -1,0 +1,87 @@
+namespace skep.checks
+
+/// Searches for a parser, and gives the path that says what was found so far.
+fn searched(port: u16, session: str) -> str needs { std.sys.Net } {
+    let answer = call(port, "POST /api/search", session, "{\"words\":[\"parser\"],\"space\":null}")
+    assert answer.status == "200"
+    std.text.split(answer.body, "\"")[3].clone()
+}
+
+pub fn every_machine_is_asked_once_and_answers_once(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
+    let folder = "${tmp.path()}/state/skep/hub"
+    with_hub(tmp, 20000000, 100, { port, tower, leaf =>
+        let old = skep.auth.add_machine(folder, "old", false) ?? ""
+        for token in [tower.clone(), leaf.clone(), old.clone()] { assert call(port, "POST /api/report", bearer(token), "{}").status == "200" }
+        let session = logged_in(port)
+        for (what, headers, body, wanted) in [
+            ("POST /api/search", "", "{}", "401"), ("GET /api/search?id=x", "", "", "401"), ("GET /api/search?id=x", session.clone(), "", "404"),
+            ("POST /api/search", session.clone(), "[", "400"), ("POST /api/search", session.clone(), "{\"words\":[\" \"]}", "400"),
+            ("GET /api/asked", session.clone(), "", "401"), ("GET /api/asked", bearer(leaf), "", "403"), ("POST /api/asked?id=x", session.clone(), "{}", "401"),
+            ("POST /api/asked?id=x", bearer(leaf), "{}", "403"), ("POST /api/asked?id=x", bearer(tower), "[", "400"), ("POST /api/asked?id=x", bearer(tower), "{}", "404"),
+        ] { assert call(port, what, headers, body).status == wanted }
+        assert call(port, "GET /api/asked", bearer(tower)).body == "null"
+        let id = searched(port, session)
+        let so_far = call(port, "GET /api/search?id=${id}", session).body
+        assert so_far.contains("\"tower\":null") && so_far.contains("it may only report to this hub") && so_far.contains("it needs skep 0.6.0")
+        let sent = "POST /api/asked?id=${id}"
+        assert call(port, sent, bearer(tower), "{}").status == "404"
+        let question = call(port, "GET /api/asked", bearer(tower)).body
+        assert question.contains("\"id\":\"${id}\"") && question.contains("\"words\":[\"parser\"]")
+        assert call(port, "GET /api/asked", bearer(tower)).body == "null"
+        assert call(port, sent, bearer(tower), "{\"value\":{\"found\":[7]}}").status == "200" && call(port, sent, bearer(tower), "{}").status == "404"
+        assert call(port, "GET /api/search?id=${id}", session).body.contains("\"value\":{\"found\":[7]}")
+        for _ in 0..20 { let _ = searched(port, session) }
+        assert call(port, "GET /api/search?id=${id}", session).status == "404"
+    })?
+}
+
+pub fn a_question_does_not_wait_for_ever(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
+    with_hub(tmp, 5000000, 100, { port, tower, _leaf =>
+        assert call(port, "POST /api/report", bearer(tower), "{}").status == "200"
+        let session = logged_in(port)
+        assert call(port, "GET /api/asked", bearer(tower)).body == "null"
+        let id = searched(port, session)
+        std.sys.Clock.sleep(std.time.Duration { ns: 1000000000 })
+        assert call(port, "GET /api/search?id=${id}", session).body.contains("it did not answer in time")
+        std.sys.Clock.sleep(std.time.Duration { ns: 700000000 })
+        assert call(port, "GET /api/search?id=${id}", session).status == "404"
+    })?
+}
+
+fn found_for(sources: skep.Sources, search: skep.asked.SearchFor) -> str needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } {
+    std.json.encode(skep.asked.reply(sources, skep.asked.Question { id: "a1", search: .Some(search.clone()) }))
+}
+
+pub fn a_machine_answers_from_its_transcripts(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked } {
+    let sources = talks(tmp)?
+    let words: std.Vec<str> = ["parser"]
+    let search = skep.asked.SearchFor { words }
+    assert std.json.encode(skep.asked.reply(sources, skep.asked.Question { id: "a1" })).contains("does not know the question")
+    assert found_for(sources, search).contains("keeps its transcripts to itself")
+    write(tmp, "config.toml", "[search]\nshare = true\n[search.apart]\nwork = [\"/work\"]\n")?
+    let said = found_for(sources, search)
+    assert said.contains("\"error\":null") && said.contains("\"spaces\":[\"work\",\"other\"],\"space\":\"other\"") && said.contains("codex resume two") && !said.contains("/work/app") && !said.contains(".jsonl")
+    assert found_for(sources, skep.asked.SearchFor { space: .Some("work"), days: .Some(100000), ..search.clone() }).contains("claude --resume one")
+    assert found_for(sources, skep.asked.SearchFor { space: .Some("play"), ..search.clone() }).contains("no projects are kept apart as `play`")
+    write(tmp, "config.toml", "[search]\nshare = 7\n")?
+    assert found_for(sources, search).contains("config.toml")
+}
+
+pub fn an_agent_answers_until_it_is_stopped(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked, std.Malformed } {
+    let sources = linked(tmp)?
+    let link = skep.agent.link(sources)?
+    let path = "${tmp.path()}/bin/curl.asked"
+    provide { std.sys.Stdio.Capture } {
+        scope {
+            answers(tmp, "{\"id\":\"../a\"}") ?? ()
+            let agent = fork { skep.asked.keep_answering(sources, link) }
+            for _turn in 0..1000 { if (std.sys.Stdio.CaptureControl.stderr_text() ?? "").contains("cannot be read") { break }; std.sys.Clock.sleep(std.time.Duration { ns: 10000000 }) }
+            answers(tmp, "{\"id\":\"a1\"}") ?? ()
+            assert waits_for(path, "/api/asked?id=a1")
+            answers(tmp, "null") ?? ()
+            std.tasks.scope_token().cancel()
+            std.tasks.Task.join_ok(move agent)
+        }
+        assert std.sys.Stdio.CaptureControl.stderr_text()?.contains("skep: the hub sent a question that cannot be read\n")
+    }
+}

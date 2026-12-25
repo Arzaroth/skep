@@ -1,3 +1,4 @@
+mod asked;
 pub mod attention;
 pub mod auth;
 mod days;
@@ -21,6 +22,7 @@ use serde_json::{Value, json};
 use tiny_http::{Header, Method, Request, Response, Server};
 
 use crate::{
+    asked::{Question, SearchFor},
     machine::Sources,
     report::Report,
     run::now,
@@ -28,6 +30,7 @@ use crate::{
     store,
     tools::USAGE,
 };
+use asked::Asked;
 use attention::{Alert, Known, alerts, date};
 use auth::Auth;
 use days::{DAYS_KEPT, Days};
@@ -59,6 +62,7 @@ pub struct Hub {
     seen: Mutex<BTreeMap<String, Seen>>,
     known: Mutex<BTreeMap<String, Known>>,
     jobs: Jobs,
+    asked: Asked,
 }
 
 #[derive(Debug, Default)]
@@ -144,6 +148,7 @@ impl Hub {
             seen: Mutex::new(store::read(folder, "seen")?),
             known: Mutex::new(store::read(folder, "attention")?),
             jobs: Jobs::new(folder, sources.poll),
+            asked: Asked::new(sources.poll),
         })
     }
 
@@ -241,6 +246,18 @@ impl Hub {
             ("POST", "/api/login") => return self.log_in(ask),
             ("POST", "/api/setup") => return self.take_setup(ask),
             ("GET", "/api/setup") => return self.own_setup(ask),
+            ("GET", "/api/asked") => {
+                return Ok(match self.trusted(ask)? {
+                    Ok(machine) => self.asked.next(&machine),
+                    Err(refused) => refused,
+                });
+            }
+            ("POST", "/api/asked") => {
+                return Ok(match self.trusted(ask)? {
+                    Ok(machine) => self.asked.take(&machine, ask),
+                    Err(refused) => refused,
+                });
+            }
             _ => {}
         }
         let session = ask.session.as_deref().unwrap_or_default();
@@ -255,12 +272,37 @@ impl Hub {
                 Ok(answer)
             }
             ("GET", "/api/state") => self.state(now()),
+            ("POST", "/api/search") => self.search(ask),
+            ("GET", "/api/search") => Ok(self.asked.so_far(ask.field("id").unwrap_or_default())),
             ("GET", "/api/history") => self.past(ask, now()),
             ("GET", "/api/usage") => self.usage(ask, now()),
             ("GET", "/api/setups") => Ok(Answer::json(200, &json!(self.setups()?.compared()))),
             ("GET", path) => Ok(page(path)),
             _ => Ok(Answer::refused(404, "there is nothing here")),
         }
+    }
+
+    fn search(&self, ask: &Ask) -> Result<Answer, String> {
+        let search: SearchFor = match serde_json::from_str(&ask.body) {
+            Ok(search) => search,
+            Err(error) => return Ok(Answer::refused(400, &error.to_string())),
+        };
+        if search.words.iter().all(|word| word.trim().is_empty()) {
+            return Ok(Answer::refused(400, "say what to look for"));
+        }
+        let question = Question {
+            search: Some(search),
+            ..Question::default()
+        };
+        let seen = self.known_machines()?;
+        let mut only_report = Vec::new();
+        for name in seen.keys() {
+            if self.auth.only_reports(name)? {
+                only_report.push(name.clone());
+            }
+        }
+        let id = self.asked.open(question, &seen, &only_report)?;
+        Ok(Answer::json(200, &json!({ "id": id })))
     }
 
     fn setups(&self) -> Result<Kept, String> {
@@ -467,7 +509,7 @@ fn page(path: &str) -> Answer {
     }
 }
 
-const VIEWS: [&str; 8] = [
+const VIEWS: [&str; 9] = [
     "/machines",
     "/jobs",
     "/storage",
@@ -475,6 +517,7 @@ const VIEWS: [&str; 8] = [
     "/quotas",
     "/models",
     "/agents",
+    "/search",
     "/setups",
 ];
 
@@ -589,8 +632,8 @@ fn read(hub: &Hub, request: &mut Request) -> Result<Ask, u16> {
         body: String::new(),
     };
     let most = match ask.path.as_str() {
-        "/api/login" => MOST_LOGIN_BYTES,
-        "/api/report" | "/api/setup" if hub.knows(&ask) => MOST_BYTES,
+        "/api/login" | "/api/search" => MOST_LOGIN_BYTES,
+        "/api/report" | "/api/setup" | "/api/asked" if hub.knows(&ask) => MOST_BYTES,
         _ => return Ok(ask),
     };
     let mut body = request.as_reader().take(most + 1);
