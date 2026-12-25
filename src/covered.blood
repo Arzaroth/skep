@@ -2,7 +2,7 @@ namespace skep.covered
 
 /// Runs the checks as a program, since `blood test` builds without line information. It links the
 /// real program without running it, so that code no check reaches still counts.
-fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.os.Libc, skep.enter.LibcThreads } fails { skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
+fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.os.Libc, skep.enter.LibcThreads } fails { regex.Refused, skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
     if std.os.args().len() > 0 { provide { skep.machine.Disks.Live, skep.storage.Files.Live } { let _ = skep.run(std.Vec.new()) } }
     skep.checks.reads_sizes_in_binary_units()?
     skep.checks.refuses_what_could_be_misread()?
@@ -29,6 +29,8 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.o
     skep.checks.every_reason_can_be_read_by_a_program()
     skep.tools.only_a_missing_tool_is_no_error()
     skep.checks.a_small_disk_keeps_a_tenth_and_a_set_amount_is_kept_as_is()
+    skep.checks.secrets_are_hidden_wherever_they_stand()?
+    skep.checks.ordinary_text_is_left_alone()?
     for number in 0..52 {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
@@ -90,6 +92,6 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.o
     }
 }
 
-pub fn main() needs { std.sys.Host } fails { skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
+pub fn main() needs { std.sys.Host } fails { regex.Refused, skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
     provide { skep.machine.LibcDisks, std.os.Libc, skep.enter.LibcThreads, std.sys.ProcSys } { checks()? }
 }
