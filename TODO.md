@@ -19,15 +19,6 @@ done.
 
 ## Fixes
 
-- [ ] A waiting job can read `0 KiB left after the jobs before it`, which looks
-      like a full machine. Name the job that holds the place.
-- [ ] GPU memory of a running job counts in full on top of what it already uses.
-      Read use per process with `nvidia-smi --query-compute-apps` and match it to
-      the job.
-- [ ] With several GPUs a job is admitted on the freest one, and the command may
-      pick another. Tell it which card to use.
-- [ ] Every waiting job runs `nvidia-smi` each second with the queue locked.
-      Measure it with ten waiting jobs.
 - [ ] Read AMD and Intel GPUs once a machine needs it.
 
 ## Checks

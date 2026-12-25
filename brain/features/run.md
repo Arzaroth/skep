@@ -7,15 +7,26 @@ keeps its process number, output and exit code.
 
 Jobs start in the order they arrived, as long as they fit:
 
-- A running job counts at the size it asked for, less the RAM it already uses.
-  GPU memory counts in full, since skep cannot tell which job uses it.
+- A running job counts at the size it asked for, less the RAM and GPU memory it
+  already uses.
 - An earlier job that fits and is about to start keeps its room.
 - An earlier job that is short lets later ones pass for its first 10 minutes.
-  Then it holds its place: later jobs that want the RAM or GPU memory it is short
-  of wait behind it.
+  Then it holds its place: later jobs that want what it is short of wait behind
+  it, and their message names it.
 - It never holds its place when it would not fit even with every running job
   ended. The memory is then held outside skep, and making others wait does not
   free it.
+
+| Option | Meaning |
+|---|---|
+| `--ram` | required, and enforced |
+| `--vram` | on one GPU. The job gets the one with the most room, through `CUDA_VISIBLE_DEVICES` |
+| `--disk`, `--path` | counts in full on the disk of that folder until the job ends |
+| `--cpus` | the job is pinned to that many threads, apart from other jobs that ask. Tools that count processors see only those |
+| `--alone` | starts when nothing else runs, and nothing starts beside it |
+
+GPU memory and disk are waited for, not enforced. A job without `--cpus` may use
+every thread.
 
 A size that could never fit is refused at once. A job that waits is a process
 that waits, so stopping it takes it out of the queue. There is no daemon.
@@ -33,7 +44,7 @@ older skep still load, with `?` for what it did not record.
 
 The command runs in a systemd scope under `skep.slice` with the RAM it asked for
 and no swap. A process that goes over it is killed with SIGKILL, and what it
-belongs to sees that failure. GPU memory is not enforced.
+belongs to sees that failure.
 
 `SKEP_JOB` is set inside a job. A nested `skep run` starts its command directly,
 within the outer limit.
@@ -69,7 +80,8 @@ exit codes it describes.
 
 ## Sources
 
-- [src/queue.rs](../../src/queue.rs) `short_for`, `holds_its_place`, `update`
+- [src/room.rs](../../src/room.rs) `verdict`
+- [src/queue.rs](../../src/queue.rs) `update`
 - [src/run.rs](../../src/run.rs) `start`, `held`, `list`
 - [src/cli.rs](../../src/cli.rs) `line`
 - [src/enter.rs](../../src/enter.rs) `enter`, `watch`, `follow`

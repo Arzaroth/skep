@@ -39,7 +39,8 @@ one holds its place, unless its memory is held by something other than a job.
 
 `run` keeps the command's output and exit code. It exits with 75 when
 `--max-wait` runs out and 125 when it cannot run the command. `--vram` waits for
-GPU memory but does not limit it.
+GPU memory but does not limit it. `--cpus` gives the command its own processor
+threads, `--disk` waits for disk space and `--alone` runs it with no other job.
 
 `fits` exits with 0 when the job fits, 1 when it does not and 2 on an error.
 `queue` names the program of a job and never its arguments, which can hold

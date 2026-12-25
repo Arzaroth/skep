@@ -23,11 +23,11 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
       one holds its place, unless ending jobs would not make room for it.
 - [ ] Say what holds the memory when a job waits: the largest processes, and the
       files kept in RAM under `/tmp`.
-- [ ] Share the processor too. Builds that fit in memory together each start one
-      thread per core.
-- [ ] `skep run --alone` for benchmarks. It waits until no other job runs and
+- [x] Share the processor too (`--cpus`). Builds that fit in memory together each
+      started one thread per core.
+- [x] `skep run --alone` for benchmarks. It waits until no other job runs and
       holds back later ones until it ends.
-- [ ] Let a job ask for disk. `skep fits` already checks it, `skep run` does not.
+- [x] Let a job ask for disk (`skep run --disk`).
 - [x] Remember the most RAM each command used in a project and suggest a size
       (`skep sizes`).
 - [ ] Ask Kiln to unload an idle model when a job needs its memory.

@@ -8,6 +8,8 @@
 - `skep sizes` shows how much RAM past jobs used and what to ask for. `skep run`
   says when a job asks for far too much, or for a size that got it killed.
 - `skep run` refuses a command that does not exist before it waits.
+- `skep run` also shares processor threads (`--cpus`) and disk (`--disk`), picks the
+  GPU with the most room, and can run a job with nothing beside it (`--alone`).
 - `skep queue` lists the jobs that run and wait, with what each waits for.
 - A skill tells coding agents to run heavy commands through skep.
 - `skep fits` says whether a job fits above the reserve, and what is short.

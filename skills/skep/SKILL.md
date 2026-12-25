@@ -17,7 +17,7 @@ fits, then runs it with the RAM it asked for and no more. If `command -v skep`
 finds nothing, run the command as usual.
 
 ```sh
-skep run --ram 6G --max-wait 30m -- cargo build --release
+skep run --ram 6G --cpus 8 --max-wait 30m -- cargo build --release
 skep run --ram 4G --vram 10G --max-wait 30m -- python train.py
 skep run --ram 3G --max-wait 30m -- sh -c 'npm ci && npm run build'
 ```
@@ -46,7 +46,11 @@ file do not need skep.
 - The whole amount is held back from other jobs, so do not ask for far more than
   the command needs. If it cannot fit, lower its parallelism (`-j 4`,
   `--maxWorkers=2`) and ask for less.
-- `--vram` is the memory needed on one GPU. It is waited for, not enforced.
+- Add `--cpus 8` to a build or test suite, or half the threads `skep machine`
+  shows. The command sees only those, so it does not slow the other jobs down.
+- Add `--alone` to a benchmark. Nothing else that goes through skep runs beside it.
+- `--vram` is the memory needed on one GPU, and `--disk` what the command writes.
+  Both are waited for, not enforced.
 - skep cannot limit work done by a daemon, such as `docker build`. It still
   queues the command, so size it like the same build outside the daemon.
 - A server holds its memory until it stops. Ask for little, and stop it once you
