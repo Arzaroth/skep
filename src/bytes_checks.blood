@@ -1,0 +1,41 @@
+namespace skep.checks
+
+pub fn reads_sizes_in_binary_units() fails { skep.BadSize } {
+    assert skep.Bytes.from_text("8G")? == skep.Bytes.gib(8)
+    assert skep.Bytes.from_text("512 MiB")? == skep.Bytes.mib(512)
+    assert skep.Bytes.from_text("1.5t")? == skep.Bytes.gib(1536)
+    assert skep.Bytes.from_text("4k")? == skep.Bytes.kib(4)
+}
+
+pub fn refuses_what_could_be_misread() fails { skep.BadSize } {
+    for text in ["8", "", "G", "-1G", "8GB", "1.2.3G", "8 G G", "infG"] {
+        let is_refused = false
+        let _ = skep.Bytes.from_text(text) catch { skep.BadSize.NotASize { .. } => {
+            is_refused = true
+            skep.Bytes.kib(0)
+        } }
+        assert is_refused
+    }
+}
+
+pub fn prints_the_largest_unit_that_fits() fails { skep.BadSize } {
+    assert "${skep.Bytes.gib(8)}" == "8 GiB"
+    assert "${skep.Bytes.mib(2867)}" == "2.8 GiB"
+    assert "${skep.Bytes.gib(2048)}" == "2 TiB"
+    assert "${skep.Bytes.mib(543)}" == "543 MiB"
+    assert "${skep.Bytes.kib(0)}" == "0 KiB"
+}
+
+pub fn stays_at_the_maximum_instead_of_wrapping() fails { skep.BadSize } {
+    let most = skep.Bytes { count: 18446744073709551615 }
+    assert skep.Bytes.gib(18446744073709551615) == most
+    assert most.plus(skep.Bytes { count: 1 }) == most
+}
+
+pub fn an_option_is_the_shortest_text_that_is_not_below_the_size() fails { skep.BadSize } {
+    assert skep.Bytes.gib(8).as_option() == "8G"
+    assert skep.Bytes.mib(1536).as_option() == "1536M"
+    assert skep.Bytes.gib(2048).as_option() == "2048G"
+    assert skep.Bytes { count: 1025 }.as_option() == "2K"
+    assert skep.Bytes.gib(1).minus(skep.Bytes.gib(2)).as_option() == "0K"
+}

@@ -1,5 +1,7 @@
 namespace skep
 
-pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out("${Bytes.gib(8)}\n")?
+pub fn run() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("${Bytes.gib(8)} ${Bytes.gib(8).as_option()}\n")?
 }
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } { run()? }

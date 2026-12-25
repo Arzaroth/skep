@@ -1,0 +1,12 @@
+namespace skep.covered
+
+/// Runs the checks as a program, since `blood test` builds without line information. It links the
+/// real program without running it, so that code no check reaches still counts.
+pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { skep.BadSize, std.sys.IoError } {
+    if std.os.args().len() > 0 { return skep.run()? }
+    skep.checks.reads_sizes_in_binary_units()?
+    skep.checks.refuses_what_could_be_misread()?
+    skep.checks.prints_the_largest_unit_that_fits()?
+    skep.checks.stays_at_the_maximum_instead_of_wrapping()?
+    skep.checks.an_option_is_the_shortest_text_that_is_not_below_the_size()?
+}
