@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { short, size } from "../lib/comb.ts";
+  import { KEY, short, size } from "../lib/comb.ts";
   import { hub } from "../lib/hub.svelte.ts";
   import type { State } from "../lib/types.ts";
   import Ago from "../parts/Ago.svelte";
@@ -61,3 +61,11 @@
     </section>
   {/each}
 </div>
+
+{#if state.machines.some(({ report }) => report && !report.error)}
+  <ul class="key" aria-label="What the hexagons show">
+    {#each KEY as { looks, name } (name)}
+      <li>{#each looks as look}<i class={look}></i>{/each}<span>{name}</span></li>
+    {/each}
+  </ul>
+{/if}

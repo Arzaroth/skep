@@ -12,6 +12,22 @@ export interface Spot {
   y: number;
 }
 
+export const NAMES = {
+  promised: "Promised to jobs",
+  other: "Everything else",
+  free: "Free for jobs",
+  kept: "Stays free",
+};
+
+export const KEY: { looks: string[]; name: string }[] = [
+  { looks: ["job"], name: "Used by jobs" },
+  { looks: ["promised"], name: NAMES.promised },
+  { looks: ["held-1", "held-2", "held-3", "held-4"], name: "Biggest other programs" },
+  { looks: ["other"], name: NAMES.other },
+  { looks: ["free"], name: NAMES.free },
+  { looks: ["kept"], name: NAMES.kept },
+];
+
 export type Series = "ram" | "processor" | "vram";
 
 const GIB = 2 ** 30;
@@ -40,11 +56,11 @@ export function parts(report: Pick<Report, "ram_total" | "ram_free" | "ram_kept"
   const spoken = Math.min(report.ram_free - kept, promised);
   const all: Part[] = [
     ...jobs,
-    { kind: "promised", name: "Promised to jobs", bytes: spoken },
+    { kind: "promised", name: NAMES.promised, bytes: spoken },
     ...held,
-    { kind: "other", name: "Everything else", bytes: Math.max(0, used - named) },
-    { kind: "free", name: "Free for jobs", bytes: report.ram_free - kept - spoken },
-    { kind: "kept", name: "Stays free", bytes: kept },
+    { kind: "other", name: NAMES.other, bytes: Math.max(0, used - named) },
+    { kind: "free", name: NAMES.free, bytes: report.ram_free - kept - spoken },
+    { kind: "kept", name: NAMES.kept, bytes: kept },
   ];
   return all.filter((part) => part.bytes > 0);
 }

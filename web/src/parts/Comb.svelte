@@ -23,6 +23,7 @@
       return { ...part, look, key: `${label} ${again}`, spots: field.spots.slice(next, (next += counts[index]!)) };
     });
   });
+  const pointed = $derived(groups.find((group) => group.key === picked));
 </script>
 
 <figure class={["comb", { picking: picked !== null }]}>
@@ -42,9 +43,19 @@
       </g>
     {/each}
   </svg>
-  {#if !isBrief}
+  {#if isBrief}
+    <figcaption class="pointed">
+      {#if pointed}
+        <i class={pointed.look}></i>
+        <span>{pointed.name}{pointed.where ? ` in ${short(pointed.where)}` : ""}</span>
+        <b>{size(pointed.bytes)}</b>
+      {:else}
+        One hexagon is {size(cell)} of RAM
+      {/if}
+    </figcaption>
+  {:else}
     <figcaption>
-      <p>{size(report.ram_total)} of RAM, one cell is {size(cell)}</p>
+      <p>{size(report.ram_total)} of RAM, one hexagon is {size(cell)}</p>
       <ul>
         {#each groups as group (group.key)}
           <li
