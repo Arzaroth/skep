@@ -11,6 +11,7 @@ pub mod queue;
 pub mod report;
 pub mod room;
 pub mod run;
+pub mod sandbox;
 pub mod settings;
 pub mod sizes;
 pub mod storage;

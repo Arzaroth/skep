@@ -17,6 +17,7 @@ use crate::{
     machine::{CARD, INSIDE_JOB, Sources, disk_of, gpus, largest, memory, vram_by_process},
     queue::{Job, ram_used, started, update, vram_used},
     room::{Reason, Room, Used, explain, threads, verdict},
+    sandbox::Sandbox,
     settings::{KeepFree, kept, settings},
     sizes,
 };
@@ -30,7 +31,10 @@ pub struct Request<'a> {
     pub alone: bool,
     pub max_wait: Option<Duration>,
     pub command: &'a [OsString],
+    pub sandbox: Option<&'a Sandbox>,
 }
+
+pub const RUN_FAILED: u8 = 125;
 
 pub enum Start {
     Ready(Command),
@@ -120,7 +124,16 @@ pub fn start(
         "running with at most {} of RAM, a process that goes over it is killed",
         job.ram
     ));
-    Ok(Start::Ready(held(&job, request.command, sources)))
+    let words = match (request.sandbox, &sources.home) {
+        (None, _) => request.command.to_vec(),
+        (Some(sandbox), Some(home)) => {
+            let inside = sandbox.hold(&sources.bwrap, home, request.command);
+            let words = std::iter::once(inside.get_program()).chain(inside.get_args());
+            words.map(OsString::from).collect()
+        }
+        (Some(_), None) => return Err("HOME is not set".into()),
+    };
+    Ok(Start::Ready(held(&job, &words, sources)))
 }
 
 fn fingerprint(words: &[OsString]) -> u64 {

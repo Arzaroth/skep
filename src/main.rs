@@ -2,8 +2,9 @@ use std::{os::unix::process::CommandExt, process::ExitCode};
 
 use clap::Parser;
 use skep::{
-    cli::{self, Outcome, RUN_FAILED},
+    cli::{self, Outcome},
     machine::Sources,
+    run::RUN_FAILED,
 };
 
 fn main() -> ExitCode {

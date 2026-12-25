@@ -98,6 +98,7 @@ impl Host {
             meminfo: self.path().join("meminfo"),
             nvidia_smi: self.path().join("nvidia-smi"),
             systemd_run: "systemd-run".into(),
+            bwrap: "bwrap".into(),
             kiln: self.path().join("bin/kiln"),
             remuda: self.path().join("bin/remuda"),
             tokengauge: self.path().join("bin/tokengauge"),
@@ -1148,4 +1149,27 @@ fn an_update_replaces_the_program_only_with_what_was_published() {
             .unwrap_err()
             .contains("exit status: 6 offline")
     );
+}
+
+#[test]
+fn a_job_can_be_held_in_a_sandbox() {
+    let host = one_card();
+    let sandbox =
+        r#"{"code":"/c/app","folder":"","home":"/h","read":[],"network":false,"gpu":false}"#;
+    let args = ["--ram", "1G", "--sandbox", sandbox, "--", "make", "all"];
+    let words = host.run(&args, &mut |_| {}).unwrap();
+    let inside = words.iter().position(|word| word == "bwrap").unwrap();
+    assert_eq!(words[inside - 2..inside], ["__enter", "--"]);
+    assert_eq!(words[words.len() - 3..], ["--", "make", "all"]);
+    assert!(host.queue().contains(r#""program":"make""#));
+
+    let broken = ["skep", "run", "--ram", "1G", "--sandbox", "{", "--", "make"];
+    assert!(Cli::try_parse_from(broken).is_err());
+    let homeless = Sources {
+        home: None,
+        ..host.sources()
+    };
+    let args = [&["skep", "run"], &args[..]].concat();
+    let failed = run(&Cli::try_parse_from(args).unwrap(), &homeless, &mut |_| {});
+    assert_eq!(failed.err().unwrap().text, "HOME is not set");
 }

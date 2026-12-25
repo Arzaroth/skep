@@ -12,7 +12,8 @@ use crate::{
     hub::{Hub, folder, notify::test, serve},
     machine::{Asked, Machine, Sources},
     room::{age, explain, left, threads},
-    run::{Listed, Request, Start, list, now, start},
+    run::{Listed, RUN_FAILED, Request, Start, list, now, start},
+    sandbox::Sandbox,
     settings::{Reservation, duration, kept, reservation, reserve},
     sizes::{Size, known, runs},
     storage::{self, Place},
@@ -85,6 +86,8 @@ pub enum Action {
         /// Give up with 75 after this long, like 90s, 30m or 2h
         #[arg(long, value_parser = duration)]
         max_wait: Option<Duration>,
+        #[arg(long, hide = true, value_parser = sandbox)]
+        sandbox: Option<Sandbox>,
         #[arg(last = true, required = true)]
         command: Vec<OsString>,
     },
@@ -168,6 +171,10 @@ pub enum HubAction {
     Remove { name: String },
 }
 
+fn sandbox(text: &str) -> Result<Sandbox, String> {
+    serde_json::from_str(text).map_err(|e| e.to_string())
+}
+
 pub enum Outcome {
     Reply { text: String, code: u8 },
     Become(Command),
@@ -184,7 +191,6 @@ impl From<String> for Failure {
     }
 }
 
-pub const RUN_FAILED: u8 = 125;
 const WAITED_TOO_LONG: u8 = 75;
 
 pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<Outcome, Failure> {
@@ -257,6 +263,7 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
             cpus,
             alone,
             max_wait,
+            sandbox,
             command,
         } => {
             let request = Request {
@@ -268,6 +275,7 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
                 alone: *alone,
                 max_wait: *max_wait,
                 command,
+                sandbox: sandbox.as_ref(),
             };
             let failed = |code| move |text| Failure { text, code };
             match start(&request, sources, tell).map_err(failed(RUN_FAILED))? {
