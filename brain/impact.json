@@ -3,7 +3,7 @@
   "brain/features/run.md": ["src/queue.rs", "src/queue.blood", "src/room.rs", "src/room.blood", "src/run.rs", "src/run.blood", "src/sandbox.rs", "src/enter.rs", "src/enter.blood", "src/sizes.rs", "src/sizes.blood", "src/holders.rs", "src/holders.blood", "src/kiln.rs", "src/kiln.blood", "src/main.rs", "src/main.blood", "skills/skep/SKILL.md", "src/job.blood", "src/tools.blood"],
   "brain/features/hub.md": ["src/hub/mod.rs", "src/hub/auth.rs", "src/hub/history.rs", "src/hub/attention.rs", "src/hub/notify.rs", "web/src/*.svelte", "web/src/lib/*.ts", "web/src/parts/*.svelte", "web/src/views/*.svelte", "build.rs", "src/agent.rs", "src/report.rs", "src/tools.rs", "src/tools.blood"],
   "brain/features/remote.md": ["src/remote.rs", "src/project.rs", "src/worker.rs", "src/hub/jobs.rs"],
-  "brain/features/setups.md": ["src/setups.rs", "src/secrets.rs", "src/secrets.blood"],
+  "brain/features/setups.md": ["src/setups.rs", "src/setups.blood", "src/drift.blood", "src/secrets.rs", "src/secrets.blood"],
   "brain/features/search.md": ["src/search.rs", "src/transcripts.rs", "src/places.rs"],
   "brain/features/mac.md": ["src/mac.rs"],
   "brain/features/storage.md": ["src/storage.rs", "src/storage.blood", "src/file_blocks.blood"],

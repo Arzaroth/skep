@@ -1,0 +1,124 @@
+namespace skep.checks
+
+fn as_link(tmp: std.r#test.TempDir, to: str, link: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = "${tmp.path()}/home/${link}"
+    std.sys.Fs.make_dir_all(path[0..std.text.rfind(path, "/") ?? path.len])?
+    std.sys.Fs.symlink(to, path)?
+}
+
+/// The home of an agent that is set up, in a folder of its own.
+fn set_up(tmp: std.r#test.TempDir, name: str) -> skep.Sources needs { std.sys.Fs } fails { std.sys.IoError } {
+    let files = [
+        (".claude/CLAUDE.md", "Be brief.\nLook in ${tmp.path()}/home/${name}/repos.\n"),
+        (".claude/settings.json", "{\"model\":\"opus\",\"env\":{\"REGION\":\"eu\"},\"permissions\":{\"allow\":[\"Read\"]}}"),
+        (".claude.json", "{\"visits\":3,\"mcpServers\":{\"a\":{\"command\":\"a\"}}}"),
+        (".agents/skills/build/SKILL.md", "Build it."),
+        (".agents/skills/build/node_modules/x.js", "left out"),
+    ]
+    for (file, text) in files { write(tmp, "home/${name}/${file}", text)? }
+    as_link(tmp, "${tmp.path()}/home/${name}/.agents/skills/build", "${name}/.claude/skills/build")?
+    skep.Sources { home: .Some("${tmp.path()}/home/${name}") }
+}
+
+pub fn a_number_reads_the_same_from_either_version() {
+    let numbers = [
+        ("0", "0"), ("-0", "-0.0"), ("1.50", "1.5"), ("1E+2", "100.0"), ("1e15", "1000000000000000.0"), ("1e16", "1e+16"), ("0.00001", "0.00001"),
+        ("0.000001", "1e-6"), ("-1.25e-7", "-1.25e-7"), ("18446744073709551615", "18446744073709551615"), ("18446744073709551616", "1.8446744073709552e+19"),
+    ]
+    for (number, written) in numbers { assert skep.setups.as_rust_writes(number) == written }
+}
+
+pub fn a_setting_that_may_be_secret_is_only_compared() fails { regex.Refused, std.json.Bad } {
+    let text = "{\"model\":\"old\",\"model\":\"opus\",\"env\":{\"REGION\":\"eu\"},\"projects\":{\"/home/me/app\":1},\"apiKeyHelper\":\"print-it\",\"allow\":[\"Bash(ls)\",\"${"x".repeat(200)}\"],\"args\":[\"--api-key\",\"hunter\",\"--port\",\"80\"],\"servers\":[{\"url\":\"https://a.b\\nc\",\"port\":80}]}"
+    let parts = std.Map.new<str, str>()
+    skep.secrets.rules()?.flatten("", std.json.Value.parse(text)?, false, mut parts)
+    assert parts.lookup("model") == .Some("opus") && parts.lookup("allow: Bash(ls)") == .Some("yes")
+    assert parts.lookup("servers[0].port") == .Some("80") && parts.lookup("servers[0].url") == .Some("https://a.b c")
+    assert parts.contains("args: 80")
+    assert (parts.lookup("env.REGION") ?? "").starts_with("hidden #") && (parts.lookup("apiKeyHelper") ?? "").starts_with("hidden #")
+    let all = std.json.encode(parts)
+    assert !all.contains("hunter") && !all.contains("xxx") && !all.contains("/home/me")
+}
+
+pub fn two_machines_set_up_alike_do_not_differ(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.setups.Unreadable } {
+    let one = skep.setups.read(set_up(tmp, "one")?)?
+    let all = std.json.encode(one)
+    assert !all.contains("visits") && !all.contains("node_modules") && all.contains("Look in ~/repos")
+    assert all.contains("\"skills/build\":{\"parts\":{\"links to\":\"~/.agents/skills/build\"}}")
+    assert skep.drift.compare(one, skep.setups.read(set_up(tmp, "other")?)?).is_empty()
+}
+
+pub fn every_kind_of_difference_is_named(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.setups.Unreadable } {
+    let wanted = set_up(tmp, "one")?
+    let found = set_up(tmp, "two")?
+    let files = [
+        ("two/.claude/CLAUDE.md", "Be brief.\nAsk first.\n"),
+        ("two/.claude/settings.json", "{\"model\":\"sonnet\",\"env\":{\"REGION\":\"us\"}}"),
+        ("two/.agents/skills/build/SKILL.md", "Build it twice."),
+        ("two/.agents/skills/more/SKILL.md", "More."),
+        ("two/.codex/config.toml", "\u{feff}model = 'x'\nsince = 1979-05-27 07:32:00\nhalf = [0.5, true]\n[projects.'/a']\n"),
+        ("two/.claude.json", "{\"visits\":3}"),
+        ("two/.claude/commands/go.md/a/b", "Go."),
+        ("one/.gemini/GEMINI.md", "Hello."),
+        ("one/.claude/commands/go.md", "Go."),
+    ]
+    for (file, text) in files { write(tmp, "home/${file}", text)? }
+    std.sys.Fs.make_dir_all("${tmp.path()}/home/two/.pi/agent")?
+    as_link(tmp, "nowhere", "two/.claude/hooks")?
+    let here = skep.setups.read(found)?
+    assert std.json.encode(here).contains("\"since.$$__toml_private_datetime\":\"1979-05-27T07:32:00\"")
+    let text = skep.drift.describe(skep.drift.compare(skep.setups.read(wanted)?, here), true)
+    let lines = [
+        "Codex\n  is only set up here", "Gemini\n  is not set up here", "  .claude.json is missing here", "  skills/more is only here", "  settings.json differs",
+        "      model: sonnet here, opus there", "      permissions.allow: Read: nothing here, yes there", "      - Look in ~/repos.\n      + Ask first.",
+        "      env.REGION: hidden #", "  commands/go.md differs\n      a/b: content #", "      SKILL.md: content #",
+    ]
+    for line in lines { assert text.contains(line) }
+    assert !text.contains(" eu ") && !text.contains(" us ")
+    let short = skep.drift.describe(skep.drift.compare(here, here), false)
+    assert short == ""
+}
+
+pub fn what_is_too_long_to_compare_says_so(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.setups.Unreadable } {
+    let sides = [("one", "a", "there"), ("two", "b", "here")]
+    let setups = std.Vec.new<std.Map<str, std.Map<str, skep.setups.Item>>>()
+    let key = "sk-ant-${"api03"}"
+    for (name, end, word) in sides {
+        let sources = set_up(tmp, name)?
+        write(tmp, "home/${name}/.claude/CLAUDE.md", "${"é".repeat(140000)}${end}")?
+        let many = ""
+        for index in 0..2500 { many.push("${word}${index}\n") }
+        write(tmp, "home/${name}/.codex/AGENTS.md", many)?
+        write(tmp, "home/${name}/.gemini/GEMINI.md", "Use ${key}-${"${end}1C3".repeat(9)}")?
+        write(tmp, "home/${name}/.agents/skills/.cache/x", word)?
+        if name == "two" { for index in 0..5001 { write(tmp, "home/two/.agents/skills/build/${index}", "")? } }
+        setups.push(skep.setups.read(sources)?)
+    }
+    let text = skep.drift.describe(skep.drift.compare(setups[0], setups[1]), true)
+    assert text.contains("2500 lines there and 2500 here are too many to compare")
+    assert text.contains("skills/build cannot be read\n      more than 5000 files")
+    assert std.text.split(text, "only in a hidden secret, blank space or past what is compared").len() == 3
+    assert !text.contains(".cache") && !text.contains(key)
+}
+
+pub fn what_cannot_be_read_is_not_called_the_same(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.setups.Unreadable } {
+    let wanted = skep.setups.read(set_up(tmp, "one")?)?
+    let sources = set_up(tmp, "two")?
+    let home = "${tmp.path()}/home/two"
+    std.sys.Fs.remove("${home}/.claude/CLAUDE.md")?
+    std.sys.Fs.make_dir_all("${home}/.claude/CLAUDE.md")?
+    as_link(tmp, "nowhere", "two/.agents/skills/broken")?
+    write(tmp, "home/two/.claude/agents", "not a folder")?
+    write(tmp, "home/two/.claude/settings.json", "{ broken")?
+    script(tmp, "odd", "mkdir -p ${home}/.agents/skills/odd; touch \"${home}/.agents/skills/odd/$$(printf 'a\\377')\" \"${home}/.agents/skills/$$(printf 'b\\377')\"")?
+    let _ = std.sys.Process.run_status(std.sys.command("${tmp.path()}/odd"))?
+    let found = skep.setups.read(sources)?
+    let text = skep.drift.describe(skep.drift.compare(wanted, found), true)
+    for item in ["CLAUDE.md", "agents", "skills/broken", "skills/odd"] { assert std.json.encode(found).contains("\"${item}\":{\"error\":") }
+    assert text.contains("CLAUDE.md cannot be read\n      /") && text.contains("  settings.json differs")
+    assert std.json.encode(skep.drift.compare(found, wanted)).contains("\"unreadable\"")
+    let is_refused = try { let _ = skep.setups.read(skep.Sources {})?; false } catch { skep.setups.Unreadable { why } => why == "HOME is not set" }
+    assert is_refused
+    let is_lost = try { let _ = skep.setups.read(skep.Sources { home: .Some("${home}/nowhere") })?; false } catch { skep.setups.Unreadable { why } => why.ends_with("/nowhere: NotFound") }
+    assert is_lost
+}

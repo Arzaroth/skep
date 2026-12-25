@@ -1,0 +1,30 @@
+namespace skep.checks
+
+pub fn only_the_lines_that_changed_are_listed() {
+    let wanted = std.text.split("a b c d e", " ")
+    assert std.text.join(skep.drift.changed_lines(wanted, std.text.split("a c x d e f", " ")), ",") == "- b,+ x,+ f"
+    assert skep.drift.changed_lines(wanted, wanted).is_empty()
+    assert std.text.join(skep.drift.changed_lines(std.Vec.new(), std.text.split("a", " ")), ",") == "+ a"
+}
+
+fn setup_of(text: str) -> std.Map<str, std.Map<str, skep.setups.Item>> {
+    let items = std.Map.new<str, skep.setups.Item>()
+    items.insert("CLAUDE.md", skep.setups.Item { text: .Some(text.clone()) })
+    let setup = std.Map.new<str, std.Map<str, skep.setups.Item>>()
+    setup.insert("Claude Code", items)
+    setup
+}
+
+pub fn machines_are_compared_with_the_baseline() {
+    let kept = skep.drift.Kept {}
+    for (name, at, text) in [("tower", 1u64, "a"), ("laptop", 2u64, "b"), ("old", 3u64, "a")] { kept.machines.insert(name.clone(), skep.drift.Read { at, setup: setup_of(text) }) }
+    assert std.json.encode(kept.compared()).contains("\"baseline\":null,\"baseline_at\":null")
+    kept.baseline = .Some("tower")
+    kept.keep_only(["tower", "laptop"])
+    let compared = kept.compared()
+    assert compared.baseline_at == .Some(1) && compared.machines.len() == 1
+    let expected = "{\"at\":2,\"differences\":[{\"agent\":\"Claude Code\",\"item\":\"CLAUDE.md\",\"what\":\"differs\",\"parts\":[],\"lines\":[\"- a\",\"+ b\"]}]}"
+    assert std.json.encode(compared.machines.lookup("laptop")) == expected
+    kept.keep_only(["laptop"])
+    assert kept.baseline is .None && kept.compared().machines.len() == 1
+}

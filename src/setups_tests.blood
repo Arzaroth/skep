@@ -1,0 +1,37 @@
+namespace skep
+
+test "a number reads the same from either version" { skep.checks.a_number_reads_the_same_from_either_version() }
+
+test "a setting that may be secret is only compared" { skep.checks.a_setting_that_may_be_secret_is_only_compared()? }
+
+test "two machines set up alike do not differ" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.two_machines_set_up_alike_do_not_differ(tmp)?
+    }
+}
+
+test "every kind of difference is named" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.every_kind_of_difference_is_named(tmp)?
+    }
+}
+
+test "what is too long to compare says so" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.what_is_too_long_to_compare_says_so(tmp)?
+    }
+}
+
+test "what cannot be read is not called the same" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.what_cannot_be_read_is_not_called_the_same(tmp)?
+    }
+}

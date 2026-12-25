@@ -1,0 +1,312 @@
+namespace skep.setups
+
+/// What one agent reads: its instructions, one of its settings files or one skill.
+@derive(Eq, std.Json)
+pub struct Item {
+    @std.Json(omit_empty) parts: std.Map<str, str> = std.Map.new(),
+    @std.Json(omit_empty) text: Option<str> = .None,
+    @std.Json(omit_empty) error: Option<str> = .None,
+}
+
+pub struct Unreadable { why: str }
+
+struct File { name: str, key: Option<str> = .None }
+struct Agent { name: str, folder: str, text: str, settings: std.Vec<File> = std.Vec.new(), folders: std.Vec<str> }
+
+fn agents() -> std.Vec<Agent> {
+    [
+        Agent { name: "Shared", folder: shared(), text: "AGENTS.md", folders: ["skills"] },
+        Agent {
+            name: "Claude Code",
+            folder: ".claude",
+            text: "CLAUDE.md",
+            settings: [File { name: "settings.json" }, File { name: "../.claude.json", key: .Some("mcpServers") }],
+            folders: ["skills", "agents", "commands", "hooks", "output-styles"],
+        },
+        Agent {
+            name: "Codex",
+            folder: ".codex",
+            text: "AGENTS.md",
+            settings: [File { name: "config.toml" }, File { name: "hooks.json" }],
+            folders: ["skills", "prompts", "rules"],
+        },
+        Agent {
+            name: "OpenCode",
+            folder: ".config/opencode",
+            text: "AGENTS.md",
+            settings: [File { name: "opencode.json" }, File { name: "opencode.jsonc" }],
+            folders: ["skills", "agents", "commands", "plugins"],
+        },
+        Agent { name: "Gemini", folder: ".gemini", text: "GEMINI.md", settings: [File { name: "settings.json" }], folders: ["skills", "commands"] },
+        Agent { name: "Pi", folder: ".pi/agent", text: "AGENTS.md", settings: [File { name: "settings.json" }], folders: ["skills", "extensions", "prompts"] },
+    ]
+}
+
+fn shared() -> str { ".agents" }
+fn is_of_one_machine(key: str) -> bool { key == "projects" || key == "notice" || key == "tui" }
+fn is_written_by_hand(name: str) -> bool { !(name == "node_modules" || name == ".git" || name == "target" || name == "__pycache__" || name == ".DS_Store") }
+
+const MOST_FILES: u64 = 5000
+const MOST_TEXT: u64 = 262144
+const MOST_SHOWN: u64 = 100
+
+struct Reader { home: str, rules: skep.secrets.Rules }
+
+pub fn read(sources: skep.Sources) -> std.Map<str, std.Map<str, Item>> needs { std.sys.Fs } fails { Unreadable } {
+    let .Some(home) = sources.home else { fail Unreadable { why: "HOME is not set" } }
+    let rules = skep.secrets.rules() catch { regex.Refused { .. } => fail Unreadable { why: "the rules that hide secrets cannot be read" } }
+    let reader = Reader { home: real(home)?, rules: move rules }
+    let setup = std.Map.new<str, std.Map<str, Item>>()
+    for agent in agents() {
+        let folder = "${reader.home}/${agent.folder}"
+        if !is_folder(folder) { continue }
+        let items = std.Map.new<str, Item>()
+        keep(mut items, agent.text, try { reader.text("${folder}/${agent.text}")? } catch { Unreadable { why } => .Some(unread(why)) })
+        for file in agent.settings {
+            let path = if file.name.starts_with("../") { "${reader.home}/${file.name[3..file.name.len]}" } else { "${folder}/${file.name}" }
+            let name = if file.name.starts_with("../") { file.name[3..file.name.len].clone() } else { file.name.clone() }
+            keep(mut items, name, try { reader.settings(path, file.key)? } catch { Unreadable { why } => .Some(unread(why)) })
+        }
+        for kind in agent.folders { reader.folder("${folder}/${kind}", kind, mut items) }
+        if !items.is_empty() { setup.insert(agent.name.clone(), move items) }
+    }
+    setup
+}
+
+fn unread(why: str) -> Item { Item { error: .Some(why.clone()) } }
+
+fn keep(mut items: std.Map<str, Item>, name: str, move item: Option<Item>) {
+    if move item is .Some(found) { items.insert(name.clone(), move found) }
+}
+
+fn failed(path: str, error: std.sys.IoError) -> Unreadable { Unreadable { why: "${path}: ${error.kind}" } }
+
+fn real(path: str) -> str needs { std.sys.Fs } fails { Unreadable } {
+    let found = std.sys.Fs.resolve(path) catch { error => fail failed(path, error) }
+    if !(std.sys.Fs.exists(found) ?? false) { fail Unreadable { why: "${path}: NotFound" } }
+    found
+}
+
+fn is_folder(path: str) -> bool needs { std.sys.Fs } {
+    let known = std.sys.Fs.stat(std.sys.Fs.resolve(path) catch { _ => return false }) catch { _ => return false }
+    known.kind == .Dir
+}
+
+fn Reader.load(reader: Reader, path: str) -> Option<str> needs { std.sys.Fs } fails { Unreadable } {
+    let bytes = std.sys.Fs.read(path) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return .None,
+        error => fail failed(path, error),
+    }
+    .Some(std.text.replace(std.text.from_utf8_lossy(bytes), reader.home, "~"))
+}
+
+pub fn digest(text: str) -> str {
+    let hash = std.crypto.Sha256.new()
+    hash.update(text)
+    shown_as(mut hash)
+}
+
+fn shown_as(mut hash: std.crypto.Sha256) -> str {
+    let all = hash.finish()
+    "content #${std.enc.hex_str(all[0..4])}"
+}
+
+fn digest_of(path: str) -> str needs { std.sys.Fs } fails { Unreadable } {
+    let hash = std.crypto.Sha256.new()
+    try {
+        let file = std.sys.Fs.open(path, .Read)?
+        defer { std.sys.Fs.close(file) catch { _ => () } }
+        loop {
+            let part = std.bytes.Bytes.new()
+            if std.sys.Fs.read_some(file, mut part)? == 0 { break }
+            hash.update(part.view_of())
+        }
+    } catch { error => fail failed(path, error) }
+    shown_as(mut hash)
+}
+
+fn Reader.text(reader: Reader, path: str) -> Option<Item> needs { std.sys.Fs } fails { Unreadable } {
+    let .Some(text) = reader.load(path)? else { return .None }
+    let shown = reader.rules.hide(text)
+    if shown.len > MOST_TEXT { shown = shown[0..std.text.floor_char_boundary(shown, MOST_TEXT)].clone() }
+    let parts = std.Map.new<str, str>()
+    parts.insert("text", digest(text))
+    .Some(Item { parts, text: .Some(shown) })
+}
+
+fn Reader.settings(reader: Reader, path: str, key: Option<str>) -> Option<Item> needs { std.sys.Fs } fails { Unreadable } {
+    let .Some(text) = reader.load(path)? else { return .None }
+    let item = Item {}
+    let .Some(value) = values(text, path.ends_with(".toml")) else {
+        item.parts.insert("text", digest(text))
+        return .Some(item)
+    }
+    let .Some(key) = key else {
+        reader.rules.flatten("", value, false, mut item.parts)
+        return .Some(item)
+    }
+    let wanted = value.get(key) catch { _ => return .None }
+    if wanted.is_null() { return .None }
+    reader.rules.flatten(key, wanted, false, mut item.parts)
+    .Some(item)
+}
+
+fn values(text: str, is_toml: bool) -> Option<std.json.Value> {
+    if !is_toml { return .Some(std.json.Value.parse(text) catch { _ => return .None }) }
+    let read = skep.settings.toml_of(text) catch { _ => return .None }
+    .Some(from_toml(read))
+}
+
+fn from_toml(value: toml.Value) -> std.json.Value {
+    match value {
+        .Str { v } => .Str { value: v.clone() },
+        .Int { v } => std.json.Value.from_i64(v),
+        .Float { v } => std.json.Value.from_f64(v),
+        .Bool { v } => .Bool { value: v },
+        .DateTime { raw, .. } => {
+            let date = std.json.object()
+            date.push("$$__toml_private_datetime", .Str { value: std.text.replace(std.text.ascii_upper_str(raw), " ", "T") })
+            date.finish()
+        },
+        .Array { items } => {
+            let all = std.buf.new<std.json.Value>()
+            for item in items { all.push(from_toml(item)) }
+            .List { items: move all }
+        },
+        .Table { entries } => {
+            let all = std.json.object()
+            for entry in entries { all.push(entry.key.clone(), from_toml(entry.value)) }
+            all.finish()
+        },
+    }
+}
+
+/// One line for each value, by its full name, so two settings files compare value by value.
+pub fn skep.secrets.Rules.flatten(rules: skep.secrets.Rules, name: str, value: std.json.Value, is_secret: bool, mut parts: std.Map<str, str>) {
+    match value {
+        .Object { keys, values } => {
+            let last = std.Map.new<str, u64>()
+            for index in 0..keys.len() { last.insert(keys[index].clone(), index) }
+            let names = last.keys()
+            names.sort()
+            for key in names {
+                if name == "" && is_of_one_machine(key) { continue }
+                let is_secret = is_secret || rules.names_a_secret(key) || key == "env" || key == "headers" || key == "http_headers"
+                let shown = rules.hide(key)
+                let .Some(index) = last.lookup(key) else { continue }
+                rules.flatten(if name == "" { shown } else { "${name}.${shown}" }, values[index], is_secret, mut parts)
+            }
+        },
+        .List { items } => {
+            let is_texts = true
+            for index in 0..items.len() { if !items[index].is_str() { is_texts = false } }
+            let after_a_name = false
+            for index in 0..items.len() {
+                if !is_texts { rules.flatten("${name}[${index}]", items[index], is_secret, mut parts); continue }
+                parts.insert("${name}: ${rules.shown(items[index], is_secret || after_a_name)}", "yes")
+                if items[index] is .Str { value } { after_a_name = rules.names_a_secret(value) }
+            }
+        },
+        _ => { parts.insert(name.clone(), rules.shown(value, is_secret)) },
+    }
+}
+
+/// A number the way the Rust version writes it, so that machines on either version agree.
+pub fn as_rust_writes(number: str) -> str {
+    let value = std.json.Value.Number { value: std.json.Number { text: number.clone() } }
+    let is_whole = !number.contains(".") && !number.contains("e") && !number.contains("E") && number != "-0"
+    if is_whole && (value.as_i64() is .Some(_) || value.as_u64() is .Some(_)) { return number.clone() }
+    let read = value.as_f64() ?? return number.clone()
+    let text = std.json.encode(read)
+    let sign = if number.starts_with("-") { "-" } else { "" }
+    let digits = ""
+    let point = 0i64
+    let exponent = 0i64
+    let is_past = false
+    let bytes: [u8] = text
+    for index in 0..bytes.len {
+        let byte = bytes[index]
+        if byte == '.' { is_past = true }
+        if byte == 'e' || byte == 'E' { exponent = std.num.parse_i64(text[index + 1..text.len]) ?? 0; break }
+        if byte < '0' || byte > '9' { continue }
+        if digits == "" && byte == '0' { if is_past { point -= 1 }; continue }
+        std.text.push_byte(mut digits, byte)
+        if !is_past { point += 1 }
+    }
+    if digits == "" { return "${sign}0.0" }
+    while digits.ends_with("0") { digits = digits[0..digits.len - 1].clone() }
+    let point = point + exponent
+    let size = digits.len.to_i64()
+    if point > 16 || point < -4 {
+        let rest = if size > 1 { ".${digits[1..digits.len]}" } else { "" }
+        let plus = if point > 0 { "+" } else { "" }
+        return "${sign}${digits[0..1]}${rest}e${plus}${point - 1}"
+    }
+    if point <= 0 { return "${sign}0.${zeros(-point)}${digits}" }
+    if point >= size { return "${sign}${digits}${zeros(point - size)}.0" }
+    "${sign}${digits[0..point.to_u64()]}.${digits[point.to_u64()..digits.len]}"
+}
+
+fn zeros(count: i64) -> str {
+    let text = ""
+    for _index in 0..count { text.push("0") }
+    text
+}
+
+fn skep.secrets.Rules.shown(rules: skep.secrets.Rules, value: std.json.Value, is_secret: bool) -> str {
+    if value is .Number { value: number } { return as_rust_writes(number.text) }
+    let .Str { value: text } = value else { return value.encode() }
+    if !is_secret && text.len <= MOST_SHOWN && rules.hide(text) == text { return on_one_line(text) }
+    let hash = digest(text)
+    "hidden${hash[7..hash.len]}"
+}
+
+fn on_one_line(text: str) -> str {
+    let line = ""
+    for letter in text.chars() {
+        if letter < 32 || (letter >= 127 && letter < 160) { line.push(" ") } else { std.text.push_char(mut line, letter) }
+    }
+    line
+}
+
+fn Reader.folder(reader: Reader, folder: str, kind: str, mut items: std.Map<str, Item>) needs { std.sys.Fs } {
+    let found = std.sys.Fs.list_lossless(folder) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return (),
+        error => { keep(mut items, kind, .Some(unread(failed(folder, error).why))); return () },
+    }
+    for raw in found.invalid { keep(mut items, "${kind}/${std.text.from_utf8_lossy(raw)}", .Some(unread("its name is not text"))) }
+    for entry in found.entries {
+        if !is_written_by_hand(entry.name) || entry.name.starts_with(".") { continue }
+        let item = try { Item { parts: reader.entry("${folder}/${entry.name}", entry.kind == .Symlink)? } } catch { Unreadable { why } => unread(why) }
+        keep(mut items, "${kind}/${entry.name}", .Some(item))
+    }
+}
+
+struct Left { path: str, name: str }
+
+/// Every file of one skill with what is in it, or the shared folder it links to.
+fn Reader.entry(reader: Reader, path: str, is_link: bool) -> std.Map<str, str> needs { std.sys.Fs } fails { Unreadable } {
+    let real = real(path)?
+    let parts = std.Map.new<str, str>()
+    if is_link && "${real}/".starts_with("${reader.home}/${shared()}/") {
+        parts.insert("links to", "~${real[reader.home.len..real.len]}")
+        return parts
+    }
+    let left = std.Vec.new<Left>()
+    left.push(Left { path: real, name: "" })
+    while !left.is_empty() {
+        let next = left.pop() catch { std.NotFound { .. } => break }
+        if !is_folder(next.path) {
+            parts.insert(if next.name == "" { "file" } else { next.name.clone() }, digest_of(next.path)?)
+            if parts.len() > MOST_FILES { fail Unreadable { why: "more than ${MOST_FILES} files" } }
+            continue
+        }
+        let found = std.sys.Fs.list_lossless(next.path) catch { error => fail failed(next.path, error) }
+        if !found.invalid.is_empty() { fail Unreadable { why: "${next.path}: the name of a file is not text" } }
+        for entry in found.entries {
+            if entry.kind == .Symlink || !is_written_by_hand(entry.name) { continue }
+            left.push(Left { path: "${next.path}/${entry.name}", name: if next.name == "" { entry.name.clone() } else { "${next.name}/${entry.name}" } })
+        }
+    }
+    parts
+}

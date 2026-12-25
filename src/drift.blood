@@ -1,0 +1,164 @@
+namespace skep.drift
+
+@derive(Copy, Eq, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum What { Missing, Extra, Differs, Unreadable }
+
+@derive(Eq, std.Json)
+pub struct Part { name: str, wanted: Option<str>, found: Option<str> }
+
+@derive(Eq, std.Json)
+pub struct Difference {
+    agent: str,
+    item: str,
+    what: What,
+    parts: std.Vec<Part> = std.Vec.new(),
+    lines: std.Vec<str> = std.Vec.new(),
+}
+
+const MOST_COMPARED: u64 = 4000000
+
+/// Each name either side has, once and in order.
+fn names<V>(wanted: std.Map<str, V>, found: std.Map<str, V>) -> std.Vec<str> {
+    let all = wanted.keys()
+    for name in found.keys() { if !wanted.contains(name) { all.push(name.clone()) } }
+    all.sort()
+    all
+}
+
+pub fn compare(wanted: std.Map<str, std.Map<str, skep.setups.Item>>, found: std.Map<str, std.Map<str, skep.setups.Item>>) -> std.Vec<Difference> {
+    let differences = std.Vec.new<Difference>()
+    for agent in names(wanted, found) {
+        let .Some(there) = wanted.get_view(agent) else { differences.push(Difference { agent: agent.clone(), item: "", what: .Extra }); continue }
+        let .Some(here) = found.get_view(agent) else { differences.push(Difference { agent: agent.clone(), item: "", what: .Missing }); continue }
+        for item in names(there, here) {
+            let .Some(old) = there.get_view(item) else { differences.push(Difference { agent: agent.clone(), item: item.clone(), what: .Extra }); continue }
+            let .Some(new) = here.get_view(item) else { differences.push(Difference { agent: agent.clone(), item: item.clone(), what: .Missing }); continue }
+            if difference(old, new) is .Some((what, parts, lines)) {
+                differences.push(Difference { agent: agent.clone(), item: item.clone(), what, parts: parts.clone(), lines: lines.clone() })
+            }
+        }
+    }
+    differences
+}
+
+fn difference(wanted: skep.setups.Item, found: skep.setups.Item) -> Option<(What, std.Vec<Part>, std.Vec<str>)> {
+    if found.error is .Some(why) { return .Some((.Unreadable, std.Vec.new(), [why.clone()])) }
+    if wanted.error is .Some(why) { return .Some((.Unreadable, std.Vec.new(), [why.clone()])) }
+    if wanted.text is .Some(old) && found.text is .Some(new) {
+        if old == new && same(wanted.parts, found.parts) { return .None }
+        let lines = changed_lines(std.text.lines(old), std.text.lines(new))
+        if lines.is_empty() { lines.push("only in a hidden secret, blank space or past what is compared") }
+        return .Some((.Differs, std.Vec.new(), lines))
+    }
+    let parts = std.Vec.new<Part>()
+    for name in names(wanted.parts, found.parts) {
+        let part = Part { name: name.clone(), wanted: wanted.parts.lookup(name), found: found.parts.lookup(name) }
+        if part.wanted != part.found { parts.push(part) }
+    }
+    if parts.is_empty() && wanted.text == found.text { return .None }
+    .Some((.Differs, parts, std.Vec.new()))
+}
+
+fn same(wanted: std.Map<str, str>, found: std.Map<str, str>) -> bool {
+    for name in names(wanted, found) { if wanted.lookup(name) != found.lookup(name) { return false } }
+    true
+}
+
+/// The lines only one side has, `-` for those that are only there and `+` for those that are only here.
+pub fn changed_lines(wanted: std.Vec<str>, found: std.Vec<str>) -> std.Vec<str> {
+    let shortest = std.num.min(wanted.len(), found.len())
+    let start = 0u64
+    while start < shortest && wanted[start] == found[start] { start += 1 }
+    let end = 0u64
+    while end < shortest - start && wanted[wanted.len() - 1 - end] == found[found.len() - 1 - end] { end += 1 }
+    let there = wanted.len() - start - end
+    let here = found.len() - start - end
+    let lines = std.Vec.new<str>()
+    if there * here > MOST_COMPARED {
+        lines.push("${there} lines there and ${here} here are too many to compare")
+        return lines
+    }
+    let width = here + 1
+    let common = std.Vec.filled<u32>((there + 1) * width, 0u32)
+    for up in 0..there {
+        let a = there - 1 - up
+        for left in 0..here {
+            let b = here - 1 - left
+            common[a * width + b] = if wanted[start + a] == found[start + b] {
+                common[(a + 1) * width + b + 1] + 1
+            } else {
+                std.num.max(common[(a + 1) * width + b], common[a * width + b + 1])
+            }
+        }
+    }
+    let a = 0u64
+    let b = 0u64
+    while a < there || b < here {
+        if a < there && b < here && wanted[start + a] == found[start + b] {
+            a += 1
+            b += 1
+        } else if a < there && (b == here || common[(a + 1) * width + b] >= common[a * width + b + 1]) {
+            lines.push("- ${wanted[start + a]}")
+            a += 1
+        } else {
+            lines.push("+ ${found[start + b]}")
+            b += 1
+        }
+    }
+    lines
+}
+
+pub fn describe(differences: std.Vec<Difference>, with_lines: bool) -> str {
+    let text = std.Vec.new<str>()
+    let agent = ""
+    for difference in differences {
+        if difference.agent != agent {
+            agent = difference.agent.clone()
+            text.push(agent.clone())
+        }
+        let is_whole = difference.item == ""
+        let what = match difference.what {
+            .Missing => if is_whole { "is not set up here" } else { "is missing here" },
+            .Extra => if is_whole { "is only set up here" } else { "is only here" },
+            .Differs => "differs",
+            .Unreadable => "cannot be read",
+        }
+        text.push(if is_whole { "  ${what}" } else { "  ${difference.item} ${what}" })
+        if !with_lines { continue }
+        for part in difference.parts { text.push("      ${part.name}: ${part.found ?? "nothing"} here, ${part.wanted ?? "nothing"} there") }
+        for line in difference.lines { text.push("      ${line}") }
+    }
+    std.text.join(text, "\n")
+}
+
+@derive(std.Json)
+pub struct Read { at: u64, setup: std.Map<str, std.Map<str, skep.setups.Item>> }
+
+/// What each machine last read, and the one the others are compared with.
+@derive(std.Json)
+pub struct Kept { baseline: Option<str> = .None, machines: std.Map<str, Read> = std.Map.new() }
+
+@derive(std.Json)
+pub struct Differences { at: u64, differences: std.Vec<Difference> }
+
+@derive(std.Json)
+pub struct Compared { baseline: Option<str>, baseline_at: Option<u64>, machines: std.Map<str, Differences> }
+
+pub fn Kept.keep_only(mut kept: Kept, known: std.Vec<str>) {
+    for name in kept.machines.keys() { if !known.contains(name) { let _ = kept.machines.remove(name) } }
+    if kept.baseline is .Some(name) { if !known.contains(name) { kept.baseline = .None } }
+}
+
+pub fn Kept.compared(kept: Kept) -> Compared {
+    let compared = Compared { baseline: kept.baseline.clone(), baseline_at: .None, machines: std.Map.new() }
+    let wanted: Option<Read> = if kept.baseline is .Some(name) { kept.machines.lookup(name) } else { .None }
+    if wanted is .Some(read) { compared.baseline_at = .Some(read.at) }
+    for name in names(kept.machines, kept.machines) {
+        if kept.baseline == .Some(name.clone()) { continue }
+        let .Some(read) = kept.machines.lookup(name) else { continue }
+        let differences = if wanted is .Some(base) { compare(base.setup, read.setup) } else { std.Vec.new<Difference>() }
+        compared.machines.insert(name.clone(), Differences { at: read.at, differences })
+    }
+    compared
+}

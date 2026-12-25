@@ -1,0 +1,5 @@
+namespace skep
+
+test "only the lines that changed are listed" { skep.checks.only_the_lines_that_changed_are_listed() }
+
+test "machines are compared with the baseline" { skep.checks.machines_are_compared_with_the_baseline() }
