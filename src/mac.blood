@@ -1,0 +1,137 @@
+namespace skep.mac
+
+pub const TOOLS: str = "/usr/bin:/bin:/usr/sbin:/sbin";
+
+pub struct Process { pid: u32, parent: u32, started: u64, ram: skep.Bytes, busy: f64, program: str }
+
+fn unusable(path: str, why: str) -> skep.store.BadFile { .Unusable { path: path.clone(), why: why.clone() } }
+
+/// What a tool of the system answers, in one language and one time zone.
+fn ask(tools: str, words: std.Vec<str>) -> str needs { std.sys.Process } fails { skep.store.BadFile } {
+    let command = std.sys.command("/usr/bin/env")
+    for word in ["PATH=${tools}", "LC_ALL=C", "TZ=UTC"] { std.sys.arg(mut command, word) }
+    for word in words { std.sys.arg(mut command, word) }
+    let output = std.sys.Process.run_status(command) catch { std.sys.IoError { kind, .. } => fail unusable(words[0], "${kind}") }
+    if output.status is .Code { code: 0 } { return output.stdout.clone() }
+    fail unusable(words[0], "it failed: ${std.text.trim(output.stderr)}")
+}
+
+fn number(text: str) -> Option<u64> {
+    let count = std.num.parse_u64(text) catch { _ => return .None }
+    .Some(count)
+}
+
+pub fn memory(tools: str) -> skep.machine.Memory needs { std.sys.Process } fails { skep.store.BadFile } {
+    let .Some(total) = number(std.text.trim(ask(tools, ["sysctl", "-n", "hw.memsize"].to_vec())?)) else { fail unusable("sysctl", "it gives no memory size") }
+    let .Some(free) = free_pages(ask(tools, ["vm_stat"].to_vec())?) else { fail unusable("vm_stat", "cannot read the free memory") }
+    skep.machine.Memory { total: skep.Bytes { count: total }, free }
+}
+
+pub fn free_pages(text: str) -> Option<skep.Bytes> {
+    let .Some(two) = skep.project.halves(text, "page size of ") else { return .None }
+    let .Some(size) = number(std.text.split(two.after, " ")[0]) else { return .None }
+    let pages = 0u64
+    for name in ["Pages free:", "Pages purgeable:", "File-backed pages:"] {
+        let found: Option<u64> = .None
+        for line in std.text.lines(text) {
+            if line.starts_with(name) && line.ends_with(".") { found = number(std.text.trim(line[name.len..line.len - 1])) }
+        }
+        let .Some(count) = found else { return .None }
+        pages = std.u64.saturating_add(pages, count)
+    }
+    .Some(skep.Bytes { count: std.u64.saturating_mul(pages, size) })
+}
+
+pub fn processes(tools: str) -> std.Vec<Process> needs { std.sys.Process } fails { skep.store.BadFile } {
+    let words = ["ps", "-ax"].to_vec()
+    for column in ["pid=", "ppid=", "rss=", "%cpu=", "stat=", "lstart=", "comm="] {
+        words.push("-o")
+        words.push(column.clone())
+    }
+    let found = std.Vec.new<Process>()
+    for line in std.text.lines(ask(tools, words)?) { if process(line) is .Some(one) { found.push(one.clone()) } }
+    found
+}
+
+/// A process is told from a later one with its number by a sum of the date it started.
+pub fn process(line: str) -> Option<Process> {
+    let fields = std.text.split_whitespace(line)
+    if fields.len() < 10 || fields[4].starts_with("Z") { return .None }
+    let pid = std.num.parse_u32(fields[0]) catch { _ => return .None }
+    let parent = std.num.parse_u32(fields[1]) catch { _ => return .None }
+    let .Some(ram) = number(fields[2]) else { return .None }
+    let busy = std.num.parse_f64(fields[3]) catch { _ => return .None }
+    let date = std.Vec.new<str>()
+    let program = std.Vec.new<str>()
+    for at in 5..fields.len() { if at < 10 { date.push(fields[at].clone()) } else { program.push(fields[at].clone()) } }
+    let started = 7u64
+    for byte in std.bytes.of_str(std.text.join(date, " ")) { started = std.u64.wrapping_add(std.u64.wrapping_mul(started, 31), byte.to_u64()) }
+    .Some(Process { pid, parent, started, ram: skep.Bytes.kib(ram), busy, program: std.text.join(program, " ") })
+}
+
+pub fn started(all: std.Vec<Process>, pid: u32) -> Option<u64> {
+    for one in all { if one.pid == pid { return .Some(one.started) } }
+    .None
+}
+
+pub fn threads_busy(tools: str, threads: u64) -> f64 needs { std.sys.Process } fails { skep.store.BadFile } {
+    let busy = 0.0
+    for one in processes(tools)? { busy = busy + one.busy }
+    let share = busy / 100.0 / std.num.max(threads, 1).to_f64()
+    if share > 1.0 { 1.0 } else { share }
+}
+
+/// The disks, or the one that holds this folder.
+pub fn mounts(tools: str, holding: Option<str>) -> std.Vec<skep.queue.Disk> needs { std.sys.Process } fails { skep.store.BadFile } {
+    let words = ["df", "-kP"].to_vec()
+    if holding is .Some(folder) { words.push(folder.clone()) }
+    let found = std.Vec.new<skep.queue.Disk>()
+    for line in std.text.lines(ask(tools, words)?) { if disk(line) is .Some(one) { found.push(one.clone()) } }
+    found
+}
+
+/// The volumes of one container share its room, so they are one disk.
+pub fn disk(line: str) -> Option<skep.queue.Disk> {
+    if !line.starts_with("/dev/disk") { return .None }
+    let end = 9u64
+    while end < line.len && line.byte(end) >= '0' && line.byte(end) <= '9' { end += 1 }
+    let .Some(two) = skep.project.halves(line, "% ") else { return .None }
+    .Some(skep.queue.Disk { device: line[0..end].clone(), folder: std.text.trim_start(two.after).clone() })
+}
+
+/// The processes of a job: the command, and all that it started, also after their parent ended.
+pub struct Tree { members: std.Vec<skep.queue.Process>, but: u32 }
+
+pub fn tree(job: skep.queue.Job, but: u32) -> Tree {
+    let members = [skep.queue.Process { pid: job.pid, started: job.started }].to_vec()
+    for one in job.left { members.push(one) }
+    Tree { members, but }
+}
+
+fn is_in(members: std.Vec<skep.queue.Process>, one: Process) -> bool {
+    for member in members { if member.pid == one.pid && member.started == one.started { return true } }
+    false
+}
+
+/// Looks for new members and forgets those that ended, and says how much memory all use.
+pub fn Tree.grow(mut tree: Tree, all: std.Vec<Process>) -> skep.Bytes {
+    let living = std.Vec.new<skep.queue.Process>()
+    for one in all { if is_in(tree.members, one) { living.push(skep.queue.Process { pid: one.pid, started: one.started }) } }
+    tree.members = living
+    loop {
+        let is_grown = false
+        for one in all {
+            if one.pid == tree.but || is_in(tree.members, one) { continue }
+            let is_child = false
+            for member in tree.members { if member.pid == one.parent { is_child = true } }
+            if is_child {
+                tree.members.push(skep.queue.Process { pid: one.pid, started: one.started })
+                is_grown = true
+            }
+        }
+        if !is_grown { break }
+    }
+    let ram = skep.Bytes { count: 0 }
+    for one in all { if is_in(tree.members, one) { ram = ram.plus(one.ram) } }
+    ram
+}

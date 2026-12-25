@@ -1,0 +1,51 @@
+namespace skep.checks
+
+const VM_STAT: str = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                               65536.\nPages active:                            400000.\nPages speculative:                         1000.\nPages purgeable:                          65536.\n\"Translation faults\":                 123456789.\nFile-backed pages:                       131072.\n";
+const APP: str = "  501   1  20480   3.5 Ss   Thu Dec 25 03:24:17 2026     /Applications/A b.app/Contents/MacOS/A b";
+
+pub fn a_mac_counts_memory_kept_for_files_as_free() {
+    assert skep.mac.free_pages(VM_STAT) == .Some(skep.Bytes.gib(4)) && skep.mac.free_pages("Pages free: 1.") == .None
+    assert skep.mac.free_pages(VM_STAT.replace("purgeable", "gone")) == .None
+}
+
+/// The number is the one the Rust version makes, since both share a queue.
+pub fn a_process_of_a_mac_is_known_by_its_start() {
+    let .Some(one) = skep.mac.process(APP) else { assert false; return () }
+    assert one.pid == 501 && one.parent == 1 && one.ram == skep.Bytes.mib(20) && one.busy == 3.5 && one.program.ends_with("/A b")
+    assert one.started == 17048944059592619554u64
+    let .Some(later) = skep.mac.process(APP.replace(":17 ", ":18 ")) else { assert false; return () }
+    assert later.started != one.started && skep.mac.process(APP.replace("Ss", "Z ")) is .None && skep.mac.process("") is .None
+}
+
+pub fn volumes_of_one_container_are_one_disk() {
+    let .Some(disk) = skep.mac.disk("/dev/disk3s1s1    971350180  10485760 500000000     3%    /System/Volumes/My Data") else { assert false; return () }
+    assert disk.device == "/dev/disk3" && disk.folder == "/System/Volumes/My Data"
+    assert skep.mac.disk("devfs  200  200  0  100%  /dev") is .None
+}
+
+fn made_up(pid: u32, parent: u32) -> skep.mac.Process { skep.mac.Process { pid, parent, started: 1, ram: skep.Bytes { count: 10 }, busy: 0.0, program: "" } }
+
+pub fn a_job_of_a_mac_keeps_the_processes_it_started() {
+    let tree = skep.mac.tree(skep.queue.Job { started: 1, ..job(5) }, 9)
+    assert tree.grow([made_up(1, 0), made_up(5, 1), made_up(7, 6), made_up(6, 5), made_up(9, 5)].to_vec()).count == 30
+    assert tree.grow([made_up(1, 0), made_up(7, 1), made_up(8, 1)].to_vec()).count == 10
+    assert tree.members.len() == 1 && tree.members[0].pid == 7
+    assert tree.grow(std.Vec.new<skep.mac.Process>()).count == 0 && tree.members.is_empty()
+}
+
+pub fn a_mac_is_read_with_its_own_tools(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.store.BadFile } {
+    let tools = "${tmp.path()}/tools"
+    script(tmp, "tools/sysctl", "echo 34359738368")?
+    script(tmp, "tools/vm_stat", "echo '${VM_STAT}'")?
+    script(tmp, "tools/df", "echo '/dev/disk3s1s1 1000 10 500 3% /'; echo 'devfs 200 200 0 100% /dev'")?
+    script(tmp, "tools/ps", "echo '${APP}'; echo '${APP}' >&2; [ $$LC_ALL$$TZ = CUTC ]")?
+    assert skep.mac.memory(tools)? == skep.machine.Memory { total: skep.Bytes.gib(32), free: skep.Bytes.gib(4) }
+    assert skep.mac.mounts(tools, .Some("/"))?.len() == 1 && skep.mac.started(skep.mac.processes(tools)?, 501) is .Some(_) && skep.mac.started(skep.mac.processes(tools)?, 1) is .None
+    assert skep.mac.threads_busy(tools, 1)? == 0.035 && skep.mac.threads_busy(tools, 0)? == 0.035
+    for tool in ["sysctl", "vm_stat", "df", "ps"] { script(tmp, "tools/${tool}", "echo broken >&2; exit 1")? }
+    let failed = 0u64
+    let _ = skep.mac.memory(tools) catch { _ => { failed += 1; skep.machine.Memory { total: skep.Bytes.gib(0), free: skep.Bytes.gib(0) } } }
+    let _ = skep.mac.mounts(tools, .None) catch { _ => { failed += 1; std.Vec.new<skep.queue.Disk>() } }
+    let _ = skep.mac.threads_busy(tools, 1) catch { _ => { failed += 1; 0.0f64 } }
+    assert failed == 3
+}

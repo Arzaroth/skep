@@ -5,7 +5,7 @@
   "brain/features/remote.md": ["src/remote.rs", "src/project.rs", "src/worker.rs", "src/hub/jobs.rs", "src/hub_jobs.blood", "src/remote.blood", "src/project.blood", "src/worker.blood", "src/orders.blood", "src/sandbox.blood"],
   "brain/features/setups.md": ["src/setups.rs", "src/setups.blood", "src/drift.blood", "src/secrets.rs", "src/secrets.blood", "src/agent.blood"],
   "brain/features/search.md": ["src/search.rs", "src/search.blood", "src/transcripts.rs", "src/transcripts.blood", "src/places.rs", "src/places.blood", "src/sql.blood", "c/sql.c"],
-  "brain/features/mac.md": ["src/mac.rs"],
+  "brain/features/mac.md": ["src/mac.rs", "src/mac.blood"],
   "brain/features/storage.md": ["src/storage.rs", "src/storage.blood", "src/file_blocks.blood"],
   "brain/architecture/shape.md": ["src/lib.rs", "src/store.rs", "src/store.blood", "src/main.blood", "src/act.blood"]
 }

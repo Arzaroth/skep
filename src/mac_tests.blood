@@ -1,0 +1,17 @@
+namespace skep
+
+test "a mac counts memory kept for files as free" { skep.checks.a_mac_counts_memory_kept_for_files_as_free() }
+
+test "a process of a mac is known by its start" { skep.checks.a_process_of_a_mac_is_known_by_its_start() }
+
+test "volumes of one container are one disk" { skep.checks.volumes_of_one_container_are_one_disk() }
+
+test "a job of a mac keeps the processes it started" { skep.checks.a_job_of_a_mac_keeps_the_processes_it_started() }
+
+test "a mac is read with its own tools" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_mac_is_read_with_its_own_tools(tmp)?
+    }
+}
