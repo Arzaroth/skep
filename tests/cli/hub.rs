@@ -417,6 +417,7 @@ fn the_page_comes_with_all_it_needs() {
         "/machines",
         "/jobs",
         "/storage",
+        "/tokens",
         "/quotas",
         "/models",
         "/agents",

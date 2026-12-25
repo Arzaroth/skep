@@ -454,10 +454,11 @@ fn page(path: &str) -> Answer {
     }
 }
 
-const VIEWS: [&str; 7] = [
+const VIEWS: [&str; 8] = [
     "/machines",
     "/jobs",
     "/storage",
+    "/tokens",
     "/quotas",
     "/models",
     "/agents",
