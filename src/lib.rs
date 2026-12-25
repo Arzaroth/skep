@@ -8,6 +8,7 @@ pub mod hub;
 pub mod kiln;
 pub mod mac;
 pub mod machine;
+pub mod places;
 pub mod project;
 pub mod queue;
 pub mod remote;

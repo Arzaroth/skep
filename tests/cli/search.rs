@@ -3,6 +3,7 @@ use std::{
     io::Write,
     os::unix::fs::{PermissionsExt, symlink},
     path::PathBuf,
+    process::Command,
 };
 
 use clap::Parser;
@@ -88,6 +89,28 @@ impl Talks {
         let text = lines.map(|line| format!("{line}\n")).concat();
         let path = self.path(&format!(".codex/sessions/2026/12/{session}.jsonl"));
         fs::write(path, text).unwrap();
+    }
+
+    fn project(&self, name: &str, remote: Option<&str>) -> String {
+        let folder = self.path(&format!("{name}/.git"));
+        let folder = folder.parent().unwrap().to_str().unwrap().to_owned();
+        let mut asked = vec![vec!["init", "-q"]];
+        asked.extend(remote.map(|url| vec!["remote", "add", "origin", url]));
+        for words in asked {
+            let mut git = Command::new("git");
+            let git = git.arg("-C").arg(&folder).args(words).status();
+            assert!(git.unwrap().success());
+        }
+        folder
+    }
+
+    fn told(&self, words: &str) -> Vec<String> {
+        let cli = Cli::try_parse_from(["skep", "search", words]).unwrap();
+        let mut told = Vec::new();
+        run(&cli, &self.0.sources(), &mut |text| told.push(text.into()))
+            .map_err(|failure| failure.text)
+            .unwrap();
+        told
     }
 
     fn search(&self, args: &[&str]) -> Result<(String, u8), String> {
@@ -203,6 +226,158 @@ fn projects_kept_apart_are_searched_apart() {
 }
 
 #[test]
+fn projects_of_a_git_server_are_left_out() {
+    let talks = Talks::new();
+    let work = talks.project("repos/work", Some("git@Git.Client.example:team/app.git"));
+    let mine = talks.project("repos/mine", Some("https://forge.example/me/mine.git"));
+    let local = talks.project("repos/local", None);
+    let plain = talks.path("notes/today").parent().unwrap().to_owned();
+    let plain = plain.to_str().unwrap();
+    let broken = talks.project("repos/broken", None);
+    fs::write(format!("{broken}/.git/config"), "[").unwrap();
+    let gone = |name: &str| {
+        format!(
+            "{}/{name}",
+            talks.path("repos/x").parent().unwrap().display()
+        )
+    };
+    let folders = [
+        ("work", format!("{work}/apps/web")),
+        ("work-tree", gone("work.worktrees/fix/a")),
+        ("work-branch", gone("work.fix-1.2/apps")),
+        ("work-inside", format!("{work}/.claude/worktrees/a")),
+        ("mine", mine.clone()),
+        ("mine-tree", gone("mine.worktrees/fix/a")),
+        ("local", local),
+        ("plain", plain.to_owned()),
+        ("broken", broken),
+        ("lost", gone("lost")),
+        ("nowhere", "lost".into()),
+    ];
+    for (session, folder) in &folders {
+        talks.claude(session, folder, &[("user", json!("the heron"))]);
+    }
+    let sessions = || {
+        let mut found = talks.sessions(&["heron", "--most", "20"]);
+        found.sort();
+        found
+    };
+    assert_eq!(sessions().len(), folders.len());
+
+    let settings = talks.0.path().join("config.toml");
+    let rule = "[search]\nexclude = [\"git.client.example\"]\n";
+    fs::write(&settings, rule).unwrap();
+    let told = talks.told("heron");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains("part of 5 sessions"), "{told:?}");
+    assert_eq!(sessions(), ["local", "mine", "mine-tree", "plain"]);
+
+    fs::write(&settings, format!("{rule}keep = [\"~/repos\"]\n")).unwrap();
+    let kept = ["broken", "local", "lost", "mine", "mine-tree", "plain"];
+    assert_eq!(sessions(), kept);
+    fs::write(&settings, "[search]\nexclude = [\"~/repos/mine*\"]\n").unwrap();
+    assert_eq!(sessions().len(), folders.len() - 2);
+    for wrong in ["https://git.client.example", "", "git.client.example/team"] {
+        fs::write(&settings, format!("[search]\nexclude = [\"{wrong}\"]\n")).unwrap();
+        let error = talks.search(&["heron"]).unwrap_err();
+        assert!(error.contains("neither a git server"), "{error}");
+    }
+    fs::remove_file(&settings).unwrap();
+    assert_eq!(sessions().len(), folders.len());
+}
+
+#[test]
+fn only_what_was_said_in_a_project_left_out_is_missing() {
+    let talks = Talks::new();
+    let work = talks.project("work", Some("ssh://git@git.client.example/app"));
+    let mine = talks.project("mine", None);
+    let settings = talks.0.path().join("config.toml");
+    let rule = "[search]\nexclude = [\"git.client.example\"]\n";
+    fs::write(settings, rule).unwrap();
+    let said = |text: &str| [("user", json!(text))];
+    talks.claude("both", &mine, &said("a heron of mine"));
+    talks.claude("both", &work, &said("a stork of the client"));
+    assert_eq!(talks.sessions(&["heron"]), ["both"]);
+    talks.claude("both", &work, &said("another stork"));
+    assert_eq!(talks.sessions(&["stork"]), Vec::<String>::new());
+    talks.claude("both", &mine, &said("a stork of mine"));
+    let (text, _) = talks.search(&["stork"]).unwrap();
+    assert!(text.contains("1 match\n"), "{text}");
+    let index = fs::read(talks.0.path().join("state/skep/search/index.db")).unwrap();
+    let index = String::from_utf8_lossy(&index);
+    assert!(index.contains("stork of mine") && !index.contains("of the client"));
+
+    let line = |kind: &str, payload: Value| json!({ "timestamp": "2026-12-22T10:00:00Z", "type": kind, "payload": payload });
+    let start = |id: &str, folder: &str, url: Option<&str>| {
+        let git = url.map(|url| json!({ "repository_url": url }));
+        line(
+            "session_meta",
+            json!({ "id": id, "cwd": folder, "git": git }),
+        )
+    };
+    let turn = |folder: &str| line("turn_context", json!({ "cwd": folder }));
+    let said = || {
+        let content = json!([{ "text": "an ibis" }]);
+        line(
+            "response_item",
+            json!({ "type": "message", "role": "user", "content": content }),
+        )
+    };
+    let client = Some("https://git.client.example/app.git");
+    let mut wanted = Vec::new();
+    for (name, lines, is_found) in [
+        (
+            "codex-gone",
+            vec![start("codex-gone", "/gone/a", client), said()],
+            false,
+        ),
+        (
+            "codex-same",
+            vec![start("codex-same", "/gone/a", None), said()],
+            false,
+        ),
+        (
+            "codex-mine",
+            vec![
+                start("codex-mine", "/gone/b", Some("https://forge.example/b")),
+                turn("/gone/b"),
+                said(),
+            ],
+            true,
+        ),
+        (
+            "codex-moved",
+            vec![start("codex-moved", &mine, None), turn(&work), said()],
+            false,
+        ),
+        (
+            "codex-back",
+            vec![start("codex-back", &work, None), turn(&mine), said()],
+            true,
+        ),
+    ] {
+        let text = lines
+            .iter()
+            .map(|line| format!("{line}\n"))
+            .collect::<String>();
+        fs::write(talks.path(&format!(".codex/sessions/{name}.jsonl")), text).unwrap();
+        wanted.extend(is_found.then_some(name));
+        let mut found = talks.sessions(&["ibis"]);
+        found.sort();
+        wanted.sort();
+        assert_eq!(found, wanted);
+    }
+    let moved = talks.path(".codex/sessions/codex-moved.jsonl");
+    let mut moved = OpenOptions::new().append(true).open(moved).unwrap();
+    writeln!(moved, "{}", said()).unwrap();
+    assert_eq!(
+        talks.sessions(&["ibis"]).len(),
+        2,
+        "it is still in the same place"
+    );
+}
+
+#[test]
 fn a_search_is_narrowed_to_a_folder_or_a_while() {
     let talks = Talks::new();
     let own = talks.0.path().join("own");
@@ -257,16 +432,7 @@ fn only_a_long_wait_is_announced() {
     fs::write(&closed, "").unwrap();
     fs::set_permissions(&closed, fs::Permissions::from_mode(0o0)).unwrap();
     let is_closed = fs::read(&closed).is_err();
-    let cli = Cli::try_parse_from(["skep", "search", "walrus"]).unwrap();
-    let ask = || {
-        let mut told = Vec::new();
-        run(&cli, &talks.0.sources(), &mut |text| {
-            told.push(text.to_owned())
-        })
-        .map_err(|failure| failure.text)
-        .unwrap();
-        told
-    };
+    let ask = || talks.told("walrus");
     let told = ask();
     assert!(told[0].starts_with("reading 253 transcripts"), "{told:?}");
     assert_eq!(told.len() == 2, is_closed);

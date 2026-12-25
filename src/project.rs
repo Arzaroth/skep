@@ -210,7 +210,11 @@ fn git(folder: &Path) -> Command {
     command
 }
 
-fn ask(folder: &Path, words: &[&str], with: &[(&str, &OsStr)]) -> Result<String, String> {
+pub(crate) fn ask(
+    folder: &Path,
+    words: &[&str],
+    with: &[(&str, &OsStr)],
+) -> Result<String, String> {
     let mut command = git(folder);
     command.args(words).envs(with.iter().copied());
     finish(command.stdout(Stdio::piped()))

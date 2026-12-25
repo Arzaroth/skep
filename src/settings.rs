@@ -34,6 +34,8 @@ pub struct Settings {
 #[serde(default, deny_unknown_fields)]
 pub struct Search {
     pub apart: BTreeMap<String, Vec<String>>,
+    pub exclude: Vec<String>,
+    pub keep: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

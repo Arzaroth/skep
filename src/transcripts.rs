@@ -8,7 +8,11 @@ use std::{
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::{machine::named, secrets::hide};
+use crate::{
+    machine::named,
+    places::{Place, Places},
+    secrets::hide,
+};
 
 const CLAUDE: &str = "Claude Code";
 const CODEX: &str = "Codex";
@@ -44,6 +48,26 @@ pub struct Part {
     pub session: Option<String>,
     pub messages: Vec<Message>,
     pub read_to: u64,
+    pub place: Place,
+    pub is_unsure: bool,
+    said_in: Option<String>,
+}
+
+impl Part {
+    fn move_to(&mut self, folder: Option<String>, remote: Option<&str>, places: &Places) {
+        if folder.is_some() && (folder != self.said_in || remote.is_some()) {
+            self.place = places.judge(folder.as_deref(), remote);
+            self.said_in = folder;
+        }
+    }
+
+    fn add(&mut self, message: Message) {
+        match self.place {
+            Place::Searched => self.messages.push(message),
+            Place::LeftOut => {}
+            Place::Unknown => self.is_unsure = true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,7 +128,12 @@ pub fn find(home: &Path) -> Result<Vec<Transcript>, String> {
     Ok(found)
 }
 
-pub fn read(transcript: &Transcript, from: u64) -> Result<Part, String> {
+pub fn read(
+    transcript: &Transcript,
+    from: u64,
+    place: Place,
+    places: &Places,
+) -> Result<Part, String> {
     let path = &transcript.path;
     let mut file = File::open(path).map_err(|e| named(path, e))?;
     file.seek(SeekFrom::Start(from))
@@ -112,6 +141,7 @@ pub fn read(transcript: &Transcript, from: u64) -> Result<Part, String> {
     let mut file = BufReader::with_capacity(1 << 20, file);
     let mut part = Part {
         read_to: from,
+        place,
         ..Part::default()
     };
     let mut line = Vec::new();
@@ -125,9 +155,9 @@ pub fn read(transcript: &Transcript, from: u64) -> Result<Part, String> {
         }
         part.read_to += size as u64;
         if transcript.agent == CLAUDE {
-            read_claude(&line, &mut part);
+            read_claude(&line, &mut part, places);
         } else {
-            read_codex(&line, &mut part);
+            read_codex(&line, &mut part, places);
         }
     }
 }
@@ -167,7 +197,7 @@ struct Block {
     input: Option<Value>,
 }
 
-fn read_claude(line: &[u8], part: &mut Part) {
+fn read_claude(line: &[u8], part: &mut Part, places: &Places) {
     let is_said = has(line, br#""type":"user""#) || has(line, br#""type":"assistant""#);
     if !is_said {
         return;
@@ -180,7 +210,8 @@ fn read_claude(line: &[u8], part: &mut Part) {
         "assistant" => Who::Agent,
         _ => return,
     };
-    part.folder = part.folder.take().or(line.cwd);
+    part.folder = part.folder.take().or_else(|| line.cwd.clone());
+    part.move_to(line.cwd, None, places);
     part.session = part.session.take().or(line.session_id);
     if line.is_meta || line.is_compact_summary {
         return;
@@ -217,14 +248,21 @@ struct CodexPayload {
     input: Option<Value>,
     cwd: Option<String>,
     id: Option<String>,
+    git: Option<CodexGit>,
 }
 
-fn read_codex(line: &[u8], part: &mut Part) {
+#[derive(Deserialize)]
+struct CodexGit {
+    repository_url: Option<String>,
+}
+
+fn read_codex(line: &[u8], part: &mut Part, places: &Places) {
     let is_start = has(line, br#""type":"session_meta""#);
+    let is_turn = has(line, br#""type":"turn_context""#);
     let is_said = has(line, br#""type":"message""#)
         || has(line, br#""type":"function_call""#)
         || has(line, br#""type":"custom_tool_call""#);
-    if !is_start && (!is_said || !has(line, br#""type":"response_item""#)) {
+    if !is_start && !is_turn && (!is_said || !has(line, br#""type":"response_item""#)) {
         return;
     }
     let Ok(CodexLine {
@@ -235,9 +273,12 @@ fn read_codex(line: &[u8], part: &mut Part) {
         return;
     };
     if is_start {
-        part.folder = part.folder.take().or(payload.cwd);
+        part.folder = part.folder.take().or_else(|| payload.cwd.clone());
         part.session = part.session.take().or(payload.id);
-        return;
+    }
+    if is_start || is_turn {
+        let remote = payload.git.and_then(|git| git.repository_url);
+        return part.move_to(payload.cwd, remote.as_deref(), places);
     }
     let at = timestamp.as_deref().and_then(seconds).unwrap_or(0);
     let who = match (payload.kind.as_str(), payload.role.as_deref()) {
@@ -272,7 +313,7 @@ fn say(part: &mut Part, at: u64, who: Who, text: &str) {
     }
     let text = text.trim();
     if !text.is_empty() {
-        part.messages.push(Message {
+        part.add(Message {
             at,
             who,
             text: hide(text).into_owned(),
@@ -299,7 +340,7 @@ fn run(part: &mut Part, at: u64, input: &Value) {
     let text: String = hidden.chars().take(MOST_COMMAND).collect();
     if !text.trim().is_empty() {
         let who = Who::Command;
-        part.messages.push(Message { at, who, text });
+        part.add(Message { at, who, text });
     }
 }
 

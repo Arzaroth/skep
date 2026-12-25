@@ -16,7 +16,8 @@ use serde::Serialize;
 
 use crate::{
     machine::{Sources, named},
-    settings::{at_home, settings},
+    places::{Place, Places, expand, matches},
+    settings::settings,
     store,
     transcripts::{Part, Transcript, find, read},
 };
@@ -26,9 +27,10 @@ const WAITING: usize = 32;
 const AT_ONCE: usize = 200;
 const WORTH_TELLING: usize = 200;
 const SHOWN: usize = 2;
-const LAYOUT: u32 = 1;
+const LAYOUT: u32 = 2;
 const OTHER: &str = "other";
 const TABLES: &str = "
+CREATE TABLE rule (text TEXT NOT NULL);
 CREATE TABLE files (
     id INTEGER PRIMARY KEY,
     path TEXT UNIQUE NOT NULL,
@@ -37,7 +39,9 @@ CREATE TABLE files (
     session TEXT,
     size INTEGER NOT NULL,
     changed INTEGER NOT NULL,
-    read_to INTEGER NOT NULL
+    read_to INTEGER NOT NULL,
+    place INTEGER NOT NULL,
+    is_unsure INTEGER NOT NULL
 );
 CREATE TABLE messages (
     id INTEGER PRIMARY KEY,
@@ -109,17 +113,19 @@ fn is_damaged(error: &rusqlite::Error) -> bool {
     )
 }
 
-fn open(folder: &Path) -> Result<Connection, String> {
+fn open(folder: &Path, rule: &str) -> Result<Connection, String> {
     store::make_folder(folder)?;
     let private = fs::Permissions::from_mode(0o700);
     fs::set_permissions(folder, private).map_err(|e| named(folder, e))?;
     let path = folder.join("index.db");
     let known = Connection::open(&path).and_then(|index| {
         let layout: u32 = index.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        Ok((index, layout))
+        let is_same = layout == LAYOUT
+            && index.query_row("SELECT text = ? FROM rule", [rule], |row| row.get(0))?;
+        Ok((index, is_same))
     });
     match known {
-        Ok((index, LAYOUT)) => return Ok(index),
+        Ok((index, true)) => return Ok(index),
         Ok((index, _)) => drop(index),
         Err(error) if is_damaged(&error) => {}
         Err(error) => return Err(failed(error)),
@@ -127,28 +133,42 @@ fn open(folder: &Path) -> Result<Connection, String> {
     for name in ["index.db", "index.db-wal", "index.db-shm"] {
         let _ = fs::remove_file(folder.join(name));
     }
-    let index = Connection::open(&path).map_err(failed)?;
-    let made = index.execute_batch(&format!(
-        "PRAGMA journal_mode = WAL; BEGIN; {TABLES} PRAGMA user_version = {LAYOUT}; COMMIT;"
-    ));
-    made.map_err(failed)?;
+    let mut index = Connection::open(&path).map_err(failed)?;
+    make(&mut index, rule).map_err(failed)?;
     Ok(index)
+}
+
+fn make(index: &mut Connection, rule: &str) -> rusqlite::Result<()> {
+    index.execute_batch("PRAGMA journal_mode = WAL")?;
+    let change = index.transaction()?;
+    change.execute_batch(TABLES)?;
+    change.execute("INSERT INTO rule VALUES (?)", [rule])?;
+    change.pragma_update(None, "user_version", LAYOUT)?;
+    change.commit()
 }
 
 struct Task {
     transcript: Transcript,
     known: Option<i64>,
     from: u64,
+    place: Place,
 }
 
-fn update(index: &mut Connection, home: &Path, tell: &mut dyn FnMut(&str)) -> Result<(), String> {
+fn update(
+    index: &mut Connection,
+    home: &Path,
+    places: &Places,
+    tell: &mut dyn FnMut(&str),
+) -> Result<(), String> {
     let mut known = HashMap::new();
     {
         let mut rows = index
-            .prepare("SELECT path, id, size, changed, read_to FROM files")
+            .prepare("SELECT path, id, size, changed, read_to, place FROM files")
             .map_err(failed)?;
         let rows = rows.query_map([], |row| {
-            let read: (i64, u64, u64, u64) = (row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?);
+            let place = place_of(row.get(5)?);
+            let read: (i64, u64, u64, u64, Place) =
+                (row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, place);
             Ok((row.get::<_, String>(0)?, read))
         });
         for row in rows.map_err(failed)? {
@@ -158,25 +178,29 @@ fn update(index: &mut Connection, home: &Path, tell: &mut dyn FnMut(&str)) -> Re
     }
     let mut tasks = Vec::new();
     let mut again = Vec::new();
+    let unplaced = places.judge(None, None);
     for transcript in find(home)? {
         let read = known.remove(&*transcript.path.to_string_lossy());
         let task = match read {
-            None => (None, 0),
-            Some((_, size, changed, _))
+            None => (None, 0, unplaced),
+            Some((_, size, changed, ..))
                 if (size, changed) == (transcript.size, transcript.changed) =>
             {
                 continue;
             }
-            Some((id, size, _, read_to)) if transcript.size >= size => (Some(id), read_to),
+            Some((id, size, _, read_to, place)) if transcript.size >= size => {
+                (Some(id), read_to, place)
+            }
             Some((id, ..)) => {
                 again.push(id);
-                (None, 0)
+                (None, 0, unplaced)
             }
         };
         tasks.push(Task {
             transcript,
             known: task.0,
             from: task.1,
+            place: task.2,
         });
     }
     again.extend(known.into_values().map(|(id, ..)| id));
@@ -187,7 +211,15 @@ fn update(index: &mut Connection, home: &Path, tell: &mut dyn FnMut(&str)) -> Re
             tasks.len()
         ));
     }
-    add(index, &tasks, tell)
+    add(index, &tasks, places, tell)
+}
+
+fn place_of(kept: i64) -> Place {
+    let places = [Place::Searched, Place::LeftOut];
+    let mut places = places.into_iter();
+    places
+        .find(|place| *place as i64 == kept)
+        .unwrap_or(Place::Unknown)
 }
 
 fn forget(index: &mut Connection, files: &[i64]) -> rusqlite::Result<()> {
@@ -199,7 +231,12 @@ fn forget(index: &mut Connection, files: &[i64]) -> rusqlite::Result<()> {
     change.commit()
 }
 
-fn add(index: &mut Connection, tasks: &[Task], tell: &mut dyn FnMut(&str)) -> Result<(), String> {
+fn add(
+    index: &mut Connection,
+    tasks: &[Task],
+    places: &Places,
+    tell: &mut dyn FnMut(&str),
+) -> Result<(), String> {
     let next = AtomicUsize::new(0);
     let (parts, arriving) = sync_channel(WAITING);
     thread::scope(|scope| {
@@ -208,7 +245,7 @@ fn add(index: &mut Connection, tasks: &[Task], tell: &mut dyn FnMut(&str)) -> Re
             scope.spawn(move || {
                 let mut mine = from_fn(|| tasks.get(next.fetch_add(1, Relaxed)));
                 let _ = mine.try_for_each(|task| {
-                    let part = read(&task.transcript, task.from);
+                    let part = read(&task.transcript, task.from, task.place, places);
                     parts.send((task, part))
                 });
             });
@@ -241,7 +278,8 @@ fn keep(index: &Connection, task: &Task, part: &Part) -> rusqlite::Result<()> {
         Some(id) => index
             .prepare_cached(
                 "UPDATE files SET size = ?2, changed = ?3, read_to = ?4,
-                 folder = coalesce(folder, ?5), session = coalesce(session, ?6) WHERE id = ?1",
+                 folder = coalesce(folder, ?5), session = coalesce(session, ?6),
+                 place = ?7, is_unsure = is_unsure OR ?8 WHERE id = ?1",
             )?
             .execute(params![
                 id,
@@ -249,13 +287,15 @@ fn keep(index: &Connection, task: &Task, part: &Part) -> rusqlite::Result<()> {
                 changed,
                 part.read_to,
                 folder,
-                part.session
+                part.session,
+                part.place as i64,
+                part.is_unsure
             ])
             .map(|_| id),
         None => index
             .prepare_cached(
-                "INSERT INTO files (path, agent, size, changed, read_to, folder, session)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO files (path, agent, size, changed, read_to, folder, session,
+                 place, is_unsure) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )?
             .insert(params![
                 path.to_string_lossy(),
@@ -264,7 +304,9 @@ fn keep(index: &Connection, task: &Task, part: &Part) -> rusqlite::Result<()> {
                 changed,
                 part.read_to,
                 folder,
-                part.session
+                part.session,
+                part.place as i64,
+                part.is_unsure
             ]),
     }?;
     let mut add =
@@ -273,24 +315,6 @@ fn keep(index: &Connection, task: &Task, part: &Part) -> rusqlite::Result<()> {
         add.execute(params![id, message.at, message.who.name(), message.text])?;
     }
     Ok(())
-}
-
-fn matches(pattern: &str, folder: &str) -> bool {
-    let mut left = folder;
-    let mut parts = pattern.trim_end_matches('/').split('*').peekable();
-    let first = parts.next().unwrap_or_default();
-    let Some(rest) = left.strip_prefix(first) else {
-        return false;
-    };
-    left = rest;
-    if parts.peek().is_none() {
-        return left.is_empty() || left.starts_with('/');
-    }
-    parts.all(|part| {
-        let at = left.find(part);
-        left = at.map_or(left, |at| &left[at + part.len()..]);
-        at.is_some()
-    })
 }
 
 fn space_of<'a>(apart: &'a BTreeMap<String, Vec<String>>, folder: &str) -> &'a str {
@@ -305,10 +329,12 @@ pub fn search(
     question: &Question,
     tell: &mut dyn FnMut(&str),
 ) -> Result<Answer, String> {
-    let mut apart = settings(sources)?.search.apart;
+    let rules = settings(sources)?.search;
+    let places = Places::new(sources, &rules)?;
+    let mut apart = rules.apart;
     for folders in apart.values_mut() {
         for folder in folders {
-            *folder = at_home(sources, Path::new(folder)).display().to_string();
+            *folder = expand(sources, folder);
         }
     }
     let space = match question.space {
@@ -323,10 +349,20 @@ pub fn search(
     let lock = folder.join("lock");
     let held = store::create(&lock)?;
     held.lock().map_err(|e| named(&lock, e))?;
-    let mut index = open(&folder)?;
+    let mut index = open(&folder, &places.rule())?;
     let home = sources.home.as_ref().ok_or("HOME is not set")?;
-    update(&mut index, home, tell)?;
+    update(&mut index, home, &places, tell)?;
     drop(held);
+    let unsure = "SELECT count(DISTINCT coalesce(session, path)) FROM files WHERE is_unsure";
+    let unsure: u64 = index
+        .query_row(unsure, [], |row| row.get(0))
+        .map_err(failed)?;
+    if unsure > 0 {
+        tell(&format!(
+            "left out all or part of {unsure} session{}, since nothing tells which git server their folder uses. `[search] keep` names folders to search anyway",
+            if unsure == 1 { "" } else { "s" }
+        ));
+    }
 
     let may_show = |folder: &str| {
         space.is_none_or(|space| space_of(&apart, folder) == space)
@@ -420,6 +456,5 @@ mod tests {
         ] {
             assert_eq!(space_of(&apart, folder), space, "{folder}");
         }
-        assert!(matches("/a/*/c", "/a/b/c/d") && !matches("/a/*/c", "/a/b/d"));
     }
 }
