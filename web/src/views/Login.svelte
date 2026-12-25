@@ -5,6 +5,9 @@
   let password = $state("");
   let error = $state("");
   let field: HTMLInputElement;
+  const left = $derived(
+    hub.stillIn ? "The hub did not confirm the log out. This browser may still be logged in." : "",
+  );
 
   $effect(() => field.focus());
 
@@ -33,6 +36,6 @@
       bind:this={field}
     />
     <button type="submit">Log in</button>
-    <p class="error" role="alert">{error}</p>
+    <p class="error" role="alert">{error || left}</p>
   </form>
 </main>

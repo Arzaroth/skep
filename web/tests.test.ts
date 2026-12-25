@@ -7,7 +7,7 @@ import { compileModule } from "svelte/compiler";
 
 import { cellSize, line, parts, places, share, short, size, span } from "./src/lib/comb.ts";
 import { machinePath, read } from "./src/lib/route.ts";
-import { problems, readings } from "./src/lib/tools.ts";
+import { problems, quotas, readings } from "./src/lib/tools.ts";
 
 const GIB = 2 ** 30;
 
@@ -103,6 +103,24 @@ test("a tool that fails or is absent is told apart from one never read", () => {
   assert.deepEqual(problems("Kiln", found), ["Kiln fails on a: no answer.", "Kiln is not installed on b."]);
 });
 
+test("a quota without a figure still says what is wrong", () => {
+  const window = (label: string, value: string, fraction: number | null) => ({ label, value, fraction });
+  const row = (label: string, ...overview: object[]) => ({ label, overview });
+  const gauge = (name: string, read_at: number, ...rows: object[]) =>
+    ({ name, read_at, error: null, value: { rows, errors: [] } }) as never;
+  const found = quotas([
+    gauge("a", 5, row("Claude", window("Weekly", "10%", 0.1))),
+    gauge("b", 9, row("Claude", window("Login expired", "", null)), row("Codex", window("Stale", "2h", null), window("Weekly", "40%", 0.4)), row("Cursor")),
+  ]);
+  assert.deepEqual(
+    found.map(({ label, read_at, windows, notes }) => [label, read_at, windows.map((window) => window.label), notes]),
+    [
+      ["Claude", 9, [], ["Login expired"]],
+      ["Codex", 9, ["Weekly"], ["Stale: 2h"]],
+    ],
+  );
+});
+
 test("a reported text is never turned into HTML", () => {
   const files = globSync("src/**/*.{svelte,ts}");
   assert.ok(files.length > 10);
@@ -118,6 +136,7 @@ registerHooks({
 });
 
 type Answer = (status: number, body: unknown) => void;
+const NOW = { now: 1_800_000_000, machines: [], attention: [] };
 
 async function open() {
   const asked: { path: string; answer: Answer }[] = [];
@@ -125,7 +144,7 @@ async function open() {
     document: { hidden: true },
     fetch: (path: string) =>
       new Promise((resolve) => {
-        const answer: Answer = (status, body) => resolve(new Response(JSON.stringify(body), { status }));
+        const answer: Answer = (status, body) => resolve(new Response(typeof body === "string" ? body : JSON.stringify(body), { status }));
         asked.push({ path, answer });
       }),
   });
@@ -166,4 +185,45 @@ test("a history or a comparison that cannot be read says so", async () => {
   assert.deepEqual(hub.past("forge"), { hours: 24, history: null, lost: "no history" });
   hub.hours = 168;
   assert.equal(hub.past("forge"), undefined);
+});
+
+test("a log in whose figures cannot be read says so", async () => {
+  const { hub, next } = await open();
+  const leaving = hub.logOut();
+  next("/api/logout")(200, {});
+  await leaving;
+  const entering = hub.logIn("secret");
+  next("/api/login")(200, {});
+  await settled();
+  next("/api/state")(502, "<h1>Bad gateway</h1>");
+  await entering;
+  assert.equal(hub.isOut, false);
+  assert.equal(hub.lost, "The hub answers with error 502");
+});
+
+test("a log in that the browser does not keep says so", async () => {
+  const { hub, next } = await open();
+  const entering = hub.logIn("secret");
+  next("/api/login")(200, {});
+  await settled();
+  next("/api/state")(401, { error: "log in first" });
+  await assert.rejects(entering, /did not keep the log in/);
+  assert.equal(hub.isOut, true);
+});
+
+test("a log out that the hub does not confirm says so and hides the figures", async () => {
+  const { hub, next } = await open();
+  const reading = hub.refresh();
+  next("/api/state")(200, NOW);
+  await reading;
+  const leaving = hub.logOut();
+  next("/api/logout")(502, "");
+  await leaving;
+  assert.equal(hub.state, null);
+  assert.equal(hub.isOut, true);
+  assert.equal(hub.stillIn, true);
+  const again = hub.logOut();
+  next("/api/logout")(401, { error: "log in first" });
+  await again;
+  assert.equal(hub.stillIn, false);
 });

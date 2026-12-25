@@ -1,4 +1,4 @@
-import type { Machine, Tool, Tools } from "./types.ts";
+import type { Machine, QuotaRow, QuotaWindow, Tool, Tools } from "./types.ts";
 
 type Value<Name extends keyof Tools> = NonNullable<NonNullable<Tools[Name]>["value"]>;
 export type Reading<V> = Tool<V> & { name: string };
@@ -8,6 +8,25 @@ export function readings<Name extends keyof Tools>(machines: Machine[], tool: Na
     const reading = report?.tools?.[tool] as Tool<Value<Name>> | undefined;
     return reading?.read_at ? [{ name, ...reading }] : [];
   });
+}
+
+type Known = QuotaWindow & { fraction: number };
+export type Quota = QuotaRow & { read_at: number; windows: Known[]; notes: string[] };
+
+export function quotas(gauges: Reading<Value<"TokenGauge">>[]): Quota[] {
+  const newest = new Map<string, QuotaRow & { read_at: number }>();
+  for (const { value, read_at } of gauges.toSorted((a, b) => b.read_at - a.read_at)) {
+    for (const row of value?.rows ?? []) if (!newest.has(row.label)) newest.set(row.label, { ...row, read_at });
+  }
+  return [...newest.values()]
+    .filter((row) => row.overview.length)
+    .map((row) => ({
+      ...row,
+      windows: row.overview.filter((window): window is Known => window.fraction !== null),
+      notes: row.overview
+        .filter((window) => window.fraction === null)
+        .map(({ label, value }) => (value ? `${label}: ${value}` : label)),
+    }));
 }
 
 export function problems(tool: string, readings: Reading<unknown>[]): string[] {

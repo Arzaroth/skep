@@ -43,7 +43,8 @@ were asked for by jobs but not used yet, or stay free. The page reads the hub ev
 
 Figures and machine names need a session, which lasts 30 days. Setting the
 password again ends them all. After five wrong passwords in a row the next try has
-to wait, up to five minutes.
+to wait, up to five minutes. The page hides everything at a log out, and says when the
+hub did not confirm it, because the session may then still be open.
 
 | Request | Answer |
 |---|---|

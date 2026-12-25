@@ -11,6 +11,7 @@ class Hub {
   setups = $state.raw<Setups | null>(null);
   lost = $state<string | null>(null);
   isOut = $state(false);
+  stillIn = $state(false);
   hours = $state(24);
   now = $state(Date.now() / 1000);
   histories = $state.raw<Record<string, Past>>({});
@@ -42,6 +43,7 @@ class Hub {
       this.state = state;
       this.lost = null;
       this.isOut = false;
+      this.stillIn = false;
       this.#loadSetups();
     } catch (problem) {
       if (session !== this.#session) return;
@@ -93,17 +95,25 @@ class Hub {
   async logIn(password: string) {
     await ask("/api/login", { password });
     await this.refresh();
+    if (this.state) return;
+    if (!this.lost) throw new Refused("The browser did not keep the log in", 401);
+    this.isOut = false;
   }
 
   async logOut() {
-    await ask("/api/logout", {}).catch(() => {});
+    const stillIn = await ask("/api/logout", {}).then(
+      () => false,
+      (problem) => !(problem instanceof Refused && problem.status === 401),
+    );
     this.#forget();
+    this.stillIn = stillIn;
   }
 
   #forget() {
     this.#session += 1;
     clearTimeout(this.#timer);
     this.isOut = true;
+    this.lost = null;
     this.state = null;
     this.setups = null;
     this.setupsLost = null;

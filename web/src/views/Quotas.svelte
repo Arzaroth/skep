@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { problems, readings } from "../lib/tools.ts";
-  import type { Machine, QuotaRow, QuotaWindow } from "../lib/types.ts";
+  import { problems, quotas, readings } from "../lib/tools.ts";
+  import type { Machine } from "../lib/types.ts";
   import Ago from "../parts/Ago.svelte";
   import Fact from "../parts/Fact.svelte";
 
@@ -11,22 +11,12 @@
   const known = $derived(
     gauges.flatMap(({ value, read_at }) => (value ? [{ value, read_at }] : [])).sort((a, b) => b.read_at - a.read_at),
   );
-  const rows = $derived.by(() => {
-    const newest = new Map<string, QuotaRow & { read_at: number }>();
-    for (const { value, read_at } of known) {
-      for (const row of value.rows) if (!newest.has(row.label)) newest.set(row.label, { ...row, read_at });
-    }
-    return [...newest.values()].map((row) => ({ ...row, windows: row.overview.filter(isKnown) })).filter((row) => row.windows.length);
-  });
+  const rows = $derived(quotas(gauges));
   const active = $derived(
     logins.flatMap(({ name, value }) =>
       (value?.credentials ?? []).filter((login) => login.active).map((login) => ({ ...login, machine: name })),
     ),
   );
-
-  function isKnown(window: QuotaWindow): window is QuotaWindow & { fraction: number } {
-    return window.fraction !== null;
-  }
 
   const signedIn = (label: string) =>
     active
@@ -59,6 +49,7 @@
             />
           {/each}
         </dl>
+        {#each row.notes as note}<p>{note}</p>{/each}
         {#if row.cost?.monthly_usd}
           <p>{dollars(row.cost.today_usd)} today, {dollars(row.cost.monthly_usd)} this month</p>
         {/if}
