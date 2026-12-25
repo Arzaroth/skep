@@ -81,13 +81,13 @@ pub fn start(
         }
         Err(error) => tell(&format!("no advice on the size: {error}")),
     }
+    let settings = settings(sources)?;
+    let mut relief = Relief::new(sources, &settings);
     update(sources, |jobs| {
         jobs.push(job.clone());
         Ok(())
     })?;
 
-    let settings = settings(sources)?;
-    let mut relief = Relief::new(sources, &settings);
     let since = Instant::now();
     let mut told = Vec::new();
     loop {

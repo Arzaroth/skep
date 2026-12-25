@@ -90,7 +90,11 @@ impl<'a> Relief<'a> {
             return Ok(());
         }
         let groups = groups(self.sources);
-        let on_cards = vram_by_process(self.sources)?;
+        let on_cards = if vram > Bytes(0) {
+            vram_by_process(self.sources)?
+        } else {
+            Vec::new()
+        };
         for model in models {
             let Some(group) = groups.iter().find(|group| is_inside(group, &model.runtime)) else {
                 continue;
@@ -104,12 +108,12 @@ impl<'a> Relief<'a> {
             let holds = format!("holding {} of RAM", group.ram);
             let after = self.settings.kiln.unload_idle_after;
             match (self.quiet_for(id, group), after) {
-                (Some(quiet), Some(after)) if quiet >= after => {}
                 (None, _) => return Ok(()),
                 (Some(Duration::ZERO), _) => {
                     self.tell_once(format!("{id} is at work, {holds}"), tell);
                     return Ok(());
                 }
+                (Some(quiet), Some(after)) if quiet >= after => {}
                 (_, Some(_)) => {
                     self.tell_once(format!("{id} is idle, {holds}. It is unloaded soon"), tell);
                     return Ok(());

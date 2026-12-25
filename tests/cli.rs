@@ -996,6 +996,9 @@ fn a_model_at_work_stays_loaded() {
     fs::write(server.host.path().join("config.toml"), setting).unwrap();
     let (said, _) = server.wait("1s");
     assert!(said[2].ends_with("It is unloaded soon"), "{said:?}");
+    let setting = "[kiln]\nunload_idle_after = \"0s\"\n";
+    fs::write(server.host.path().join("config.toml"), setting).unwrap();
+    fs::write(server.group.join("cpu.stat"), "usage_usec 0\n").unwrap();
 
     server.host.queued("[]");
     let done = std::sync::atomic::AtomicBool::new(false);
@@ -1003,7 +1006,7 @@ fn a_model_at_work_stays_loaded() {
         scope.spawn(|| {
             let mut usage: u64 = 0;
             while !done.load(std::sync::atomic::Ordering::Relaxed) {
-                usage += 10_000_000;
+                usage += 60_000_000;
                 let next = server.group.join("cpu.next");
                 fs::write(&next, format!("usage_usec {usage}\n")).unwrap();
                 fs::rename(&next, server.group.join("cpu.stat")).unwrap();
@@ -1014,6 +1017,7 @@ fn a_model_at_work_stays_loaded() {
         said
     });
     assert!(said.contains(&"strata/big is at work, holding 8 GiB of RAM".to_owned()));
+    assert!(!server.host.path().join("asked").exists());
 }
 
 #[test]
