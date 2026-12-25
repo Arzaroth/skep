@@ -28,6 +28,8 @@ const MOST_LOG: u64 = 256 << 20;
 const MOST_FILE: u64 = 4 << 30;
 const MOST_ORDER: u64 = 256 << 10;
 const WAIT: u32 = 20;
+const LOOK_AGAIN: u32 = 5;
+const UNHEARD: u32 = 10;
 const SILENT: u32 = 60;
 const SLOWEST_SEND: u32 = 3600;
 const FRESH: u64 = 45;
@@ -104,6 +106,14 @@ struct Kept {
     size: u64,
     sender: Instant,
     worker: Instant,
+    offered: Option<Instant>,
+}
+
+impl Kept {
+    fn heard(&mut self) {
+        self.worker = Instant::now();
+        self.offered = None;
+    }
 }
 
 pub struct Jobs {
@@ -189,6 +199,7 @@ impl Jobs {
                 return Some(found);
             }
             let left = (self.second * WAIT).checked_sub(since.elapsed())?;
+            let left = left.min(self.second * LOOK_AGAIN);
             let waited = self.changed.wait_timeout(kept, left);
             kept = waited.unwrap_or_else(|e| e.into_inner()).0;
             self.sweep(&mut kept);
@@ -208,7 +219,7 @@ impl Jobs {
             ("POST", ["jobs"]) => self.open(machine, body, seen),
             ("GET", ["work"]) => self.work(machine),
             ("POST", ["jobs", id, "code"]) => self.take_code(machine, id, body),
-            ("GET", ["jobs", id, "code"]) => self.give(id, "code", |job| job.order.on == machine),
+            ("GET", ["jobs", id, "code"]) => self.give_code(machine, id),
             ("POST", ["jobs", id, "log"]) => self.take_log(machine, id, ask, body),
             ("GET", ["jobs", id, "log"]) => self.give_log(machine, id, ask),
             ("POST", ["jobs", id, "files"]) => self.take_files(machine, id, body),
@@ -246,17 +257,25 @@ impl Jobs {
             size: 0,
             sender: Instant::now(),
             worker: Instant::now(),
+            offered: None,
         };
         self.kept().insert(id, job);
         Ok(Answer::json(200, &answer))
     }
 
     fn work(&self, machine: &str) -> Answered {
+        let is_lost = |job: &Kept| {
+            let offered = job.offered.filter(|_| job.stage == Stage::Taken);
+            offered.is_some_and(|at| at.elapsed() > self.second * UNHEARD)
+        };
         let order = self.until(|kept| {
             let mut mine = kept.values_mut().filter(|job| job.order.on == machine);
-            let job = mine.find(|job| job.stage == Stage::Ready)?;
-            job.stage = Stage::Taken;
-            job.worker = Instant::now();
+            let job = mine.find(|job| job.stage == Stage::Ready || is_lost(job))?;
+            if job.stage == Stage::Ready {
+                job.stage = Stage::Taken;
+                job.worker = Instant::now();
+            }
+            job.offered = Some(Instant::now());
             Some(job.order.clone())
         });
         Ok(Answer::json(200, &json!(order)))
@@ -290,7 +309,7 @@ impl Jobs {
         let Some(job) = kept.get_mut(id).filter(is_mine) else {
             return Ok(gone());
         };
-        job.worker = Instant::now();
+        job.heard();
         let at = ask.number("at").unwrap_or(job.size);
         if at.saturating_add(bytes.len() as u64) > job.size {
             if at != job.size {
@@ -342,6 +361,14 @@ impl Jobs {
         }
         let refused = save(body, &self.file(id, "files"), MOST_FILE)?;
         Ok(refused.unwrap_or_else(done))
+    }
+
+    fn give_code(&self, machine: &str, id: &str) -> Answered {
+        let is_mine = |job: &&mut Kept| job.order.on == machine;
+        if let Some(job) = self.kept().get_mut(id).filter(is_mine) {
+            job.heard();
+        }
+        self.give(id, "code", |job| job.order.on == machine)
     }
 
     fn give(&self, id: &str, name: &str, is_mine: impl Fn(&Kept) -> bool) -> Answered {
@@ -559,6 +586,7 @@ mod tests {
             size: 0,
             sender: Instant::now(),
             worker: Instant::now(),
+            offered: None,
         }
     }
 

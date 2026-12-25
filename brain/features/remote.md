@@ -65,6 +65,9 @@ could plant one that leads out of the project.
 
 ## When something goes away
 
+A machine that took a job and gives no sign of it for ten seconds is offered it again, since
+its agent may have restarted in between.
+
 The hub drops a job a minute after its sender or its worker went silent, and the worker then
 stops the command. A hub that starts again has forgotten its jobs. The code, the output
 and the results stay on the hub only until the sender has them.

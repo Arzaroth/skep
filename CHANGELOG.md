@@ -12,6 +12,8 @@
   set in `[keep_free]` applies as before.
 - A secret in quotes that holds an escaped quote is hidden whole in search results and agent
   setups. What followed the escaped quote used to stay readable.
+- A job sent just after the agent of the other machine restarted now runs. It used to end
+  after a minute with "stopped answering".
 
 ## 0.3.0 - 2026-12-25
 

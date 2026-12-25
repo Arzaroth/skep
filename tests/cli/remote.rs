@@ -312,6 +312,22 @@ fn a_job_can_leave_while_it_waits_for_its_turn() {
 }
 
 #[test]
+fn a_job_taken_by_an_agent_that_went_away_is_offered_again() {
+    let fleet = fleet(50, TAKES);
+    let me = link(&at(&fleet.worker, 50)).unwrap();
+    thread::scope(|scope| {
+        let sending = scope.spawn(|| fleet.send(50, order("true")));
+        let mut taken = serde_json::Value::Null;
+        while taken.is_null() {
+            taken = by_hand(&fleet, &me, "GET /api/work", "");
+        }
+        fleet.works(at(&fleet.worker, 50));
+        let (code, shown) = sending.join().unwrap();
+        assert_eq!(code, Ok(0), "{shown:?}");
+    });
+}
+
+#[test]
 fn a_machine_refuses_what_it_does_not_take() {
     let fleet = fleet(
         50,
