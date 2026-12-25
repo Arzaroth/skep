@@ -47,7 +47,7 @@ export const ended = (machines: Machine[]): Row<Ended>[] =>
     .sort((a, b) => b.at - a.at);
 
 export function projectOf(folder: string): string {
-  const [project = folder] = folder.split(/\.worktrees(?:\/|$)/);
+  const [project = folder] = folder.split(/\/?\.worktrees(?:\/|$)/);
   return project;
 }
 

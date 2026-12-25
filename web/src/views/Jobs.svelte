@@ -13,8 +13,9 @@
 
   let { machines }: { machines: Machine[] } = $props();
 
-  let only = $state("");
+  let wanted = $state("");
 
+  const only = $derived(machines.some(({ name }) => name === wanted) ? wanted : "");
   const chosen = $derived(machines.filter(({ name }) => !only || name === only));
   const picked = $derived(heard(chosen, hub.now));
   const queue = $derived(jobs(picked));
@@ -33,7 +34,7 @@
     <Choice
       label="Machine"
       options={[["", "All machines"], ...machines.map(({ name }) => [name, name] as const)]}
-      bind:value={only}
+      bind:value={() => only, (only) => (wanted = only)}
     />
   {/if}
 </Head>

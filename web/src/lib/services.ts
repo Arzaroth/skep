@@ -47,7 +47,7 @@ export function services(machines: Machine[], setups: Setups | null, setupsLost:
       page: "jobs",
       name: "Queue",
       state: read.length === 0 ? "bad" : read.length < machines.length ? "warn" : "good",
-      says: read.length === machines.length ? "Ready" : `Read on ${read.length} of ${machines.length}`,
+      says: read.length && read.length === machines.length ? "Ready" : `Read on ${read.length} of ${machines.length}`,
       figure: String(queue.length - waiting),
       what: "running",
       link: waiting ? `${waiting} waiting` : `${over.length} ended in the last day`,

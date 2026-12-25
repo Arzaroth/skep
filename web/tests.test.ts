@@ -138,9 +138,9 @@ test("a silent machine is left out of what is counted now", () => {
 });
 
 test("the jobs of a worktree are listed with their project", () => {
-  const folders = ["/r/skep", "/r/skep.worktrees/feat/a", "/r/other", "/r/skep.worktrees"];
+  const folders = ["/r/skep", "/r/skep.worktrees/feat/a", "/r/other", "/r/skep.worktrees", "/r/skep/.worktrees/b"];
   const groups = fleet.byProject(folders, (folder) => folder);
-  assert.deepEqual(groups.map(([project, rows]) => [project, rows.length]), [["/r/skep", 3], ["/r/other", 1]]);
+  assert.deepEqual(groups.map(([project, rows]) => [project, rows.length]), [["/r/skep", 4], ["/r/other", 1]]);
 });
 
 test("the fullest disk comes first and memory disks are left out", () => {
@@ -197,6 +197,7 @@ test("a service that fails somewhere is not shown as ready", () => {
   assert.deepEqual(found(machine("a", kiln(null, models)), machine("b", kiln("no answer", null)))["Local models"], ["warn", "Fails on b"]);
   assert.deepEqual(found(machine("a"))["Local models"], ["absent", "Not installed"]);
   assert.deepEqual(found(machine("a"), machine("b", null))["Queue"], ["warn", "Read on 1 of 2"]);
+  assert.deepEqual(found()["Queue"], ["bad", "Read on 0 of 0"]);
 });
 
 test("a tool that fails or is absent is told apart from one never read", () => {

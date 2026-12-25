@@ -12,11 +12,12 @@
   let { machines }: { machines: Machine[] } = $props();
 
   let shown = $state(STEP);
-  let kind = $state("");
+  let wanted = $state("");
 
   const isFleet = $derived(machines.length > 1);
   const all = $derived(places(machines));
   const kinds = $derived(byKind(all));
+  const kind = $derived(kinds.some(([what]) => what === wanted) ? wanted : "");
   const picked = $derived(all.filter(({ what }) => !kind || what === kind));
   const biggest = $derived(picked[0]?.size ?? 0);
   const failed = $derived(
@@ -31,7 +32,7 @@
       <Choice
         label="Kind of folder"
         options={[["", "All"], ...kinds.map(([what, bytes]) => [what, `${what} ${size(bytes)}`] as const)]}
-        bind:value={kind}
+        bind:value={() => kind, (kind) => (wanted = kind)}
       />
     {/if}
   </div>
