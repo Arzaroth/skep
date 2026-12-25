@@ -5,7 +5,7 @@
   const WHAT = { missing: "missing", extra: "only there", differs: "differs", unreadable: "cannot be read" };
   const KINDS: Record<string, string> = { "+ ": "ins", "- ": "del" };
 
-  let { compared }: { compared: Setups | null } = $props();
+  let { compared, lost }: { compared: Setups | null; lost: string | null } = $props();
 
   const machines = $derived(Object.entries(compared?.machines ?? {}));
 
@@ -17,8 +17,9 @@
 
 <section class="setups">
   <h1>Agent setups</h1>
+  {#if lost}<p class="error" role="status">{lost}. {compared ? "This comparison is old." : ""}</p>{/if}
   {#if !compared}
-    <p class="none">Reading.</p>
+    {#if !lost}<p class="none">Reading.</p>{/if}
   {:else if !compared.baseline}
     <p>Choose the machine to compare with: <code>skep hub baseline &lt;machine></code></p>
   {:else if !compared.baseline_at}

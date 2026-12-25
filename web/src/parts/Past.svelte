@@ -19,7 +19,8 @@
     untrack(() => hub.loadHistory(name));
   });
 
-  const history = $derived(hub.histories[name]);
+  const past = $derived(hub.past(name));
+  const history = $derived(past?.history);
   const points = $derived(history?.points ?? []);
   const known = $derived(points.filter((point): point is Point => point !== null));
   const highest = (key: Series) => Math.max(...known.map((point) => point[key]));
@@ -30,7 +31,7 @@
   const when = $derived.by(() => {
     if (index === null || !history) return "whole time";
     const moment = history.start + ((index + 0.5) / points.length) * (history.end - history.start);
-    const day = history.hours > 24 ? ({ weekday: "short", day: "numeric", month: "short" } as const) : {};
+    const day = hub.hours > 24 ? ({ weekday: "short", day: "numeric", month: "short" } as const) : {};
     return new Date(moment * 1000).toLocaleString("en-GB", { ...day, hour: "2-digit", minute: "2-digit" });
   });
 
@@ -55,8 +56,9 @@
       {/each}
     </div>
   </div>
+  {#if past?.lost}<p class="error" role="status">{past.lost}. {history ? "This chart is old." : ""}</p>{/if}
   {#if !history}
-    <p class="none">Reading.</p>
+    {#if !past}<p class="none">Reading.</p>{/if}
   {:else if known.length === 0}
     <p class="none">Nothing was recorded in this time.</p>
   {:else}

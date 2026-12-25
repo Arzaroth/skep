@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { globSync, readFileSync } from "node:fs";
+import { registerHooks, stripTypeScriptTypes } from "node:module";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { compileModule } from "svelte/compiler";
 
 import { cellSize, line, parts, places, share, short, size, span } from "./src/lib/comb.ts";
 import { machinePath, read } from "./src/lib/route.ts";
@@ -104,4 +107,63 @@ test("a reported text is never turned into HTML", () => {
   const files = globSync("src/**/*.{svelte,ts}");
   assert.ok(files.length > 10);
   for (const file of files) assert.doesNotMatch(readFileSync(file, "utf8"), /@html|innerHTML|insertAdjacentHTML/, file);
+});
+
+registerHooks({
+  load(url, context, next) {
+    if (!url.endsWith(".svelte.ts")) return next(url, context);
+    const code = stripTypeScriptTypes(readFileSync(fileURLToPath(url), "utf8"));
+    return { format: "module", source: compileModule(code, { filename: url }).js.code, shortCircuit: true };
+  },
+});
+
+type Answer = (status: number, body: unknown) => void;
+
+async function open() {
+  const asked: { path: string; answer: Answer }[] = [];
+  Object.assign(globalThis, {
+    document: { hidden: true },
+    fetch: (path: string) =>
+      new Promise((resolve) => {
+        const answer: Answer = (status, body) => resolve(new Response(JSON.stringify(body), { status }));
+        asked.push({ path, answer });
+      }),
+  });
+  const { hub } = await import("./src/lib/hub.svelte.ts");
+  const next = (path: string) => {
+    const index = asked.findIndex((request) => request.path.startsWith(path));
+    assert.notEqual(index, -1, `${path} was not asked for`);
+    return asked.splice(index, 1)[0]!.answer;
+  };
+  return { hub, next };
+}
+
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+test("an answer that comes after a log out is not shown", async () => {
+  const { hub, next } = await open();
+  const reading = hub.refresh();
+  const leaving = hub.logOut();
+  next("/api/logout")(200, {});
+  await leaving;
+  next("/api/state")(200, { now: 1_800_000_000, machines: [], attention: [] });
+  await reading;
+  assert.equal(hub.state, null);
+  assert.equal(hub.isOut, true);
+});
+
+test("a history or a comparison that cannot be read says so", async () => {
+  const { hub, next } = await open();
+  const reading = hub.refresh();
+  next("/api/state")(200, { now: 1_800_000_000, machines: [], attention: [] });
+  await reading;
+  next("/api/setups")(500, { error: "no setups" });
+  const first = hub.loadHistory("forge");
+  next("/api/history")(500, { error: "no history" });
+  await first;
+  await settled();
+  assert.equal(hub.setupsLost, "no setups");
+  assert.deepEqual(hub.past("forge"), { hours: 24, history: null, lost: "no history" });
+  hub.hours = 168;
+  assert.equal(hub.past("forge"), undefined);
 });

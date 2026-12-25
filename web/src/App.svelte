@@ -55,7 +55,7 @@
       {:else if route.view === "models"}
         <Models {machines} />
       {:else if route.view === "setups"}
-        <Setups compared={hub.setups} />
+        <Setups compared={hub.setups} lost={hub.setupsLost} />
       {:else}
         <h1>There is nothing here</h1>
         <p><a href="/">Go to the overview</a></p>

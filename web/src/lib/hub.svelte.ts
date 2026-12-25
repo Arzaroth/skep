@@ -4,6 +4,8 @@ import type { History, Setups, State } from "./types.ts";
 const REFRESH = 5000;
 const READ_SETUPS_EVERY = 60;
 
+export type Past = { hours: number } & ({ history: History; lost: string | null } | { history: null; lost: string });
+
 class Hub {
   state = $state.raw<State | null>(null);
   setups = $state.raw<Setups | null>(null);
@@ -11,11 +13,13 @@ class Hub {
   isOut = $state(false);
   hours = $state(24);
   now = $state(Date.now() / 1000);
-  histories = $state.raw<Record<string, History & { hours: number }>>({});
+  histories = $state.raw<Record<string, Past>>({});
+  setupsLost = $state<string | null>(null);
 
   #ahead = 0;
   #timer = 0;
   #setupsAt = 0;
+  #session = 0;
 
   start() {
     setInterval(() => this.#tick(), 1000);
@@ -29,8 +33,10 @@ class Hub {
 
   async refresh() {
     clearTimeout(this.#timer);
+    const session = this.#session;
     try {
       const state = await ask<State>("/api/state");
+      if (session !== this.#session) return;
       this.#ahead = state.now - Date.now() / 1000;
       this.#tick();
       this.state = state;
@@ -38,6 +44,7 @@ class Hub {
       this.isOut = false;
       this.#loadSetups();
     } catch (problem) {
+      if (session !== this.#session) return;
       if (problem instanceof Refused && problem.status === 401) {
         this.#forget();
         return;
@@ -50,20 +57,37 @@ class Hub {
 
   async #loadSetups() {
     if (this.now - this.#setupsAt < READ_SETUPS_EVERY) return;
-    const setups = await ask<Setups>("/api/setups").catch(() => null);
-    if (!setups) return;
-    this.setups = setups;
-    this.#setupsAt = this.now;
+    const session = this.#session;
+    try {
+      const setups = await ask<Setups>("/api/setups");
+      if (session !== this.#session) return;
+      this.setups = setups;
+      this.setupsLost = null;
+      this.#setupsAt = this.now;
+    } catch (problem) {
+      if (session === this.#session) this.setupsLost = reason(problem);
+    }
   }
 
   async loadHistory(name: string) {
     const hours = this.hours;
-    const kept = this.histories[name];
+    const session = this.#session;
+    const kept = this.past(name);
     const step = Math.max(60, (hours * 3600) / 240);
-    if (kept?.hours === hours && this.now - kept.end < step) return;
+    if (kept?.history && this.now - kept.history.end < step) return;
     const query = new URLSearchParams({ machine: name, hours: String(hours) });
-    const history = await ask<History>(`/api/history?${query}`).catch(() => null);
-    if (history && hours === this.hours) this.histories = { ...this.histories, [name]: { ...history, hours } };
+    let past: Past;
+    try {
+      past = { hours, history: await ask<History>(`/api/history?${query}`), lost: null };
+    } catch (problem) {
+      past = { hours, history: kept?.history ?? null, lost: reason(problem) };
+    }
+    if (session === this.#session && hours === this.hours) this.histories = { ...this.histories, [name]: past };
+  }
+
+  past(name: string): Past | undefined {
+    const past = this.histories[name];
+    return past?.hours === this.hours ? past : undefined;
   }
 
   async logIn(password: string) {
@@ -77,10 +101,12 @@ class Hub {
   }
 
   #forget() {
+    this.#session += 1;
     clearTimeout(this.#timer);
     this.isOut = true;
     this.state = null;
     this.setups = null;
+    this.setupsLost = null;
     this.#setupsAt = 0;
     this.histories = {};
   }
