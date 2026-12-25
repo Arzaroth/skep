@@ -7,6 +7,7 @@ pub struct Sources {
     processes: str = "/proc",
     cgroups: str = "/sys/fs/cgroup",
     nvidia_smi: str = "nvidia-smi",
+    kiln: str = "kiln",
     systemd_run: str = "systemd-run",
     program: str = "skep",
     poll: u64 = 1000000000,

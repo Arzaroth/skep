@@ -1,0 +1,24 @@
+namespace skep.tools
+
+pub struct NoAnswer { why: str }
+
+/// What another tool of this user answers, or `None` when it is not installed.
+pub fn ask(program: str, words: [str], within: u64 = 20000000000) -> Option<str> needs { std.sys.Process } fails { NoAnswer } {
+    let command = std.sys.command(program)
+    for word in words { std.sys.arg(mut command, word) }
+    std.sys.timeout(mut command, within)
+    let output = std.sys.Process.run_status(command) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return .None,
+        std.sys.IoError { kind: .TimedOut, .. } => fail NoAnswer { why: "no answer within ${within / 1000000000} seconds" },
+        std.sys.IoError { kind, .. } => fail NoAnswer { why: "${kind}" },
+    }
+    let ended = match output.status {
+        .Code { code: 0 } => return .Some(output.stdout.clone()),
+        .Code { code: 127 } => return .None,
+        .Code { code } => "exit status: ${code}",
+        .Signal { number } => "signal: ${number}",
+        .Unknown => "it ended in an unknown way",
+    }
+    let said = std.text.lines(std.text.trim(output.stderr))
+    fail NoAnswer { why: if said.len() > 0 { "${ended} ${said[0]}" } else { ended } }
+}

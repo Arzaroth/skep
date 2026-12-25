@@ -15,6 +15,21 @@ pub layer FreesMemory(meminfo: str, gib: u64): std.sys.Clock needs { std.sys.Fs 
     fn sleep(_d: std.time.Duration) { std.sys.write_text(meminfo, memory_free(gib)) ?? () }
 }
 
+/// Every wait takes as long as it asks for, and runs this script with that many seconds.
+pub layer Passing(folder: str, script: str): std.sys.Clock needs { std.sys.Fs, std.sys.Process } {
+    fn now() -> u64 { std.num.parse_u64(std.sys.Fs.read_text("${folder}/clock") ?? "0") ?? 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 1000000000000 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(d: std.time.Duration) {
+        let before = std.num.parse_u64(std.sys.Fs.read_text("${folder}/clock") ?? "0") ?? 0
+        std.sys.write_text("${folder}/clock", "${before + d.ns.to_u64()}") ?? ()
+        let command = std.sys.command("/bin/sh")
+        for word in ["-c", script.clone()] { std.sys.arg(mut command, word) }
+        std.sys.in_dir(mut command, folder)
+        let _ = std.sys.Process.run_status(command) ?? std.sys.Output { status: .Unknown, stdout: "", stderr: "" }
+    }
+}
+
 pub fn memory_free(gib: u64) -> str { "MemTotal: 67108864 kB\nMemAvailable: ${gib << 20} kB\n" }
 
 /// A machine with 64 GiB of RAM, 8 threads and one card, that can run `make`.
@@ -32,6 +47,7 @@ pub fn host(tmp: std.r#test.TempDir) -> skep.Sources needs { std.sys.Fs, std.sys
         processes: "${at}/proc",
         cgroups: "${at}/cgroup",
         nvidia_smi: "${at}/nvidia-smi",
+        kiln: "${at}/bin/kiln",
         poll: 1000000,
         runtime: .Some("${at}/run"),
         state: .Some("${at}/state"),

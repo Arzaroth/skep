@@ -1,0 +1,24 @@
+namespace skep.tools
+
+fn answer(program: str, words: [str], within: u64) -> str needs { std.sys.Process } {
+    try { ask(program, words, within)? ?? "not installed" } catch { NoAnswer { why } => why }
+}
+
+pub fn only_a_missing_tool_is_no_error() needs { std.sys.Process } {
+    let second = 1000000000u64
+    assert answer("/nonexistent", [], second) == "not installed"
+    assert answer("sh", ["-c", "exit 127"], second) == "not installed"
+    assert answer("sh", ["-c", "echo yes"], second) == "yes\n"
+    assert answer("sh", ["-c", "echo no >&2; echo more >&2; exit 1"], second) == "exit status: 1 no"
+    assert answer("sh", ["-c", "exit 3"], second) == "exit status: 3"
+    assert answer("sh", ["-c", "kill -9 $$$$"], second) == "signal: 9"
+    let refused = answer("/", [], second)
+    assert refused != "not installed" && refused != ""
+}
+
+pub fn a_tool_that_hangs_is_stopped_with_what_it_started(tmp: std.r#test.TempDir) needs { std.sys.Process, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let mark = "${tmp.path()}/mark"
+    assert answer("sh", ["-c", "(sleep 1; touch ${mark}) & wait"], 200000000) == "no answer within 0 seconds"
+    std.sys.Clock.sleep(std.time.Duration { ns: 1200000000 })
+    assert !std.sys.Fs.exists(mark)?
+}

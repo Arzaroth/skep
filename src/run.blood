@@ -34,7 +34,7 @@ pub fn start(request: Request, sources: skep.Sources) -> Start needs { std.sys.F
         skep.store.BadFile.Unusable { path, why } => { say("no advice on the size: ${path}: ${why}"); .None }
     }
     if size is .Some(known) { if known.advice(job.ram) is .Some(advice) { say(advice) } }
-    let _ = skep.settings.settings(sources)?
+    let relief = skep.kiln.Relief { unload_idle_after: skep.settings.settings(sources)?.unload_idle_after }
     skep.queue.update(sources, { mut jobs => jobs.push(skep.queue.Entry.of(job.clone())) })?
 
     let since = std.sys.Clock.now()
@@ -53,6 +53,7 @@ pub fn start(request: Request, sources: skep.Sources) -> Start needs { std.sys.F
         for one in answer.reasons { kinds = "${kinds}${one.kind()}," }
         if kinds != told { say("waiting for ${reason}") }
         told = kinds
+        relief.look(answer.reasons, sources)
         std.sys.Clock.sleep(std.time.Duration { ns: sources.poll.to_i64() })
     }
     say("running with at most ${job.ram} of RAM, a process that goes over it is killed")

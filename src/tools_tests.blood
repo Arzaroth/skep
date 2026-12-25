@@ -1,0 +1,11 @@
+namespace skep
+
+test "only a missing tool is no error" { provide { std.sys.Host } { skep.tools.only_a_missing_tool_is_no_error() } }
+
+test "a tool that hangs is stopped with what it started" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.tools.a_tool_that_hangs_is_stopped_with_what_it_started(tmp)?
+    }
+}

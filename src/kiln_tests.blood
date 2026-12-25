@@ -1,0 +1,41 @@
+namespace skep
+
+test "a waiting job says what holds the memory and leaves it alone" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_waiting_job_says_what_holds_the_memory_and_leaves_it_alone(tmp)?
+    }
+}
+
+test "a model that would not make room is not named" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_model_that_would_not_make_room_is_not_named(tmp)?
+    }
+}
+
+test "an idle model is unloaded only when the settings allow it" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.an_idle_model_is_unloaded_only_when_the_settings_allow_it(tmp)?
+    }
+}
+
+test "a model at work stays loaded" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_model_at_work_stays_loaded(tmp)?
+    }
+}
+
+test "a failing kiln never stops a job" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_failing_kiln_never_stops_a_job(tmp)?
+    }
+}

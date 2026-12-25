@@ -1,0 +1,116 @@
+namespace skep.kiln
+
+@derive(std.Json)
+struct Listed { models: std.Vec<Model> }
+
+@derive(std.Json)
+struct Model { id: str, runtime: str, loaded: Option<bool> = .None }
+
+/// How long a model has not worked, seen from the processor time of its group.
+struct Quiet { id: str, since: u64, seen: u64, processor_time: u64 }
+
+/// What a job that waits for memory says about who holds it, and the idle models it may unload.
+pub struct Relief {
+    unload_idle_after: Option<u64>,
+    turns: u64 = 0,
+    named_holders: bool = false,
+    told: std.Vec<str> = std.Vec.new(),
+    quiet: std.Vec<Quiet> = std.Vec.new(),
+}
+
+pub fn Relief.look(mut relief: Relief, reasons: std.Vec<skep.room.Reason>, sources: skep.Sources) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, skep.machine.Disks } {
+    let .Some(lacks) = missing(reasons) else { return () }
+    if lacks.ram.count > 0 && !relief.named_holders {
+        relief.named_holders = true
+        let holders = skep.holders.holders(sources)
+        if holders.len() > 0 { skep.run.say("RAM held outside skep: ${skep.holders.describe(holders)}") }
+    }
+    let turn = relief.turns
+    relief.turns += 1
+    if turn % 10 != 0 { return () }
+    ask_kiln(mut relief, lacks, sources) catch {
+        skep.tools.NoAnswer { why } => tell_once(mut relief, "", "error", "cannot ask Kiln about its models: ${why}"),
+        skep.store.BadFile.Unusable { path, why } => tell_once(mut relief, "", "error", "cannot ask Kiln about its models: ${path}: ${why}"),
+    }
+}
+
+fn ask_kiln(mut relief: Relief, lacks: skep.room.Amounts, sources: skep.Sources) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, skep.machine.Disks } fails { skep.tools.NoAnswer, skep.store.BadFile } {
+    let models = loaded(sources)?
+    let known = std.Vec.new<Quiet>()
+    for quiet in relief.quiet { for model in models { if model.id == quiet.id { known.push(quiet.clone()) } } }
+    relief.quiet = known
+    if models.len() == 0 { return () }
+    let groups = skep.holders.groups(sources)
+    let on_cards = if lacks.vram.count > 0 { skep.machine.vram_by_process(sources)? } else { std.Vec.new() }
+    for model in models {
+        let .Some(group) = home_of(model, groups) else { continue }
+        let on_card = skep.Bytes { count: 0 }
+        for holding in on_cards { for pid in group.pids { if pid == holding.pid { on_card = on_card.plus(holding.vram) } } }
+        if group.ram < lacks.ram || on_card < lacks.vram { continue }
+        let .Some(quiet) = quiet_for(mut relief, model.id, group) else { return () }
+        let holds = "holding ${group.ram} of RAM"
+        if quiet == 0 { return tell_once(mut relief, model.id, "at work", "${model.id} is at work, ${holds}") }
+        let .Some(after) = relief.unload_idle_after else {
+            return tell_once(mut relief, model.id, "idle", "${model.id} is idle, ${holds}. Its owner can free it with `kiln unload ${model.id}`")
+        }
+        if quiet / 1000000000 < after { return tell_once(mut relief, model.id, "idle", "${model.id} is idle, ${holds}. It is unloaded soon") }
+        skep.run.say("unloading ${model.id}, which was idle")
+        if skep.tools.ask(sources.kiln, ["unload", model.id.clone()])? is .None { fail skep.tools.NoAnswer { why: "it is no longer installed" } }
+        let others = std.Vec.new<Quiet>()
+        for one in relief.quiet { if one.id != model.id { others.push(one.clone()) } }
+        relief.quiet = others
+        return ()
+    }
+}
+
+fn home_of(model: Model, groups: std.Vec<skep.holders.Group>) -> Option<skep.holders.Group> {
+    for group in groups { if group.is_inside(model.runtime) { return .Some(group.clone()) } }
+    .None
+}
+
+/// Nothing is known the first time. After that, work is more than a twentieth of the time that passed.
+fn quiet_for(mut relief: Relief, id: str, group: skep.holders.Group) -> Option<u64> needs { std.sys.Fs, std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    let .Some(processor_time) = group.processor_time() else { return .None }
+    for index in 0..relief.quiet.len() {
+        let before = relief.quiet[index].clone()
+        if before.id != id { continue }
+        let worked = std.u64.saturating_sub(processor_time, before.processor_time)
+        let is_new = processor_time < before.processor_time || worked > (now - before.seen) / 20000
+        let since = if is_new { now } else { before.since }
+        relief.quiet[index] = Quiet { id: id.clone(), since, seen: now, processor_time }
+        return .Some(now - since)
+    }
+    relief.quiet.push(Quiet { id: id.clone(), since: now, seen: now, processor_time })
+    .None
+}
+
+fn tell_once(mut relief: Relief, about: str, kind: str, text: str) needs { std.sys.Stdio } {
+    let key = "${kind} ${about}"
+    for one in relief.told { if one == key { return () } }
+    relief.told.push(key)
+    skep.run.say(text)
+}
+
+/// The memory a job still lacks, or nothing when more memory alone would not start it.
+fn missing(reasons: std.Vec<skep.room.Reason>) -> Option<skep.room.Amounts> {
+    let lacks = skep.room.Amounts {}
+    for reason in reasons {
+        let skep.room.Reason.Short { short, .. } = reason else { return .None }
+        let count = short.wanted.plus(short.kept).minus(short.free)
+        match short.resource {
+            "RAM" => lacks.ram = count,
+            "VRAM" => lacks.vram = count,
+            _ => return .None,
+        }
+    }
+    .Some(lacks)
+}
+
+fn loaded(sources: skep.Sources) -> std.Vec<Model> needs { std.sys.Process } fails { skep.tools.NoAnswer } {
+    let found = std.Vec.new<Model>()
+    let .Some(text) = skep.tools.ask(sources.kiln, ["list", "--json"])? else { return found }
+    let listed = std.json.decode<Listed>(text) catch { std.json.Bad { .. } => fail skep.tools.NoAnswer { why: "its answer cannot be read" } }
+    for model in listed.models { if model.loaded == .Some(true) { found.push(model.clone()) } }
+    found
+}

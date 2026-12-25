@@ -1,0 +1,87 @@
+namespace skep.checks
+
+/// 5 GiB are free, and a model that holds 8 GiB frees them when it is unloaded.
+fn model_server(tmp: std.r#test.TempDir) -> skep.Sources needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let sources = host(tmp)?
+    write(tmp, "meminfo", memory_free(5))?
+    let group = "cgroup/system.slice/docker-12ab.scope"
+    write(tmp, "${group}/cgroup.procs", "69\n70\n")?
+    write(tmp, "${group}/memory.stat", "anon ${8u64 << 30}\nshmem 0\n")?
+    write(tmp, "${group}/cpu.stat", "usage_usec 5\n")?
+    for (pid, name, pages) in [(69u32, "tini", 1u64), (70, "strata-server", 900)] {
+        write(tmp, "proc/${pid}/comm", "${name}\n")?
+        write(tmp, "proc/${pid}/statm", "999 ${pages} 0")?
+    }
+    let models = "{\"models\":[{\"id\":\"ollama/small\",\"runtime\":\"ollama\",\"loaded\":false},{\"id\":\"strata/big\",\"runtime\":\"strata\",\"loaded\":true,\"new\":1}]}"
+    script(tmp, "bin/kiln", "cd ${tmp.path()}\n[ \"$1\" = list ] && echo '${models}' && exit\necho \"$@\" >> asked\nprintf '${memory_free(14)}' > meminfo")?
+    sources.poll = 1000000000
+    sources
+}
+
+fn patient(gib: u64, seconds: u64) -> skep.run.Request {
+    skep.run.Request { ram: skep.Bytes.gib(gib), max_wait: .Some(seconds), command: ["make"].to_vec() }
+}
+
+fn waits_beside_it(tmp: std.r#test.TempDir, sources: skep.Sources, request: skep.run.Request, meanwhile: str) -> Said needs { std.sys.Host } fails { std.Malformed } {
+    provide { Passing(tmp.path(), meanwhile) } { make(tmp, sources, request, [])? }
+}
+
+fn asked(tmp: std.r#test.TempDir) -> str needs { std.sys.Fs } { std.sys.Fs.read_text("${tmp.path()}/asked") ?? "" }
+
+pub fn a_waiting_job_says_what_holds_the_memory_and_leaves_it_alone(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, std.Malformed } {
+    let sources = model_server(tmp)?
+    let said = waits_beside_it(tmp, sources, patient(2, 30), "")?
+    assert said.result.starts_with("75: gave up waiting for ")
+    let lines = std.text.lines(said.told)
+    assert lines.len() == 3
+    assert lines[1] == "skep: RAM held outside skep: strata-server in a container 8 GiB"
+    assert lines[2] == "skep: strata/big is idle, holding 8 GiB of RAM. Its owner can free it with `kiln unload strata/big`"
+    assert asked(tmp) == ""
+}
+
+pub fn a_model_that_would_not_make_room_is_not_named(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, std.Malformed } {
+    let sources = model_server(tmp)?
+    let requests = [
+        skep.run.Request { ram: skep.Bytes.gib(1), vram: skep.Bytes.gib(10), max_wait: .Some(30), command: ["make"].to_vec() },
+        skep.run.Request { ram: skep.Bytes.gib(1), disk: skep.Bytes.gib(50), max_wait: .Some(30), command: ["make"].to_vec() },
+        patient(12, 30),
+    ]
+    for request in requests {
+        let said = waits_beside_it(tmp, sources, request, "")?
+        assert said.result.starts_with("75: ") && !said.told.contains("strata/big")
+    }
+}
+
+pub fn an_idle_model_is_unloaded_only_when_the_settings_allow_it(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, std.Malformed } {
+    let sources = model_server(tmp)?
+    write(tmp, "config.toml", "[kiln]\nunload_idle_after = \"1h\"\n")?
+    assert waits_beside_it(tmp, sources, patient(2, 30), "")?.told.ends_with(" It is unloaded soon\n")
+    assert asked(tmp) == ""
+    write(tmp, "config.toml", "[kiln]\nunload_idle_after = \"15s\"\n")?
+    let said = waits_beside_it(tmp, sources, patient(2, 60), "")?
+    assert said.told.contains("skep: unloading strata/big, which was idle\n") && !said.result.starts_with("75: ")
+    assert asked(tmp) == "unload strata/big\n"
+}
+
+pub fn a_model_at_work_stays_loaded(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, std.Malformed } {
+    let sources = model_server(tmp)?
+    write(tmp, "config.toml", "[kiln]\nunload_idle_after = \"1s\"\n")?
+    let works = "read -r name used < cgroup/system.slice/docker-12ab.scope/cpu.stat; echo usage_usec $$((used + 60000)) > cgroup/system.slice/docker-12ab.scope/cpu.stat"
+    let said = waits_beside_it(tmp, sources, patient(2, 60), works)?
+    assert said.told.contains("skep: strata/big is at work, holding 8 GiB of RAM\n")
+    let restarts = "echo usage_usec 1 > cgroup/system.slice/docker-12ab.scope/cpu.stat"
+    assert waits_beside_it(tmp, sources, patient(2, 15), restarts)?.told.contains(" is at work, ")
+    assert asked(tmp) == ""
+}
+
+pub fn a_failing_kiln_never_stops_a_job(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, std.Malformed } {
+    let sources = model_server(tmp)?
+    script(tmp, "bin/kiln", "echo broken >&2; exit 3")?
+    let told = waits_beside_it(tmp, sources, patient(2, 30), "")?.told
+    assert told.ends_with("skep: cannot ask Kiln about its models: exit status: 3 broken\n")
+    assert std.text.lines(told).len() == 3
+    script(tmp, "bin/kiln", "echo '{'")?
+    assert waits_beside_it(tmp, sources, patient(2, 30), "")?.told.ends_with("skep: cannot ask Kiln about its models: its answer cannot be read\n")
+    std.sys.Fs.remove("${tmp.path()}/bin/kiln")?
+    assert std.text.lines(waits_beside_it(tmp, sources, patient(2, 30), "")?.told).len() == 2
+}

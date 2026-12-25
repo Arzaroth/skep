@@ -19,6 +19,16 @@ fn Group.name(group: Group) -> str {
     name.replace("\\x2d", "-")
 }
 
+pub fn Group.processor_time(group: Group) -> Option<u64> needs { std.sys.Fs } {
+    let stat = std.sys.Fs.read_text("${group.folder}/cpu.stat") catch { _ => return .None }
+    skep.queue.field(stat, "usage_usec ")
+}
+
+/// Whether this is the container of a runtime, which is how its models are found.
+pub fn Group.is_inside(group: Group, runtime: str) -> bool {
+    unit(group).ends_with(".scope") && runtime != "" && group.program.starts_with(runtime)
+}
+
 /// Every group outside skep. One that ends while it is read is left out.
 pub fn groups(sources: skep.Sources) -> std.Vec<Group> needs { std.sys.Fs } {
     let found = std.Vec.new<Group>()
