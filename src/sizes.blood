@@ -52,15 +52,19 @@ pub fn record(sources: skep.Sources, job: skep.queue.Job, run: Run) needs { std.
     let .Some(command) = job.command else { return () }
     let project = project(job.folder)
     skep.store.update(folder(sources)?, "sizes", std.Vec.new<Size>(), { mut sizes =>
-        let runs = std.Vec.new<Run>()
-        runs.push(run)
+        let known = Size { program: job.program.clone(), project: project.clone(), command, runs: std.Vec.new() }
+        let is_known = false
         let others = std.Vec.new<Size>()
         for size in sizes {
-            if size.command != command || size.project != project { others.push(size.clone()); continue }
-            for index in 0..std.num.min(size.runs.len(), 9) { runs.push(size.runs[index]) }
+            if is_known || size.command != command || size.project != project { others.push(size.clone()); continue }
+            known = size.clone()
+            is_known = true
         }
+        let runs = [run].to_vec()
+        for index in 0..std.num.min(known.runs.len(), 9) { runs.push(known.runs[index]) }
+        known.runs = runs.clone()
         sizes.clear()
-        sizes.push(Size { program: job.program.clone(), project: project.clone(), command, runs: runs.clone() })
+        sizes.push(known.clone())
         for index in 0..std.num.min(others.len(), 299) { sizes.push(others[index].clone()) }
     })?
 }

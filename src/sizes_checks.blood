@@ -47,6 +47,11 @@ pub fn keeps_the_newest_runs_of_the_newest_commands(tmp: std.r#test.TempDir) nee
     assert all[1].runs[0].peak == skep.Bytes.mib(11) && all[1].runs[9].peak == skep.Bytes.mib(2)
     assert of(sources, skep.queue.Job { command: .Some(2), ..job.clone() })? is .Some(_)
     assert of(sources, skep.queue.Job { command: .Some(2), folder: "/b", ..job.clone() })? is .None
+    let twice = [Size { program: "old", project: "/a", command: 3, runs: [run(5, 1, false)].to_vec() }, Size { program: "older", project: "/a", command: 3, runs: std.Vec.new() }]
+    skep.store.update<std.Vec<Size>, ()>("${tmp.path()}/skep", "sizes", std.Vec.new(), { mut sizes => sizes = twice.to_vec() })?
+    record(sources, skep.queue.Job { command: .Some(3), program: "new", ..job.clone() }, run(6, 1, false))?
+    let mended = known(sources)?
+    assert mended.len() == 2 && mended[0].program == "old" && mended[0].runs.len() == 2 && mended[1].program == "older"
     let said = try { "${known(skep.Sources {})?.len()}" } catch { skep.store.BadFile.Unusable { path, .. } => path }
     assert said == "XDG_STATE_HOME"
 }

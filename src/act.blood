@@ -42,15 +42,17 @@ pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs,
 fn reply(text: str) -> Outcome { .Reply { text: text.clone(), code: 0 } }
 
 @derive(std.Json)
-struct ShownMachine { threads: u64, ram_total: skep.Bytes, ram_free: skep.Bytes, disk_free: skep.Bytes, gpus: std.Vec<skep.machine.Gpu>, reserved: Option<skep.settings.Reservation>, held: std.Vec<skep.holders.Holder> }
+struct ShownMachine { threads: u64, ram_total: skep.Bytes, ram_free: skep.Bytes, disk_total: skep.Bytes, disk_free: skep.Bytes, gpus: std.Vec<skep.machine.Gpu>, reserved: Option<skep.settings.Reservation>, held: std.Vec<skep.holders.Holder> }
 
 fn machine(asked: Machine, sources: skep.Sources) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { skep.store.BadFile } {
     let memory = skep.machine.memory(sources)?
+    let disk = skep.machine.Disks.space(asked.path)?
     let all = ShownMachine {
         threads: skep.machine.threads(sources)?.len(),
         ram_total: memory.total,
         ram_free: memory.free,
-        disk_free: skep.machine.Disks.space(asked.path)?.free,
+        disk_total: disk.total,
+        disk_free: disk.free,
         gpus: skep.machine.gpus(sources)?,
         reserved: skep.settings.reservation(sources)?,
         held: skep.holders.holders(sources),

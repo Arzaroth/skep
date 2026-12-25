@@ -47,9 +47,9 @@ pub fn watch(sources: skep.Sources, pid: u32) needs { std.sys.Fs, std.sys.Proces
         match child.detach() {
             .Ok { value } => value,
             .Err { error } => {
-                let std.sys.IoDetachError { child: kept, error: _ } = move error
+                let std.sys.IoDetachError { child: kept, error: why } = move error
                 std.sys.IoChild.abort(move kept)
-                0u32
+                fail why
             },
         }
     } catch { std.sys.IoError { kind, .. } => fail skep.run.Refused { why: "cannot follow the job: ${kind}" } }

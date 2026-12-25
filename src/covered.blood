@@ -80,7 +80,8 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, skep.
             44 => skep.checks.an_idle_model_is_unloaded_only_when_the_settings_allow_it(tmp)?,
             45 => skep.checks.a_model_at_work_stays_loaded(tmp)?,
             46 => skep.checks.a_failing_kiln_never_stops_a_job(tmp)?,
-            _ => provide { skep.checks.SomeDisks } { skep.checks.a_disk_is_named_after_its_shortest_folder(tmp)? },
+            47 => provide { skep.checks.SomeDisks } { skep.checks.a_disk_is_named_after_its_shortest_folder(tmp)? },
+            _ => assert false,
         }
     }
 }

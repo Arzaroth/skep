@@ -26,10 +26,10 @@ pub fn the_program_finds_its_folders_and_ends_with_a_code(tmp: std.r#test.TempDi
 
 pub fn what_skep_asks_of_itself_is_refused_when_it_makes_no_sense(tmp: std.r#test.TempDir) needs { std.sys.Host, std.sys.ProcSys, skep.enter.LibcThreads } fails { std.Malformed } {
     let env = [("XDG_RUNTIME_DIR", "${tmp.path()}/run"), ("PATH", "")]
-    for line in ["__enter", "__enter --", "__enter make", "__enter --threads 1 make", "__other -- make", "__watch", "__follow"] {
+    for line in ["__enter", "__enter --", "__enter make", "__enter --threads 1 make", "__enter --threads 1,x -- make", "__watch x", "__other -- make", "__watch", "__follow"] {
         assert program(env, line)?.ends_with(" is only for skep itself\n")
     }
-    assert program(env, "__watch 0")? == "2: skep: cannot read when the job started\n" && program(env, "__watch x")?.starts_with("2: ")
+    assert program(env, "__watch 0")? == "2: skep: cannot read when the job started\n"
     assert program(env, "__follow {}")? == "2: skep: this is not a job\n"
     assert program(env, "__watch ${std.sys.Process.pid()}")? == "2: skep: the job is not in the queue\n"
     let said = program([("SKEP_JOB", "a"), ("PATH", "")], "run --ram 1G -- nowhere")?
