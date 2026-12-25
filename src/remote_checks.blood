@@ -74,6 +74,10 @@ pub fn results_join_the_project_and_never_leave_it(tmp: std.r#test.TempDir) need
     assert text_of(tmp, "app/out/deep/made") == "new" && text_of(tmp, "app/out/old") == "new" && text_of(tmp, "app/out/mine") == "kept"
     assert std.sys.Fs.exists_os(std.path.OsPath.from_str("${tmp.path()}/app/out").join(odd))?
 
+    for name in ["new/.git", "new/out/.GIT", "app/.git"] { write(tmp, "${name}/HEAD", name)? }
+    assert brought(tmp, "") == ""
+    assert text_of(tmp, "app/.git/HEAD") == "app/.git" && !std.sys.Fs.exists("${tmp.path()}/app/out/.GIT")?
+
     std.sys.Fs.symlink("${tmp.path()}/elsewhere", "${tmp.path()}/app/planted")?
     write(tmp, "new/planted/keys", "theirs")?
     for path in ["planted", "planted/keys"] { assert brought(tmp, path).contains("not a plain folder") }

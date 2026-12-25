@@ -216,6 +216,9 @@ fn merge(from: &Path, to: &Path) -> Result<(), String> {
     let entries = fs::read_dir(from).map_err(|e| named(from, e))?;
     entries.flatten().try_for_each(|entry| {
         let name = entry.file_name();
+        if name.eq_ignore_ascii_case(".git") {
+            return Ok(());
+        }
         merge(&from.join(&name), &to.join(&name))
     })
 }
@@ -266,6 +269,14 @@ mod tests {
             (read("app/out/old"), read("app/out/mine")),
             ("new".into(), "kept".into())
         );
+
+        for name in ["new/.git", "new/out/.GIT", "app/.git"] {
+            fs::create_dir_all(at(name)).unwrap();
+            fs::write(at(name).join("HEAD"), name).unwrap();
+        }
+        bring("").unwrap();
+        assert_eq!(read("app/.git/HEAD"), "app/.git");
+        assert!(!at("app/out/.GIT").exists());
 
         symlink(at("elsewhere"), at("app/planted")).unwrap();
         fs::create_dir_all(at("new/planted")).unwrap();

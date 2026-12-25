@@ -307,7 +307,7 @@ fn Task.follow(task: Task, state: std.sync.Mutex<State>, mut child: std.sys.IoCh
 fn Task.give_back(task: Task, state: std.sync.Mutex<State>, sandbox: skep.sandbox.Sandbox, bring: std.Vec<str>) -> bool needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
     let sandbox = skep.sandbox.Sandbox { network: false, gpu: false, ..sandbox.clone() }
     let path = "${task.folder}/files"
-    let words = ["tar", "-czf", "-", "--"].to_vec()
+    let words = ["tar", "-czf", "-", "--exclude=.git", "--"].to_vec()
     for one in bring { words.push(one.clone()) }
     let held = sandbox.hold(task.sources, words)?
     let command = std.sys.command(held[0])

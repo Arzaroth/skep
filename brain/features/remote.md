@@ -61,7 +61,8 @@ way, even when the agent itself was started by a job. Bubblewrap hides the rest 
 
 They are unpacked beside the project and moved in, file by file, so what is already in a
 folder stays unless it has the same name. Nothing is written through a link, since a worker
-could plant one that leads out of the project.
+could plant one that leads out of the project. A `.git` file or folder never comes back,
+so `--bring .` leaves the history, index and settings of the sender alone.
 
 ## When something goes away
 

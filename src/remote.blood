@@ -126,7 +126,7 @@ fn merge(from: str, to: str) needs { std.sys.Fs } fails { skep.run.Refused } {
             if std.sys.Fs.stat_os(new)?.kind is .Dir && std.sys.Fs.exists_os(old)? { fail refused("${old.display_safe()} is already there, and its name is not UTF-8") }
             std.sys.Fs.rename_os(new, old)?
         }
-        for one in found.entries { merge("${from}/${one.name}", "${to}/${one.name}")? }
+        for one in found.entries { if std.text.ascii_lower_str(one.name) != ".git" { merge("${from}/${one.name}", "${to}/${one.name}")? } }
     } catch {
         std.sys.IoError { kind, path } => fail unusable(std.sys.io(kind, path)),
         skep.run.Refused { why } => fail refused(why),

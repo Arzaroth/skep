@@ -416,7 +416,9 @@ impl Task<'_> {
         };
         let path = self.folder.join("files");
         let file = store::create(&path)?;
-        let mut words: Vec<OsString> = ["tar", "-czf", "-", "--"].map(OsString::from).to_vec();
+        let mut words: Vec<OsString> = ["tar", "-czf", "-", "--exclude=.git", "--"]
+            .map(OsString::from)
+            .to_vec();
         words.extend(bring.iter().map(OsString::from));
         let mut pack = sandbox.hold(self.sources, &words)?;
         let program = PathBuf::from(pack.get_program());
