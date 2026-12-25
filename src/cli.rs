@@ -353,11 +353,7 @@ fn usual(size: &Size, now: u64) -> String {
 
 fn line(listed: &Listed, now: u64) -> String {
     let job = &listed.job;
-    let state = match (job.running, job.ended) {
-        (true, true) => "ended  ",
-        (true, false) => "running",
-        _ => "waiting",
-    };
+    let state = format!("{:<7}", job.state());
     let detail = if job.ended {
         format!("{} still used by what it left running", listed.ram_used)
     } else if job.running {

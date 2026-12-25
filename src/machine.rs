@@ -1,11 +1,12 @@
 use std::{
+    collections::BTreeMap,
     env,
     ffi::OsString,
     fs,
     io::{Error, ErrorKind},
     path::{Path, PathBuf},
     process::Command,
-    thread::available_parallelism,
+    thread::{available_parallelism, sleep},
     time::Duration,
 };
 
@@ -14,6 +15,7 @@ use serde::Serialize;
 
 use crate::{admission::Amounts, bytes::Bytes, queue::Disk};
 
+const SMALLEST_DISK: Bytes = Bytes::gib(8);
 pub const CARD: &str = "CUDA_VISIBLE_DEVICES";
 pub const INSIDE_JOB: &str = "SKEP_JOB";
 
@@ -130,6 +132,59 @@ fn threads() -> Vec<usize> {
     let allowed = sched_getaffinity(None);
     let allowed = allowed.map(|set| (0..CpuSet::MAX_CPU).filter(|n| set.is_set(*n)).collect());
     allowed.unwrap_or_else(|_| (0..available_parallelism().map_or(1, Into::into)).collect())
+}
+
+pub fn threads_busy(sources: &Sources) -> Result<f64, String> {
+    let path = sources.processes.join("stat");
+    let read = || {
+        let text = fs::read_to_string(&path).map_err(|e| named(&path, e))?;
+        parse_busy(&text).ok_or_else(|| format!("{}: no processor times", path.display()))
+    };
+    let before = read()?;
+    sleep(sources.poll / 4);
+    Ok(share(before, read()?))
+}
+
+fn share(before: (u64, u64), after: (u64, u64)) -> f64 {
+    let busy = after.0.saturating_sub(before.0) as f64;
+    busy / after.1.saturating_sub(before.1).max(1) as f64
+}
+
+fn parse_busy(text: &str) -> Option<(u64, u64)> {
+    let line = text.lines().next()?.strip_prefix("cpu ")?;
+    let times: Vec<u64> = line
+        .split_whitespace()
+        .take(8)
+        .map(|time| time.parse().ok())
+        .collect::<Option<_>>()?;
+    let all: u64 = times.iter().sum();
+    let idle = times.get(3)? + times.get(4)?;
+    Some((all - idle, all))
+}
+
+pub type ReadDisk = (Disk, Result<Space, String>);
+
+pub fn disks(sources: &Sources) -> Result<Vec<ReadDisk>, String> {
+    let text = fs::read_to_string(&sources.mounts).map_err(|e| named(&sources.mounts, e))?;
+    let mut found: BTreeMap<String, Disk> = BTreeMap::new();
+    let mounts = text.lines().filter_map(parse_mount);
+    for mount in mounts.filter(|mount| mount.device.starts_with("/dev/")) {
+        let shorter =
+            |known: &Disk| mount.folder.as_os_str().len() < known.folder.as_os_str().len();
+        if found.get(&mount.device).is_none_or(shorter) {
+            found.insert(mount.device.clone(), mount);
+        }
+    }
+    let read = found.into_values().map(|disk| {
+        let space = (sources.space)(&disk.folder);
+        (disk, space)
+    });
+    let is_large = |space: &Result<Space, String>| {
+        space
+            .as_ref()
+            .map_or(true, |space| space.total >= SMALLEST_DISK)
+    };
+    Ok(read.filter(|(_, space)| is_large(space)).collect())
 }
 
 pub fn disk_of(sources: &Sources, folder: &Path) -> Result<Disk, String> {
@@ -290,6 +345,54 @@ mod tests {
         let cards = [card(3), card(9), card(5)];
         assert_eq!(largest(&cards, |gpu| gpu.vram_free), Bytes::gib(9));
         assert_eq!(largest(&[], |gpu| gpu.vram_free), Bytes(0));
+    }
+
+    #[test]
+    fn processor_time_spent_waiting_for_a_disk_is_idle() {
+        assert_eq!(
+            parse_busy("cpu  10 1 5 70 14 0 0 0 9 9\ncpu0 1"),
+            Some((16, 100))
+        );
+        assert_eq!(parse_busy("cpu  1 2 x 4 5"), None);
+        assert_eq!(parse_busy("cpu  1 2"), None);
+        assert_eq!(parse_busy("intr 5"), None);
+        assert_eq!(share((16, 100), (46, 140)), 0.75);
+        assert_eq!(share((16, 100), (16, 100)), 0.0);
+    }
+
+    #[test]
+    fn a_disk_is_named_after_its_shortest_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let mounts = dir.path().join("mounts");
+        fs::write(
+            &mounts,
+            "1 0 0:1 / /home rw - btrfs /dev/sda rw\n\
+             1 0 0:1 / / rw - btrfs /dev/sda rw\n\
+             1 0 0:1 / /boot rw - vfat /dev/sdb rw\n\
+             1 0 0:1 / /data rw - ext4 /dev/sdc rw\n\
+             1 0 0:1 / /tmp rw - tmpfs tmpfs rw\n",
+        )
+        .unwrap();
+        let sources = Sources {
+            mounts,
+            space: |folder| match folder.to_str() {
+                Some("/data") => Err("denied".into()),
+                Some("/boot") => Ok(Space {
+                    total: Bytes::gib(1),
+                    free: Bytes::gib(1),
+                }),
+                _ => Ok(Space {
+                    total: Bytes::gib(100),
+                    free: Bytes::gib(5),
+                }),
+            },
+            ..Sources::default()
+        };
+        let disks = disks(&sources).unwrap();
+        let shown = disks
+            .iter()
+            .map(|(disk, space)| (disk.folder.to_str().unwrap(), space.is_ok()));
+        assert_eq!(shown.collect::<Vec<_>>(), [("/", true), ("/data", false)]);
     }
 
     #[test]

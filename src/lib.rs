@@ -6,6 +6,7 @@ pub mod holders;
 pub mod kiln;
 pub mod machine;
 pub mod queue;
+pub mod report;
 pub mod room;
 pub mod run;
 pub mod settings;

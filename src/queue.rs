@@ -65,6 +65,14 @@ impl Job {
         (self.pid, self.started) == (other.pid, other.started)
     }
 
+    pub fn state(&self) -> &'static str {
+        match (self.running, self.ended) {
+            (true, true) => "ended",
+            (true, false) => "running",
+            _ => "waiting",
+        }
+    }
+
     pub fn wants(&self) -> Amounts {
         Amounts {
             ram: self.ram,
