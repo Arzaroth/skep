@@ -148,17 +148,23 @@ fn a_job_on_a_mac_starts_without_systemd() {
 #[test]
 fn a_job_over_its_memory_is_killed_with_all_it_started() {
     let mac = Mac::new();
-    let mark = mac.0.path().join("mark");
-    let script = format!("(sleep 2; touch {}) & wait", mark.display());
+    let sleeper = mac.0.path().join("sleeper");
+    let script = format!("sleep 60 & echo $! > {}; wait", sleeper.display());
     let mut child = mac.start(&script);
+    wait_for(&sleeper);
     let since = Instant::now();
     mac.follow(&child, &[("ram", 1.into())]);
     assert!(!child.wait().unwrap().success());
-    assert!(since.elapsed() < Duration::from_secs(2));
+    assert!(since.elapsed() < Duration::from_secs(30));
     let sizes = mac.reply(&["sizes"]).unwrap();
     assert!(sizes.contains("killed at"), "{sizes}");
-    thread::sleep(Duration::from_secs(2));
-    assert!(!mark.exists());
+    let sleeper = fs::read_to_string(sleeper).unwrap().trim().parse().unwrap();
+    let tools = mac.sources().mac.unwrap();
+    let is_there = || skep::mac::started(&skep::mac::processes(&tools).unwrap(), sleeper).is_some();
+    while is_there() {
+        assert!(since.elapsed() < Duration::from_secs(30));
+        thread::sleep(Duration::from_millis(5));
+    }
 }
 
 #[test]
