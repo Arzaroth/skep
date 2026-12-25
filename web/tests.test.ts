@@ -128,6 +128,12 @@ test("a machine that cannot be read adds nothing to the totals", () => {
   assert.deepEqual(fleet.memory(machines), { total: 32 * GIB, free: 8 * GIB });
 });
 
+test("a silent machine is left out of what is counted now", () => {
+  const machines = [machine("a", {}, 100), machine("b", {}, 10), machine("c", null)];
+  assert.deepEqual(fleet.heard(machines, 100).map(({ name }) => name), ["a", "c"]);
+  assert.deepEqual(fleet.memory(fleet.heard(machines, 100)), { total: 32 * GIB, free: 8 * GIB });
+});
+
 test("the jobs of a worktree are listed with their project", () => {
   const folders = ["/r/skep", "/r/skep.worktrees/feat/a", "/r/other", "/r/skep.worktrees"];
   const groups = fleet.byProject(folders, (folder) => folder);

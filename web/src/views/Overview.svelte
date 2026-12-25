@@ -1,6 +1,6 @@
 <script lang="ts">
   import { KEY, size } from "../lib/comb.ts";
-  import { count, disks, ended, jobs, memory, percent, readable, space, stateOf } from "../lib/fleet.ts";
+  import { count, disks, ended, heard, jobs, memory, percent, readable, space, stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
   import { dollars } from "../lib/money.ts";
   import { quotas, readings } from "../lib/tools.ts";
@@ -23,11 +23,13 @@
   const cells = $derived(
     states.map(({ name, state }) => ({ look: `tint-${hub.looks.get(name)?.tint ?? 1}`, isOn: isOn(state) })),
   );
-  const queue = $derived(jobs(machines));
+  const counted = $derived(heard(machines, hub.now));
+  const queue = $derived(jobs(counted));
   const waiting = $derived(queue.filter((job) => job.state === "waiting").length);
-  const ram = $derived(memory(machines));
-  const disk = $derived(space(disks(machines)));
-  const low = $derived(disks(machines).filter(({ isLow }) => isLow).length);
+  const ram = $derived(memory(counted));
+  const all = $derived(disks(counted));
+  const disk = $derived(space(all));
+  const low = $derived(all.filter(({ isLow }) => isLow).length);
   const rows = $derived(quotas(readings(machines, "TokenGauge")));
   const spent = (key: "today_usd" | "monthly_usd") => rows.reduce((sum, { cost }) => sum + (cost?.[key] ?? 0), 0);
   const split = (bytes: number) => size(bytes).split(" ") as [string, string];
@@ -59,7 +61,7 @@
       icon="jobs"
       value={String(queue.length - waiting)}
       of="running"
-      note="{waiting} waiting, {ended(machines).length} ended in a day"
+      note="{waiting} waiting, {ended(counted).length} ended in a day"
     />
     {#if ram.total}
       {const [value, unit] = $derived(split(ram.free))}
@@ -72,7 +74,7 @@
       <Stat
         label="Disk free"
         icon="storage"
-          {value}
+        {value}
         of={unit}
         note={low ? `${count(low, "disk")} low` : `of ${size(disk.total)}`}
         isBad={low > 0}

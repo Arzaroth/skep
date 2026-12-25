@@ -23,6 +23,9 @@ export function stateOf(machine: Machine, now: number): State {
   return report.jobs.some((job) => job.state === "running") ? "busy" : "ready";
 }
 
+export const heard = (machines: Machine[], now: number): Machine[] =>
+  machines.filter((machine) => stateOf(machine, now) !== "silent");
+
 export const readable = (machines: Machine[]): Read[] =>
   machines.filter((machine): machine is Read => machine.report !== null && !machine.report.error);
 

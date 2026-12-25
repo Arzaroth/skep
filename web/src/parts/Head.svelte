@@ -25,7 +25,7 @@
   });
   const lit = $derived(
     new Map(
-      (hub.state?.machines ?? []).map((machine, index) => [
+      (hub.state?.machines ?? []).slice(0, LIT.length).map((machine, index) => [
         LIT[index],
         { tint: hub.looks.get(machine.name)?.tint ?? 1, isOn: !["new", "silent"].includes(stateOf(machine, hub.now)) },
       ]),
