@@ -13,6 +13,9 @@
 - `skep reserve` keeps the machine, or part of it, for its owner for a set time.
   `skep release` gives it back.
 - The amounts that always stay free can be set in `config.toml`.
+- `skep machine` and waiting jobs name what holds the RAM outside skep.
+- A waiting job names a loaded Kiln model that is in its way. With
+  `unload_idle_after` set, skep unloads it once idle.
 - `skep queue` lists the jobs that run and wait, with what each waits for.
 - A skill tells coding agents to run heavy commands through skep.
 - `skep fits` says whether a job fits above the reserve, and what is short.

@@ -21,8 +21,8 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
       after a set time.
 - [x] Let small jobs start while a large one waits. After 10 minutes the large
       one holds its place, unless ending jobs would not make room for it.
-- [ ] Say what holds the memory when a job waits: the largest processes, and the
-      files kept in RAM under `/tmp`.
+- [x] Say what holds the memory when a job waits: services, programs, containers
+      and the files kept in RAM under `/tmp`.
 - [x] Share the processor too (`--cpus`). Builds that fit in memory together each
       started one thread per core.
 - [x] `skep run --alone` for benchmarks. It waits until no other job runs and
@@ -30,8 +30,8 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
 - [x] Let a job ask for disk (`skep run --disk`).
 - [x] Remember the most RAM each command used in a project and suggest a size
       (`skep sizes`).
-- [ ] Ask Kiln to unload an idle model when a job needs its memory.
-      _Open: whether an agent may trigger that, or only the owner._
+- [x] Name an idle Kiln model when a job needs its memory, and unload it if the
+      owner allows that in the settings.
 - [ ] A first release with ready-made binaries and `skep --update`, like Remuda
       and TokenGauge.
 

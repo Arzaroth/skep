@@ -38,6 +38,10 @@ one holds its place, unless its memory is held by something other than a job.
 waits. Add `--ram`, `--vram` or `--cpus` to keep only a part. `skep release` ends it
 early.
 
+A job that waits names what holds the RAM. If that is an idle model loaded by
+[Kiln](https://github.com/Arzaroth/Kiln), it gives the command to unload it, or does so
+itself when `unload_idle_after` is set in `~/.config/skep/config.toml`.
+
 `skep sizes` shows how much RAM past commands used and what to ask for next time.
 `run` also says so when a size is far off.
 

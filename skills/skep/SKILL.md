@@ -70,4 +70,6 @@ Any other code is the command's own.
   75, tell the user which job holds the memory and since when.
 - Never use `skep reserve` or `skep release`. They belong to the owner of the
   machine. Wait, or do other work, while it is reserved.
+- Do not unload a model or stop a service that `skep run` names as holding the RAM.
+  Tell the user what it is and how much it holds.
 - Do not stop a job you did not start. `skep queue` lists the jobs of every agent.

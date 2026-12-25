@@ -31,6 +31,25 @@ every thread.
 While its owner keeps the machine, no job starts, see the
 [reservation](fits.md#reservation).
 
+## What holds the memory
+
+A job that waits for RAM names what holds it outside skep, as `skep machine` does:
+services and programs by their control group, containers by their largest program,
+and folders kept in RAM such as `/tmp`. A file there also counts for whoever wrote
+it, so the amounts overlap.
+
+If a loaded model of Kiln holds enough, the job names it and says whether it is
+idle or at work. Only the owner decides to unload it, by hand or once and for all:
+
+```toml
+[kiln]
+unload_idle_after = "10m"
+```
+
+skep then unloads it when a job needs its memory and it was idle that long.
+
+## Refusals
+
 A size that could never fit is refused at once. A job that waits is a process
 that waits, so stopping it takes it out of the queue. There is no daemon.
 
@@ -85,6 +104,8 @@ exit codes it describes.
 
 - [src/room.rs](../../src/room.rs) `verdict`
 - [src/queue.rs](../../src/queue.rs) `update`
+- [src/holders.rs](../../src/holders.rs) `holders`
+- [src/kiln.rs](../../src/kiln.rs) `Relief`
 - [src/run.rs](../../src/run.rs) `start`, `held`, `list`
 - [src/cli.rs](../../src/cli.rs) `line`
 - [src/enter.rs](../../src/enter.rs) `enter`, `watch`, `follow`

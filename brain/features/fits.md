@@ -26,7 +26,7 @@ vram = "512M"
 disk = "20G"
 ```
 
-An unknown name or a size without a unit is an error, for `skep run` too.
+The other settings are described with [what uses them](run.md). An unknown name or a size without a unit is an error, for `skep run` too.
 
 ## Reservation
 
