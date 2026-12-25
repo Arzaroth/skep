@@ -4,6 +4,7 @@ const REPORT_EVERY: u64 = 10;
 const MOST_BYTES: u64 = 4194304;
 const MOST_LOGIN: u64 = 4096;
 const HOUR: u64 = 3600;
+const DAY: u64 = 86400;
 const POINTS: u64 = 240;
 const COOKIE: str = "skep_session";
 const SETTLED_AFTER: u64 = 60;
@@ -14,6 +15,7 @@ pub struct Hub {
     tries: std.sync.Mutex<skep.auth.Tries>,
     seen: std.sync.Mutex<std.Map<str, skep.attention.Seen>>,
     known: std.sync.Mutex<std.Map<str, skep.attention.Known>>,
+    limits: std.sync.Mutex<std.Vec<skep.limits.Limit>>,
     jobs: skep.hub_jobs.Jobs,
 }
 
@@ -31,16 +33,18 @@ pub fn open(sources: skep.Sources) -> Hub needs { std.sys.Fs } fails { skep.stor
         tries: std.sync.Mutex.new(skep.auth.Tries {}),
         seen: std.sync.Mutex.new(seen),
         known: std.sync.Mutex.new(known),
+        limits: std.sync.Mutex.new(std.Vec.new()),
         jobs: skep.hub_jobs.open(folder, sources.poll),
     }
 }
 
 pub fn Hub.close(move hub: Hub) {
-    let Hub { tries, seen, known, jobs, .. } = move hub
+    let Hub { tries, seen, known, limits, jobs, .. } = move hub
     skep.hub_jobs.Jobs.close(move jobs)
     let _ = std.sync.Mutex.into_inner(move tries)
     let _ = std.sync.Mutex.into_inner(move seen)
     let _ = std.sync.Mutex.into_inner(move known)
+    let _ = std.sync.Mutex.into_inner(move limits)
 }
 
 pub fn refused(status: u64, why: str) -> skep.listen.Answer { json(status, Refusal { error: why.clone() }) }
@@ -175,6 +179,7 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
         },
         "GET /api/state" => json(200, hub.state(now)?),
         "GET /api/history" => json(200, hub.past(ask, now)?),
+        "GET /api/usage" => json(200, hub.usage(ask, now)?),
         "GET /api/setups" => json(200, hub.setups()?.compared()),
         _ => {
             let page: Option<skep.page.File> = if ask.method == "GET" { skep.page.at(ask.path) } else { .None }
@@ -237,6 +242,11 @@ fn Hub.take_report(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection
     })
     if !is_kept {
         if last.report.error is .None { skep.history.add("${hub.folder}/history", skep.history.sample(machine, at, last.report))? }
+        if last.report.tools.lookup("TokenGauge") is .Some(tool) {
+            let read = skep.limits.of(machine, tool)
+            let changed = hub.limits.with({ mut last => skep.limits.changed(mut last, read) })
+            for limit in changed { skep.limits.add("${hub.folder}/limits", limit)? }
+        }
         skep.store.update<std.Map<str, skep.attention.Seen>, ()>(hub.folder, "seen", std.Map.new(), { mut kept => kept.insert(machine.clone(), last.clone()) })?
     }
     json(200, Heard { every: REPORT_EVERY })
@@ -275,11 +285,17 @@ fn Hub.state(hub: Hub, now: u64) -> State needs { std.sys.Fs } fails { skep.stor
         machines.push(Machine {
             name: name.clone(),
             seen: if one is .Some(one) { .Some(one.at) } else { .None },
-            report: if one is .Some(one) { .Some(one.report.clone()) } else { .None },
+            report: if one is .Some(one) { .Some(brief(one.report)) } else { .None },
             peak: skep.history.peaks(of(last_hour, name), start, now, 1)[0].clone(),
         })
     }
     State { now, machines, attention: hub.attention(now)? }
+}
+
+fn brief(report: skep.report.Report) -> skep.report.Report {
+    let brief = report.clone()
+    let _ = brief.tools.remove(skep.readings.USAGE)
+    brief
 }
 
 fn of(samples: std.Vec<skep.history.Sample>, machine: str) -> std.Vec<skep.history.Sample> {
@@ -296,6 +312,20 @@ fn Hub.past(hub: Hub, ask: skep.listen.Ask, now: u64) -> Past needs { std.sys.Fs
     let start = std.u64.saturating_sub(now, hours * HOUR)
     let samples = of(skep.history.since("${hub.folder}/history", start, now)?, ask.field("machine") ?? "")
     Past { start, end: now, points: skep.history.peaks(samples, start, now, std.num.min(POINTS, hours * 60)) }
+}
+
+@derive(std.Json)
+struct Usage { now: u64, machines: std.Map<str, skep.readings.Tool>, limits: std.Vec<skep.limits.Course> }
+
+fn Hub.usage(hub: Hub, ask: skep.listen.Ask, now: u64) -> Usage needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let days = std.num.max(std.num.min(ask.number("days") ?? 8, skep.days.DAYS_KEPT), 1)
+    let seen = hub.known_machines()?
+    let machines = std.Map.new<str, skep.readings.Tool>()
+    for name in seen.keys() {
+        let .Some(one) = seen.lookup(name) else { continue }
+        if one.report.tools.lookup(skep.readings.USAGE) is .Some(usage) { machines.insert(name.clone(), usage) }
+    }
+    Usage { now, machines, limits: skep.limits.since("${hub.folder}/limits", std.u64.saturating_sub(now, days * DAY), now, seen.keys())? }
 }
 
 const HANDLERS: u64 = 64;

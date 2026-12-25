@@ -17,6 +17,7 @@ use crate::{machine::Sources, report::Tool, run::now};
 
 const ANSWER_WITHIN: Duration = Duration::from_secs(20);
 const NOT_FOUND: i32 = 127;
+pub const USAGE: &str = "Usage";
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -81,6 +82,79 @@ struct Problem {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
+struct Usage {
+    rows: Vec<Account>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Account {
+    label: String,
+    cost: Option<Spent>,
+    history: Option<Past>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Spent {
+    weekly_history: Option<Vec<Day>>,
+    monthly_models: Option<Vec<ByModel>>,
+    by_device: Option<Vec<ByDevice>>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Day {
+    date: String,
+    tokens: f64,
+    usd: f64,
+    by_model: Vec<ByModel>,
+    by_device: Vec<ByDevice>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct ByModel {
+    model: String,
+    tokens: f64,
+    usd: f64,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct ByDevice {
+    label: String,
+    tokens: f64,
+    usd: f64,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Past {
+    series: Vec<Series>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Series {
+    id: String,
+    total_usd: String,
+    total_tokens: String,
+    points: Vec<Spot>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Spot {
+    key: String,
+    fraction: f64,
+    usd: String,
+    tokens: String,
+    partial: bool,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 struct Models {
     models: Vec<Model>,
     services: BTreeMap<String, Service>,
@@ -105,23 +179,33 @@ struct Service {
 
 pub fn tools(sources: &Sources) -> BTreeMap<String, Tool> {
     thread::scope(|scope| {
+        let remuda = scope.spawn(|| {
+            let text = ask(&sources.remuda, &["list", "--json"]);
+            vec![("Remuda", known::<Logins>(&text))]
+        });
+        let tokengauge = scope.spawn(|| {
+            let text = ask(&sources.tokengauge, &["--json"]);
+            let quotas = known::<Quotas>(&text);
+            let mut tools = vec![("TokenGauge", quotas)];
+            if tools[0].1.as_ref().is_ok_and(|quotas| !quotas.is_null()) {
+                tools.push((USAGE, known::<Usage>(&text)));
+            }
+            tools
+        });
+        let kiln = scope.spawn(|| {
+            let text = ask(&sources.kiln, &["list", "--json"]);
+            vec![("Kiln", known::<Models>(&text))]
+        });
         let reads = [
-            (
-                "Remuda",
-                scope.spawn(|| read::<Logins>(&sources.remuda, &["list", "--json"])),
-            ),
-            (
-                "TokenGauge",
-                scope.spawn(|| read::<Quotas>(&sources.tokengauge, &["--json"])),
-            ),
-            (
-                "Kiln",
-                scope.spawn(|| read::<Models>(&sources.kiln, &["list", "--json"])),
-            ),
+            ("Remuda", remuda),
+            ("TokenGauge", tokengauge),
+            ("Kiln", kiln),
         ];
-        let named = reads.into_iter().map(|(name, reading)| {
-            let read = reading.join();
-            let read = read.unwrap_or_else(|_| Err("skep failed while reading it".into()));
+        let read = reads.into_iter().flat_map(|(name, reading)| {
+            let failed = |_| vec![(name, Err("skep failed while reading it".into()))];
+            reading.join().unwrap_or_else(failed)
+        });
+        let tools = read.map(|(name, read)| {
             let tool = Tool {
                 read_at: now(),
                 error: read.as_ref().err().cloned(),
@@ -129,15 +213,17 @@ pub fn tools(sources: &Sources) -> BTreeMap<String, Tool> {
             };
             (name.to_owned(), tool)
         });
-        named.collect()
+        tools.collect()
     })
 }
 
-fn read<S: Serialize + DeserializeOwned>(program: &Path, words: &[&str]) -> Result<Value, String> {
-    let Some(text) = ask(program, words)? else {
+fn known<S: Serialize + DeserializeOwned>(
+    answer: &Result<Option<String>, String>,
+) -> Result<Value, String> {
+    let Some(text) = answer.as_ref().map_err(Clone::clone)? else {
         return Ok(Value::Null);
     };
-    let known: S = serde_json::from_str(&text).map_err(|e| format!("cannot read it: {e}"))?;
+    let known: S = serde_json::from_str(text).map_err(|e| format!("cannot read it: {e}"))?;
     Ok(json!(known))
 }
 

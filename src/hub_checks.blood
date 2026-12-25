@@ -67,7 +67,7 @@ fn logged_in(port: u16) -> str needs { std.sys.Net } {
 pub fn only_who_is_known_is_answered(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
     with_hub(tmp, 1000000, 100, { port, tower, leaf =>
         for (what, headers, body, wanted) in [
-            ("GET /api/state", "", "", "401"), ("GET /api/history", "Cookie: skep_session=wrong\r\n", "", "401"), ("POST /api/logout", "", "", "401"),
+            ("GET /api/state", "", "", "401"), ("GET /api/history", "Cookie: skep_session=wrong\r\n", "", "401"), ("GET /api/usage", "", "", "401"), ("POST /api/logout", "", "", "401"),
             ("POST /api/report", bearer("wrong"), "{}", "401"), ("POST /api/setup", bearer("wrong"), "{}", "401"), ("GET /api/setup", "", "", "401"),
             ("GET /api/work", "", "", "401"), ("GET /api/work", bearer(leaf), "", "403"), ("GET /api/setup", bearer(leaf), "", "403"),
             ("POST /api/login", "", "not json", "403"), ("POST /api/login", "", " ".repeat(5000), "413"), ("POST /api/report", bearer(tower), "[", "400"),
@@ -120,9 +120,9 @@ pub fn what_machines_tell_is_shown(tmp: std.r#test.TempDir) needs { std.sys.Host
         let now = skep.settings.now()
         let job = "{\"pid\":7,\"program\":\"cargo\",\"folder\":\"/r\",\"state\":\"waiting\",\"since\":${now - 7200},\"why\":\"RAM\"}"
         let ended = "{\"program\":\"make\",\"project\":\"/r\",\"command\":7,\"at\":${now - 60},\"asked\":1024,\"killed\":true}, {\"command\":7,\"project\":\"/r\",\"at\":5,\"killed\":true}"
-        let quotas = "{\"read_at\":5,\"value\":{\"rows\":[{\"label\":\"Codex\",\"overview\":[{\"label\":\"Weekly\",\"fraction\":1.0,\"reset\":\"2d\"},{\"label\":\"Day\",\"fraction\":0.5}]}]}}"
+        let quotas = "{\"read_at\":${now},\"value\":{\"rows\":[{\"label\":\"Codex\",\"overview\":[{\"label\":\"Weekly\",\"fraction\":1.0,\"reset\":\"2d\"},{\"label\":\"Day\",\"fraction\":0.5}]}]}}"
         let disks = "{\"device\":\"a\",\"folder\":\"/\",\"total\":1099511627776,\"free\":1024,\"kept\":2048}, {\"device\":\"b\",\"folder\":\"/b\",\"error\":\"denied\"}, {\"device\":\"c\",\"free\":9}"
-        let report = "{\"processor\":7.0,\"ram_total\":4096,\"ram_free\":1024,\"ram_kept\":2048,\"cards\":[{\"total\":3000,\"free\":2000}],\"disks\":[${disks}],\"jobs\":[${job},{\"state\":\"running\"}],\"ended\":[${ended}],\"tools\":{\"TokenGauge\":${quotas},\"Kiln\":{\"error\":\"no docker\"}}}"
+        let report = "{\"processor\":7.0,\"ram_total\":4096,\"ram_free\":1024,\"ram_kept\":2048,\"cards\":[{\"total\":3000,\"free\":2000}],\"disks\":[${disks}],\"jobs\":[${job},{\"state\":\"running\"}],\"ended\":[${ended}],\"tools\":{\"TokenGauge\":${quotas},\"Usage\":{\"read_at\":6},\"Kiln\":{\"error\":\"no docker\"}}}"
         for _ in 0..2 { assert call(port, "POST /api/report", bearer(tower), report).body == "{\"every\":10}" }
         assert call(port, "POST /api/report", bearer(leaf), "{\"error\":\"cannot\"}").status == "200"
         let cookie = logged_in(port)
@@ -135,6 +135,10 @@ pub fn what_machines_tell_is_shown(tmp: std.r#test.TempDir) needs { std.sys.Host
         let past = call(port, "GET /api/history?machine=tower&hours=0", cookie).body
         assert std.text.split(past, "null").len() == 60 && past.contains("\"ram\":0.75")
         assert !call(port, "GET /api/history?hours=x&machine=leaf", cookie).body.contains("ram")
+
+        assert !state.contains("\"Usage\"")
+        let usage = call(port, "GET /api/usage?days=x", cookie).body
+        assert usage.contains("\"machines\":{\"tower\":{\"read_at\":6,") && usage.contains("\"window\":\"Weekly\",\"points\":[{\"at\":${now},\"used\":1.0}]}")
 
         let setup = "{\"Claude Code\":{\"CLAUDE.md\":{\"text\":\"a\"}}}"
         assert call(port, "POST /api/setup", bearer(tower), setup).status == "200" && call(port, "POST /api/setup", bearer(leaf), "{}").status == "200"

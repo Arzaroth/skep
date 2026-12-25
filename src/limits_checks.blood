@@ -1,0 +1,18 @@
+namespace skep.checks
+
+fn weekly(at: u64, used: str) -> std.Vec<skep.limits.Limit> fails { std.json.Bad } {
+    let value = std.json.Value.parse("{\"rows\":[{\"label\":\"Claude\",\"overview\":[{\"label\":\"Weekly\",\"fraction\":${used}},{\"label\":\"Login expired\",\"fraction\":null}]}]}")?
+    skep.limits.of("tower", skep.readings.Tool { read_at: at, value })
+}
+
+pub fn a_limit_is_kept_when_it_changes_and_once_an_hour(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { std.json.Bad, std.sys.IoError, skep.store.BadFile } {
+    let folder = "${tmp.path()}/limits"
+    let last = std.Vec.new<skep.limits.Limit>()
+    for (at, used) in [(10u64, "0.5"), (70u64, "0.5"), (130u64, "0.51"), (3700u64, "0.51"), (3730u64, "0.51"), (3800u64, "0.1")] {
+        for limit in skep.limits.changed(mut last, weekly(at, used)?) { skep.limits.add(folder, limit)? }
+    }
+    skep.days.add(folder, 3900, "{\"at\":39")?
+    skep.limits.add(folder, skep.limits.Limit { at: 40, machine: "gone", account: "Claude", window: "Weekly", used: 0.4 })?
+    let courses = skep.limits.since(folder, 0, 3799, ["tower"])?
+    assert std.json.encode(courses) == "[{\"machine\":\"tower\",\"account\":\"Claude\",\"window\":\"Weekly\",\"points\":[{\"at\":10,\"used\":0.5},{\"at\":130,\"used\":0.51},{\"at\":3730,\"used\":0.51}]}]"
+}

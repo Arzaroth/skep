@@ -3,6 +3,7 @@ pub mod auth;
 mod days;
 pub mod history;
 pub mod jobs;
+mod limits;
 pub mod notify;
 
 use std::{
@@ -25,18 +26,21 @@ use crate::{
     run::now,
     setups::{Kept, Read as ReadSetup, Setup},
     store,
+    tools::USAGE,
 };
 use attention::{Alert, Known, alerts, date};
 use auth::Auth;
 use days::{DAYS_KEPT, Days};
 use history::{Sample, peaks};
 use jobs::Jobs;
+use limits::{Limit, changed, courses, limits};
 
 pub const REPORT_EVERY: u64 = 10;
 const HANDLERS: usize = 64;
 const MOST_BYTES: u64 = 4 << 20;
 const MOST_LOGIN_BYTES: u64 = 4 << 10;
 const HOUR: u64 = 3600;
+const DAY: u64 = 24 * HOUR;
 const POINTS: u64 = 240;
 const COOKIE: &str = "skep_session";
 
@@ -50,6 +54,8 @@ pub struct Hub {
     folder: PathBuf,
     pub auth: Auth,
     history: Days,
+    limits: Days,
+    last_limits: Mutex<Vec<Limit>>,
     seen: Mutex<BTreeMap<String, Seen>>,
     known: Mutex<BTreeMap<String, Known>>,
     jobs: Jobs,
@@ -133,6 +139,8 @@ impl Hub {
             folder: folder.to_path_buf(),
             auth: Auth::new(folder),
             history: Days::new(folder, "history"),
+            limits: Days::new(folder, "limits"),
+            last_limits: Mutex::default(),
             seen: Mutex::new(store::read(folder, "seen")?),
             known: Mutex::new(store::read(folder, "attention")?),
             jobs: Jobs::new(folder, sources.poll),
@@ -248,6 +256,7 @@ impl Hub {
             }
             ("GET", "/api/state") => self.state(now()),
             ("GET", "/api/history") => self.past(ask, now()),
+            ("GET", "/api/usage") => self.usage(ask, now()),
             ("GET", "/api/setups") => Ok(Answer::json(200, &json!(self.setups()?.compared()))),
             ("GET", path) => Ok(page(path)),
             _ => Ok(Answer::refused(404, "there is nothing here")),
@@ -322,6 +331,9 @@ impl Hub {
             if let Some(sample) = &sample {
                 self.history.add(sample)?;
             }
+            if let Some(tool) = last.report.tools.get("TokenGauge") {
+                self.keep_limits(limits(&machine, tool))?;
+            }
             store::update(&self.folder, "seen", |kept: &mut BTreeMap<_, _>| {
                 kept.insert(machine, last);
                 Ok(())
@@ -352,8 +364,33 @@ impl Hub {
         })
     }
 
+    fn keep_limits(&self, read: Vec<Limit>) -> Result<(), String> {
+        let mut last = self.last_limits.lock().unwrap_or_else(|e| e.into_inner());
+        let changed = changed(&mut last, read);
+        changed.iter().try_for_each(|limit| self.limits.add(limit))
+    }
+
+    fn usage(&self, ask: &Ask, now: u64) -> Result<Answer, String> {
+        let days = ask.number("days").unwrap_or(8).clamp(1, DAYS_KEPT);
+        let machines = self.known_machines()?;
+        let mut limits: Vec<Limit> = self.limits.since(now.saturating_sub(days * DAY), now)?;
+        limits.retain(|limit| machines.contains_key(&limit.machine));
+        let machines = machines.into_iter().filter_map(|(name, mut seen)| {
+            let usage = seen.report.tools.remove(USAGE)?;
+            Some((name, usage))
+        });
+        let machines: BTreeMap<_, _> = machines.collect();
+        Ok(Answer::json(
+            200,
+            &json!({ "now": now, "machines": machines, "limits": courses(limits) }),
+        ))
+    }
+
     fn state(&self, now: u64) -> Result<Answer, String> {
-        let seen = self.seen().clone();
+        let mut seen = self.seen().clone();
+        for seen in seen.values_mut() {
+            seen.report.tools.remove(USAGE);
+        }
         let known = self.auth.machines()?;
         let last_hour: Vec<Sample> = self.history.since(now.saturating_sub(HOUR), now)?;
         let machines = known.iter().map(|name| {

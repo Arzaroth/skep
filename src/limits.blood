@@ -1,0 +1,66 @@
+namespace skep.limits
+
+const AT_LEAST_EVERY: u64 = 3600;
+const LEAST_CHANGE: f64 = 0.001;
+
+/// How much of one window of an account was used, as one machine read it.
+@derive(std.Json, Eq)
+pub struct Limit { at: u64 = 0, machine: str = "", account: str = "", window: str = "", used: f64 = 0.0 }
+
+@derive(std.Json, Eq)
+pub struct Reading { at: u64, used: f64 }
+
+/// The readings of one window of an account, the oldest first.
+@derive(std.Json, Eq)
+pub struct Course { machine: str, account: str, window: str, points: std.Vec<Reading> }
+
+pub fn of(machine: str, tool: skep.readings.Tool) -> std.Vec<Limit> {
+    let limits = std.Vec.new<Limit>()
+    for row in skep.attention.items(tool.value, "rows") {
+        let account = skep.attention.text(row, "label")
+        for window in skep.attention.items(row, "overview") {
+            let .Some(fraction) = window.get_view("fraction") else { continue }
+            let .Some(used) = fraction.as_f64() else { continue }
+            limits.push(Limit { at: tool.read_at, machine: machine.clone(), account: account.clone(), window: skep.attention.text(window, "label"), used })
+        }
+    }
+    limits
+}
+
+/// The readings to keep: those that differ from the last one kept, and one an hour.
+pub fn changed(mut last: std.Vec<Limit>, read: std.Vec<Limit>) -> std.Vec<Limit> {
+    let changed = std.Vec.new<Limit>()
+    for limit in read {
+        let place: Option<u64> = .None
+        for index in 0..last.len() { if is_same(last[index], limit) { place = .Some(index) } }
+        if place is .Some(index) {
+            let known = last[index].clone()
+            let change = if limit.used > known.used { limit.used - known.used } else { known.used - limit.used }
+            if limit.at < known.at + AT_LEAST_EVERY && change < LEAST_CHANGE { continue }
+            last[index] = limit.clone()
+        } else { last.push(limit.clone()) }
+        changed.push(limit.clone())
+    }
+    changed
+}
+
+fn is_same(one: Limit, other: Limit) -> bool { one.machine == other.machine && one.account == other.account && one.window == other.window }
+
+pub fn add(folder: str, limit: Limit) needs { std.sys.Fs } fails { skep.store.BadFile } { skep.days.add(folder, limit.at, std.json.encode(limit))? }
+
+pub fn since(folder: str, start: u64, now: u64, machines: std.Vec<str>) -> std.Vec<Course> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let courses = std.Map.new<str, Course>()
+    for line in skep.days.lines(folder, start, now)? {
+        let limit = std.json.decode<Limit>(line) catch { std.json.Bad { .. } => continue }
+        if limit.at < start || limit.at > now || !machines.contains(limit.machine) { continue }
+        let key = "${limit.machine}\n${limit.account}\n${limit.window}"
+        let course = courses.lookup(key) ?? Course { machine: limit.machine.clone(), account: limit.account.clone(), window: limit.window.clone(), points: std.Vec.new() }
+        course.points.push(Reading { at: limit.at, used: limit.used })
+        courses.insert(key, course)
+    }
+    let keys = courses.keys()
+    keys.sort()
+    let sorted = std.Vec.new<Course>()
+    for key in keys { if courses.lookup(key) is .Some(course) { sorted.push(course) } }
+    sorted
+}

@@ -111,13 +111,13 @@ fn used_up(seen: std.Map<str, Seen>, mut alerts: std.Vec<Alert>) {
     }
 }
 
-fn items(value: std.json.Value, name: str) -> std.Vec<std.json.Value> {
+pub fn items(value: std.json.Value, name: str) -> std.Vec<std.json.Value> {
     let found = std.Vec.new<std.json.Value>()
     if value.get_view(name) is .Some(list) { for index in 0..list.len() { if list.at_view(index) is .Some(one) { found.push(one.to_owned()) } } }
     found
 }
 
-fn text(value: std.json.Value, name: str) -> str { if value.get_view(name) is .Some(one) { one.as_str() ?? "" } else { "" } }
+pub fn text(value: std.json.Value, name: str) -> str { if value.get_view(name) is .Some(one) { one.as_str() ?? "" } else { "" } }
 
 /// Sends one alert to the address in the settings.
 pub fn send(sources: skep.Sources, alert: Alert) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused, skep.store.BadFile } {

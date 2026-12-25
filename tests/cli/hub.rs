@@ -215,7 +215,12 @@ fn the_tools_of_a_machine_are_reported_without_what_is_private() {
         "bin/tokengauge",
         r#"echo '{"rows": [{"label": "Codex", "provider": "Codex", "overview": [
             {"label": "Weekly", "fraction": 1.0, "value": "100%", "reset": "2d"},
-            {"label": "Session", "fraction": 0.5, "value": "50%", "reset": "1h"}]}],
+            {"label": "Session", "fraction": 0.5, "value": "50%", "reset": "1h"}],
+            "cost": {"today_usd": 2, "monthly_models": null, "weekly_history": [{"date": "2026-01-02",
+                "tokens": 9, "usd": 2.5, "by_model": [{"model": "gpt", "tokens": 9, "usd": 2.5}],
+                "by_device": [{"label": "tower", "deviceId": "secret-id", "tokens": 9, "usd": 2.5}]}]},
+            "history": {"series": [{"id": "90d", "total_usd": "$2", "points": [
+                {"key": "2026-01-02", "fraction": 1.0, "usd": "$2", "tokens": "9"}]}]}}],
             "errors": [{"provider": "x", "display": "not signed in", "raw": "secret-id"}]}'"#,
     );
     host.script("bin/kiln", "echo 'no docker' >&2; exit 3");
@@ -227,7 +232,22 @@ fn the_tools_of_a_machine_are_reported_without_what_is_private() {
     assert_eq!(tools["Remuda"]["value"]["credentials"][0]["name"], "work");
     assert_eq!(tools["TokenGauge"]["value"]["rows"][0]["label"], "Codex");
     assert_eq!(tools["Kiln"]["value"], Value::Null);
-    let text = state.to_string();
+    assert_eq!(
+        tools["Usage"],
+        Value::Null,
+        "told only when it is asked for"
+    );
+    let usage = ask(&hub, "GET /api/usage", &log_in(&hub), "").body;
+    let account = &usage["machines"]["tower"]["value"]["rows"][0];
+    let day = &account["cost"]["weekly_history"][0];
+    assert_eq!(day["by_model"][0]["model"], "gpt");
+    assert_eq!(day["by_device"][0]["label"], "tower");
+    assert_eq!(account["history"]["series"][0]["points"][0]["usd"], "$2");
+    let limits = usage["limits"].as_array().unwrap();
+    assert_eq!(limits.len(), 2);
+    assert_eq!(limits[1]["window"], "Weekly");
+    assert_eq!(limits[1]["points"][0]["used"], 1.0);
+    let text = format!("{state}{usage}");
     assert!(!text.contains("secret-id") && !text.contains("me@example.com"));
     let alerts = state["attention"].as_array().unwrap();
     let titles: Vec<_> = alerts.iter().map(|alert| &alert["title"]).collect();
