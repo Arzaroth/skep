@@ -1,0 +1,32 @@
+namespace skep.settings
+
+/// What the owner of a machine keeps from the jobs. Without an amount it is all of it.
+@derive(Copy, Eq, std.Json)
+pub struct Reservation { until: u64, ram: skep.Bytes, vram: skep.Bytes, cpus: u64 }
+
+pub fn now() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1000000000).to_u64() }
+
+pub fn Reservation.is_whole(kept: Reservation) -> bool { kept.ram.count == 0 && kept.vram.count == 0 && kept.cpus == 0 }
+
+pub fn Reservation.left(kept: Reservation, now: u64) -> u64 { std.u64.saturating_sub(kept.until, now) }
+
+pub fn reservation(sources: skep.Sources) -> Option<Reservation> needs { std.sys.Fs, std.sys.Clock } fails { skep.store.BadFile } {
+    if sources.runtime is .None { return .None }
+    let kept = skep.store.read<Option<Reservation>>(skep.queue.folder(sources)?, "reservation", .None)?
+    if kept is .Some(one) { if one.left(now()) > 0 { return .Some(one) } }
+    .None
+}
+
+pub fn reserve(sources: skep.Sources, wanted: Option<Reservation>) needs { std.sys.Fs } fails { skep.store.BadFile } {
+    skep.store.update<Option<Reservation>, ()>(skep.queue.folder(sources)?, "reservation", .None, { mut kept => kept = wanted })?
+}
+
+/// What stays free of jobs: the settings and what the owner reserved.
+pub struct Kept { amounts: skep.room.Amounts, cpus: u64 = 0, closed_for: Option<u64> = .None }
+
+pub fn kept(sources: skep.Sources) -> Kept needs { std.sys.Fs, std.sys.Clock } fails { skep.store.BadFile } {
+    let keep = settings(sources)?.keep_free
+    let .Some(part) = reservation(sources)? else { return Kept { amounts: keep } }
+    let amounts = skep.room.Amounts { ram: keep.ram.plus(part.ram), vram: keep.vram.plus(part.vram), disk: keep.disk }
+    Kept { amounts, cpus: part.cpus, closed_for: if part.is_whole() { .Some(part.left(now())) } else { .None } }
+}

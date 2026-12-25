@@ -8,4 +8,6 @@ pub struct Sources {
     cgroups: str = "/sys/fs/cgroup",
     nvidia_smi: str = "nvidia-smi",
     runtime: Option<str> = .None,
+    home: Option<str> = .None,
+    settings: Option<str> = .None,
 }

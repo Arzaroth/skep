@@ -1,0 +1,158 @@
+namespace skep.settings
+
+pub struct Settings {
+    keep_free: skep.room.Amounts,
+    unload_idle_after: Option<u64> = .None,
+    notify_url: Option<str> = .None,
+    page_url: Option<str> = .None,
+    look_in: std.Vec<str>,
+    at_least: skep.Bytes,
+    jobs: Jobs = Jobs {},
+    share_setups: bool = true,
+    search: Search = Search {},
+}
+
+/// What a machine takes from the others.
+pub struct Jobs {
+    projects: std.Vec<str> = std.Vec.new(),
+    read: std.Vec<str> = std.Vec.new(),
+    network: bool = false,
+    ram: Option<skep.Bytes> = .None,
+    cpus: Option<u64> = .None,
+}
+
+/// `apart` is in the order of its names.
+pub struct Search {
+    apart: std.Vec<Group> = std.Vec.new(),
+    exclude: std.Vec<str> = std.Vec.new(),
+    keep: std.Vec<str> = std.Vec.new(),
+}
+
+pub struct Group { name: str, folders: std.Vec<str> }
+
+pub enum BadSetting {
+    Wrong { why: str }
+}
+
+fn usual() -> Settings {
+    Settings { keep_free: skep.room.keep_free(), look_in: ["~/repos", "~/projects", "~/src", "~/code"].to_vec(), at_least: skep.Bytes.mib(256) }
+}
+
+pub fn settings(sources: skep.Sources) -> Settings needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let .Some(path) = sources.settings else { return usual() }
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return usual(),
+        std.sys.IoError { kind, .. } => fail skep.store.BadFile.Unusable { path: path.clone(), why: "${kind}" },
+        std.Malformed { .. } => fail skep.store.BadFile.Unusable { path: path.clone(), why: "it is not text" },
+    }
+    from_text(text) catch { BadSetting.Wrong { why } => fail skep.store.BadFile.Unusable { path: path.clone(), why } }
+}
+
+/// One value of the file, and the name to give it in an error.
+struct Value { name: str, value: toml.Value }
+
+fn wrong(value: Value, wanted: str) -> BadSetting { .Wrong { why: "`${value.name}` is not ${wanted}" } }
+
+fn values(value: Value, is_top: bool) -> std.Vec<Value> fails { BadSetting } {
+    let toml.Value.Table { entries } = value.value else { fail wrong(value, "a table") }
+    let found = std.Vec.new<Value>()
+    for one in entries {
+        found.push(Value { name: if is_top { one.key.clone() } else { "${value.name}.${one.key}" }, value: one.value.clone() })
+    }
+    found
+}
+
+fn text(value: Value) -> str fails { BadSetting } {
+    let toml.Value.Str { v } = value.value else { fail wrong(value, "a text") }
+    v.clone()
+}
+
+fn flag(value: Value) -> bool fails { BadSetting } {
+    let toml.Value.Bool { v } = value.value else { fail wrong(value, "true or false") }
+    v
+}
+
+fn count(value: Value) -> u64 fails { BadSetting } {
+    let toml.Value.Int { v } = value.value else { fail wrong(value, "a whole number") }
+    if v < 0 { fail wrong(value, "a whole number") }
+    v.to_u64()
+}
+
+fn texts(value: Value) -> std.Vec<str> fails { BadSetting } {
+    let toml.Value.Array { items } = value.value else { fail wrong(value, "a list of texts") }
+    let found = std.Vec.new<str>()
+    for one in items { found.push(text(Value { name: value.name.clone(), value: one.clone() })?) }
+    found
+}
+
+fn size(value: Value) -> skep.Bytes fails { BadSetting } {
+    let text = text(value)?
+    skep.Bytes.from_text(text) catch { skep.BadSize.NotASize { text } => fail wrong(value, "a size: `${text}`") }
+}
+
+fn time(value: Value) -> u64 fails { BadSetting } {
+    duration(text(value)?) catch { BadSetting.Wrong { why } => fail BadSetting.Wrong { why: "`${value.name}`: ${why}" } }
+}
+
+pub fn duration(text: str) -> u64 fails { BadSetting } {
+    let units = "smhd"
+    let seconds = [1u64, 60, 3600, 86400]
+    for index in 0..4 {
+        if text.ends_with(units[index..index + 1]) {
+            let count = std.num.parse_u64(text[0..text.len - 1]) catch { _ => break }
+            return std.u64.checked_mul(count, seconds[index]) catch { _ => break }
+        }
+    }
+    fail BadSetting.Wrong { why: "`${text}` is not a duration, write it like 90s, 30m, 2h or 7d" }
+}
+
+fn from_text(file: str) -> Settings fails { BadSetting } {
+    let read = toml.parse(file) catch { toml.Error { line, msg, .. } => fail BadSetting.Wrong { why: "line ${line}: ${msg}" } }
+    let all = usual()
+    for table in values(Value { name: "", value: read }, true)? {
+        for value in values(table, false)? {
+            match value.name {
+                "keep_free.ram" => all.keep_free.ram = size(value)?,
+                "keep_free.vram" => all.keep_free.vram = size(value)?,
+                "keep_free.disk" => all.keep_free.disk = size(value)?,
+                "kiln.unload_idle_after" => all.unload_idle_after = .Some(time(value)?),
+                "hub.notify_url" => all.notify_url = .Some(text(value)?),
+                "hub.page_url" => all.page_url = .Some(text(value)?),
+                "storage.look_in" => all.look_in = texts(value)?,
+                "storage.at_least" => all.at_least = size(value)?,
+                "jobs.projects" => all.jobs.projects = texts(value)?,
+                "jobs.read" => all.jobs.read = texts(value)?,
+                "jobs.network" => all.jobs.network = flag(value)?,
+                "jobs.ram" => all.jobs.ram = .Some(size(value)?),
+                "jobs.cpus" => all.jobs.cpus = .Some(count(value)?),
+                "setups.share" => all.share_setups = flag(value)?,
+                "search.apart" => all.search.apart = groups(value)?,
+                "search.exclude" => all.search.exclude = texts(value)?,
+                "search.keep" => all.search.keep = texts(value)?,
+                _ => fail wrong(value, "a setting"),
+            }
+        }
+        let is_known = match table.name {
+            "keep_free" | "kiln" | "hub" | "storage" | "jobs" | "setups" | "search" => true,
+            _ => false,
+        }
+        if !is_known { fail wrong(table, "a setting") }
+    }
+    all
+}
+
+fn groups(value: Value) -> std.Vec<Group> fails { BadSetting } {
+    let found = std.Vec.new<Group>()
+    let toml.Value.Table { entries } = value.value else { fail wrong(value, "a table") }
+    for one in entries {
+        let folders = texts(Value { name: "${value.name}.${one.key}", value: one.value.clone() })?
+        found.push(Group { name: one.key.clone(), folders })
+    }
+    found.sort_by_key({ one => one.name.clone() })
+    found
+}
+
+pub fn at_home(sources: skep.Sources, path: str) -> str {
+    if path.starts_with("~/") { if sources.home is .Some(home) { return "${home}/${path[2..path.len]}" } }
+    path.clone()
+}
