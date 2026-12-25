@@ -1,0 +1,105 @@
+import type { Disk, Ended, Job, Machine, Place, Report } from "./types.ts";
+
+export const LATE = 60;
+
+export type State = "new" | "silent" | "broken" | "reserved" | "busy" | "ready";
+export const STATES: Record<State, string> = {
+  new: "No report yet",
+  silent: "Silent",
+  broken: "Cannot be read",
+  reserved: "Reserved",
+  busy: "Busy",
+  ready: "Ready",
+};
+
+type Read = Machine & { report: Report };
+
+export function stateOf(machine: Machine, now: number): State {
+  const { report, seen } = machine;
+  if (!report) return "new";
+  if (now - seen > LATE) return "silent";
+  if (report.error) return "broken";
+  if (report.reserved && report.reserved.until > now) return "reserved";
+  return report.jobs.some((job) => job.state === "running") ? "busy" : "ready";
+}
+
+export const readable = (machines: Machine[]): Read[] =>
+  machines.filter((machine): machine is Read => machine.report !== null && !machine.report.error);
+
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+
+export function memory(machines: Machine[]) {
+  const reports = readable(machines).map(({ report }) => report);
+  return { total: sum(reports.map((r) => r.ram_total)), free: sum(reports.map((r) => r.ram_free)) };
+}
+
+export type Row<Value> = Value & { machine: string };
+
+export const jobs = (machines: Machine[]): Row<Job>[] =>
+  readable(machines).flatMap(({ name, report }) => report.jobs.map((job) => ({ ...job, machine: name })));
+
+export const ended = (machines: Machine[]): Row<Ended>[] =>
+  readable(machines)
+    .flatMap(({ name, report }) => report.ended.map((run) => ({ ...run, machine: name })))
+    .sort((a, b) => b.at - a.at);
+
+export function projectOf(folder: string): string {
+  const [project = folder] = folder.split(/\.worktrees(?:\/|$)/);
+  return project;
+}
+
+export function byProject<Value>(rows: Value[], folder: (row: Value) => string): [string, Value[]][] {
+  const groups = new Map<string, Value[]>();
+  for (const row of rows) {
+    const project = projectOf(folder(row));
+    groups.set(project, [...(groups.get(project) ?? []), row]);
+  }
+  return [...groups];
+}
+
+export type DiskRow = Row<Disk> & { share: number; keeps: number; isLow: boolean };
+
+export function disks(machines: Machine[]): DiskRow[] {
+  return readable(machines)
+    .flatMap(({ name, report }) =>
+      report.disks
+        .filter((disk) => !disk.error && disk.total > 0 && !disk.folder.startsWith("/dev/"))
+        .map((disk) => {
+          const keeps = disk.kept ?? report.disk_kept;
+          return { ...disk, machine: name, share: 1 - disk.free / disk.total, keeps, isLow: disk.free < keeps };
+        }),
+    )
+    .sort((a, b) => b.share - a.share);
+}
+
+export const places = (machines: Machine[]): Row<Place>[] =>
+  readable(machines)
+    .flatMap(({ name, report }) => (report.storage?.places ?? []).map((place) => ({ ...place, machine: name })))
+    .sort((a, b) => b.size - a.size);
+
+export function space(rows: Pick<DiskRow, "total" | "free">[]) {
+  return { total: sum(rows.map((row) => row.total)), free: sum(rows.map((row) => row.free)) };
+}
+
+export function byKind(found: Pick<Place, "what" | "size">[]): [string, number][] {
+  const kinds = new Map<string, number>();
+  for (const { what, size } of found) kinds.set(what, (kinds.get(what) ?? 0) + size);
+  return [...kinds].sort((a, b) => b[1] - a[1]);
+}
+
+export const percent = (share: number) => `${Math.round(share * 100)}%`;
+
+export const count = (number: number, thing: string) => `${number} ${thing}${number === 1 ? "" : "s"}`;
+
+const SYSTEM = ["/", "/usr", "/home"];
+
+export function systemDisk(disks: Disk[]): Disk | undefined {
+  const known = disks.filter((disk) => !disk.error && disk.total > 0);
+  return SYSTEM.flatMap((folder) => known.filter((disk) => disk.folder === folder))[0] ?? known[0];
+}
+
+export function graphics(report: Report): { share: number; total: number; free: number } | null {
+  const total = sum(report.cards.map((card) => card.total));
+  const free = sum(report.cards.map((card) => card.free));
+  return total ? { share: 1 - free / total, total, free } : null;
+}
