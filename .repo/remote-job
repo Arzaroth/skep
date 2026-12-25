@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Sends real jobs through a hub to a worker, all on this machine. It needs a user
-# session, bubblewrap and 5 GiB of free RAM.
+# session, bubblewrap and 5 GiB of free RAM. A second program can be named for the hub.
 set -euo pipefail
 skep=$(realpath "${1:-target/debug/skep}")
+hub=$(realpath "${2:-$skep}")
 work=$(mktemp -d)
 trap 'kill $(jobs -p) 2>/dev/null || true; wait; rm -rf "$work"' EXIT
 port=$((20000 + RANDOM % 20000))
@@ -16,7 +17,9 @@ fail() {
 as() {
   local who=$1
   shift
-  PATH=/usr/bin:/bin XDG_STATE_HOME=$work/$who/state XDG_CONFIG_HOME=$work/$who/config "$skep" "$@"
+  local program=$skep
+  [[ $who == hub ]] && program=$hub
+  PATH=/usr/bin:/bin XDG_STATE_HOME=$work/$who/state XDG_CONFIG_HOME=$work/$who/config "$program" "$@"
 }
 job() { (cd "$work/app/sub" && as sender run --on any --ram 256M "$@"); }
 expect() {

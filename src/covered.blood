@@ -35,7 +35,10 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.o
     skep.checks.a_setting_that_may_be_secret_is_only_compared()?
     skep.checks.only_the_lines_that_changed_are_listed()
     skep.checks.machines_are_compared_with_the_baseline()
-    for number in 0..62 {
+    skep.checks.a_project_has_one_name_and_its_paths_stay_inside()
+    skep.checks.the_output_comes_in_whole_frames()
+    skep.checks.a_job_gets_the_network_and_card_only_when_it_may()?
+    for number in 0..67 {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         match number {
@@ -101,6 +104,11 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.o
             59 => skep.checks.a_report_holds_the_whole_machine(tmp)?,
             60 => skep.checks.a_machine_says_how_it_differs(tmp)?,
             61 => skep.checks.an_agent_reports_until_it_is_stopped(tmp)?,
+            62 => skep.checks.results_join_the_project_and_never_leave_it(tmp)?,
+            63 => skep.checks.a_job_runs_on_another_machine_as_if_it_ran_here(tmp)?,
+            64 => skep.checks.a_worker_says_why_it_does_not_run_a_job(tmp)?,
+            65 => skep.checks.jobs_of_one_project_take_turns(tmp)?,
+            66 => skep.checks.a_project_must_be_one_that_can_be_sent(tmp)?,
             _ => assert false,
         }
     }

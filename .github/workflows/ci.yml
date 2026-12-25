@@ -47,7 +47,8 @@ jobs:
           cache: false
       - run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q kcov
+          sudo apt-get install -y -q kcov bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo loginctl enable-linger "$USER"
           export XDG_RUNTIME_DIR=/run/user/$(id -u)
           for _ in {1..50}; do [[ -S $XDG_RUNTIME_DIR/bus ]] && break; sleep 0.2; done

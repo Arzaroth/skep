@@ -1,0 +1,47 @@
+namespace skep
+
+test "a project has one name and its paths stay inside" { skep.checks.a_project_has_one_name_and_its_paths_stay_inside() }
+
+test "the output comes in whole frames" { skep.checks.the_output_comes_in_whole_frames() }
+
+test "a job gets the network and card only when it may" { provide { std.sys.Host } { skep.checks.a_job_gets_the_network_and_card_only_when_it_may()? } }
+
+test "results join the project and never leave it" {
+    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.results_join_the_project_and_never_leave_it(tmp)?
+    }
+}
+
+test "a job runs on another machine as if it ran here" {
+    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_job_runs_on_another_machine_as_if_it_ran_here(tmp)?
+    }
+}
+
+test "a worker says why it does not run a job" {
+    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_worker_says_why_it_does_not_run_a_job(tmp)?
+    }
+}
+
+test "jobs of one project take turns" {
+    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.jobs_of_one_project_take_turns(tmp)?
+    }
+}
+
+test "a project must be one that can be sent" {
+    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_project_must_be_one_that_can_be_sent(tmp)?
+    }
+}

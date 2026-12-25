@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests the Blood version and holds its line coverage at 98%. It needs kcov, a user session and 5 GiB of free RAM.
+# Tests the Blood version and holds its line coverage at 98%. It needs kcov,
+# bubblewrap, a user session and 5 GiB of free RAM.
 set -euo pipefail
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -20,6 +21,7 @@ chmod +x "$work/program"
 kcov --include-pattern=/src/ "$work/runs/checks" "$work/checks"
 SKEP_PROGRAM=$work/skep cargo test --locked --test cli the_binary_
 .repo/real-job "$work/skep"
+.repo/remote-job "$work/skep" target/debug/skep
 # kcov gives the program another process id, so that test cannot be measured.
 SKEP_PROGRAM=$work/program cargo test --locked --test cli the_binary_ -- --skip the_binary_watches
 

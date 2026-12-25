@@ -2,7 +2,7 @@ use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
     sync::mpsc,
     thread,
     time::{Duration, Instant},
@@ -22,7 +22,7 @@ use skep::{
 use crate::{
     Host,
     hub::{ask, start, working},
-    one_card,
+    one_card, program,
 };
 
 const ONLY_COMMAND: &str = r#"echo "$*" >> "$0.args"; while [ "$1" != -- ]; do shift; done
@@ -595,4 +595,72 @@ fn damaged_results_are_an_error() {
         let error = sending.join().unwrap().unwrap_err();
         assert!(error.starts_with("cannot unpack the results"), "{error}");
     });
+}
+
+const NO_LIMIT: &str = r#"while [ "$1" != -- ]; do shift; done; shift; exec "$@""#;
+
+fn as_program(host: &Host, folder: &Path, args: &[&str]) -> Command {
+    let own = |name: &str| host.path().join(name);
+    fs::copy(own("nvidia-smi"), own("bin/nvidia-smi")).unwrap();
+    host.script("bin/systemd-run", NO_LIMIT);
+    let mut command = Command::new(program());
+    command
+        .args(args)
+        .current_dir(folder)
+        .env("HOME", own("home"))
+        .env("PATH", format!("{}:/usr/bin:/bin", own("bin").display()))
+        .env("XDG_STATE_HOME", own("state"))
+        .env("XDG_CONFIG_HOME", own("config"))
+        .env_remove("SKEP_JOB")
+        .stdin(Stdio::null());
+    command
+}
+
+#[test]
+fn the_binary_runs_jobs_of_another_machine() {
+    let fleet = fleet(1000, TAKES);
+    let (worker, web) = (&fleet.worker, fleet.app.join("web"));
+    fs::remove_file(worker.path().join("bin/skep")).unwrap();
+    fs::create_dir_all(worker.path().join("config/skep")).unwrap();
+    fs::write(worker.path().join("config/skep/config.toml"), TAKES).unwrap();
+    fs::write(web.join("kept"), "two").unwrap();
+    let mut agent = as_program(worker, worker.path(), &["agent"]);
+    let mut agent = agent
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let run = |more: &[&str], command: &str| {
+        let args = ["run", "--on", "tower", "--ram", "1M", "--max-wait", "60s"];
+        let args = [&args[..], more, &["--", "sh", "-c", command]].concat();
+        let output = as_program(&fleet.sender, &web, &args)
+            .env("GIT_DIR", "/nowhere")
+            .output()
+            .unwrap();
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        (
+            output.status.code(),
+            text(&output.stdout),
+            text(&output.stderr),
+        )
+    };
+    let made = "cat kept; echo oops >&2; echo warm > ../cache; mkdir made; echo it > made/it";
+    let (code, out, err) = run(&["--bring", "made"], made);
+    assert_eq!((code, &out[..]), (Some(0), "two"), "{err}");
+    assert!(err.contains("sent to tower with 1 changed file"), "{err}");
+    assert!(err.contains("oops\n"), "{err}");
+    assert_eq!(fs::read_to_string(web.join("made/it")).unwrap(), "it\n");
+    fs::remove_dir_all(web.join("made")).unwrap();
+
+    let (code, out, err) = run(&[], "ls; cat ../cache; git status --short; exit 9");
+    assert_eq!(
+        (code, &out[..]),
+        (Some(9), "kept\nwarm\n M kept\n"),
+        "{err}"
+    );
+    let (code, _, err) = run(&["--bring", "../out"], "true");
+    assert_eq!(code, Some(125));
+    assert!(err.contains("is not a path inside the project"), "{err}");
+    agent.kill().unwrap();
+    agent.wait().unwrap();
 }
