@@ -64,7 +64,13 @@ jobs:
         with:
           version: 2026.12.6
           cache: false
-          install_args: rust
+          install_args: rust node github:anomalyco/blood
       - run: mise x -- cargo test --locked --lib
       - run: mise x -- cargo build --locked
       - run: .repo/mac-job
+      - run: |
+          mise x -- .repo/sqlite
+          mise x -- .repo/page
+          mise x -- blood pkg fetch
+          mise x -- blood build skep.main -o target/skep-blood
+          .repo/mac-job target/skep-blood
