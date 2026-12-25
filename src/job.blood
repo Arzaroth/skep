@@ -1,0 +1,100 @@
+namespace skep.queue
+
+@derive(Copy, Eq)
+pub struct Process { pid: u32, started: u64 }
+
+impl std.Json for Process {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put(mut out, mut at, "[${x.pid},${x.started}]") }
+    fn from_json(bytes: [u8], mut at: u64) -> Process fails { std.json.Bad } { std.Json.from_json_at<Process>(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Process fails { std.json.Bad } {
+        let start = at
+        let pair = std.Json.from_json_at<std.Vec<u64>>(bytes, mut at, depth)?
+        if pair.len() != 2 || pair[0] > 4294967295 {
+            fail std.json.Bad { at: start, field: .None, expected: "a process and when it started", found: .Number }
+        }
+        Process { pid: pair[0].to_u32(), started: pair[1] }
+    }
+    fn absent() -> Process fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "a process and when it started", found: .Missing }
+    }
+}
+
+@derive(Eq, std.Json)
+pub struct Disk { device: str, folder: str }
+
+@derive(Eq, std.Json)
+pub struct Job {
+    pid: u32,
+    started: u64,
+    ram: skep.Bytes,
+    vram: skep.Bytes,
+    disk: skep.Bytes = skep.Bytes { count: 0 },
+    disk_on: Option<Disk> = .None,
+    cpus: u64 = 0,
+    threads: std.Vec<u64> = std.Vec.new(),
+    alone: bool = false,
+    card: Option<str> = .None,
+    running: bool,
+    since: Option<u64> = .None,
+    program: str = "?",
+    folder: str = "?",
+    command: Option<u64> = .None,
+    watcher: Option<Process> = .None,
+    ended: bool = false,
+    contained: bool = false,
+    left: std.Vec<Process> = std.Vec.new(),
+}
+
+/// A job as the queue file has it. `newer` is what a newer skep wrote about it, which is written
+/// back as it was.
+pub struct Entry { job: Job, newer: std.Map<str, std.json.Value> }
+
+fn known() -> [str; 19] {
+    [
+        "pid", "started", "ram", "vram", "disk", "disk_on", "cpus", "threads", "alone", "card", "running", "since",
+        "program", "folder", "command", "watcher", "ended", "contained", "left",
+    ]
+}
+
+/// Left out when they say nothing, as older versions of skep do not know them.
+fn optional() -> [str; 11] {
+    ["disk", "disk_on", "cpus", "threads", "alone", "card", "command", "watcher", "ended", "contained", "left"]
+}
+
+impl std.Json for Entry {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        let all = std.json.decode<std.Map<str, std.json.Value>>(std.json.encode(x.job)) ?? std.Map.new()
+        for name in optional() {
+            if all.get_view(name) is .Some(value) {
+                let text = value.encode()
+                if text == "0" || text == "null" || text == "false" || text == "[]" { let _ = all.remove(name) }
+            }
+        }
+        for name in x.newer.keys() {
+            if x.newer.get_view(name) is .Some(value) { all.insert(name.clone(), value.to_owned()) }
+        }
+        std.Json.to_json(all, mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Entry fails { std.json.Bad } { std.Json.from_json_at<Entry>(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Entry fails { std.json.Bad } {
+        let again = at
+        let job = std.Json.from_json_at<Job>(bytes, mut at, depth)?
+        let newer = std.Json.from_json_at<std.Map<str, std.json.Value>>(bytes, mut again, depth)?
+        for name in known() { let _ = newer.remove(name) }
+        Entry { job: move job, newer: move newer }
+    }
+    fn absent() -> Entry fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "a job", found: .Missing }
+    }
+}
+
+pub fn Entry.of(move job: Job) -> Entry { Entry { job: move job, newer: std.Map.new() } }
+
+pub fn Job.unit(job: Job) -> str { "skep-${job.pid}-${job.started}.scope" }
+
+pub fn Job.is_same(job: Job, other: Job) -> bool { job.pid == other.pid && job.started == other.started }
+
+pub fn Job.state(job: Job) -> str {
+    if !job.running { return "waiting" }
+    if job.ended { "ended" } else { "running" }
+}

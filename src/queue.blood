@@ -1,0 +1,90 @@
+namespace skep.queue
+
+/// Where to read the machine from, so that tests can use a synthetic one.
+pub struct Sources {
+    processes: str = "/proc",
+    cgroups: str = "/sys/fs/cgroup",
+    runtime: Option<str> = .None,
+}
+
+pub fn update<T>(sources: Sources, change: |mut std.Vec<Entry>| -> T fails E) -> T needs { std.sys.Fs } fails { skep.store.BadFile, E } {
+    let folder = folder(sources)?
+    skep.store.update(folder, "jobs", std.Vec.new<Entry>(), { mut jobs =>
+        let living = std.Vec.new<Entry>()
+        for entry in jobs {
+            let kept = entry.clone()
+            kept.job.ended = !lives(sources, Process { pid: entry.job.pid, started: entry.job.started })
+            let is_watched = if entry.job.watcher is .Some(watcher) { lives(sources, watcher) } else { false }
+            if !kept.job.ended || is_watched { living.push(move kept) }
+        }
+        jobs = move living
+        change(mut jobs)?
+    })?
+}
+
+pub fn folder(sources: Sources) -> str fails { skep.store.BadFile } {
+    match sources.runtime {
+        .Some(runtime) => "${runtime}/skep",
+        .None => fail skep.store.BadFile.Unusable { path: "XDG_RUNTIME_DIR", why: "it is not set" },
+    }
+}
+
+fn lives(sources: Sources, process: Process) -> bool needs { std.sys.Fs } {
+    started(sources, process.pid) == .Some(process.started)
+}
+
+fn read(path: str) -> Option<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => return .None,
+        std.Malformed { .. } => return .None,
+    }
+    .Some(text)
+}
+
+fn number(text: str) -> Option<u64> {
+    let count = std.num.parse_u64(text) catch { _ => return .None }
+    .Some(count)
+}
+
+/// The name of a program can hold spaces and brackets, so the fields count from the last bracket.
+pub fn started(sources: Sources, pid: u32) -> Option<u64> needs { std.sys.Fs } {
+    let .Some(stat) = read("${sources.processes}/${pid}/stat") else { return .None }
+    let after = std.text.rsplit_once(stat, ")") catch { std.NotFound { .. } => return .None }
+    let fields = std.text.split_whitespace(after.after)
+    if fields.len() < 20 || fields[0] == "Z" { return .None }
+    number(fields[19])
+}
+
+pub fn group(sources: Sources, job: Job) -> Option<str> needs { std.sys.Fs } {
+    let pid = if job.watcher is .Some(watcher) { watcher.pid } else { job.pid }
+    let .Some(groups) = read("${sources.processes}/${pid}/cgroup") else { return .None }
+    for line in std.text.lines(groups) {
+        if line.starts_with("0::/") {
+            if !line.ends_with("/${job.unit()}") { return .None }
+            return .Some("${sources.cgroups}/${line[4..line.len]}")
+        }
+    }
+    .None
+}
+
+pub fn ram_used(sources: Sources, job: Job) -> skep.Bytes needs { std.sys.Fs } {
+    let .Some(group) = group(sources, job) else { return skep.Bytes.kib(0) }
+    memory_of(group) ?? skep.Bytes.kib(0)
+}
+
+pub fn memory_of(group: str) -> Option<skep.Bytes> needs { std.sys.Fs } {
+    let .Some(stat) = read("${group}/memory.stat") else { return .None }
+    let .Some(own) = field(stat, "anon ") else { return .None }
+    let .Some(shared) = field(stat, "shmem ") else { return .None }
+    .Some(skep.Bytes { count: own }.plus(skep.Bytes { count: shared }))
+}
+
+pub fn field(text: str, name: str) -> Option<u64> {
+    for line in std.text.lines(text) {
+        if line.starts_with(name) {
+            let found = number(std.text.trim(line[name.len..line.len]))
+            if found is .Some(_) { return found }
+        }
+    }
+    .None
+}

@@ -1,0 +1,49 @@
+namespace skep
+
+test "forgets jobs whose process is gone" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.forgets_jobs_whose_process_is_gone(tmp)?
+    }
+}
+
+test "keeps what a newer skep wrote about a job" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.keeps_what_a_newer_skep_wrote_about_a_job(tmp)?
+    }
+}
+
+test "keeps every field of a job" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.keeps_every_field_of_a_job(tmp)?
+    }
+}
+
+test "a refused change leaves the queue alone" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_refused_change_leaves_the_queue_alone(tmp)?
+    }
+}
+
+test "an unusable queue is an error and not an empty one" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.an_unusable_queue_is_an_error_and_not_an_empty_one(tmp)?
+    }
+}
+
+test "reads what a job uses from its own group" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.reads_what_a_job_uses_from_its_own_group(tmp)?
+    }
+}

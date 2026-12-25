@@ -1,6 +1,7 @@
 namespace skep
 
-@derive(Copy, Eq, Ord)
+@derive(Copy, Eq, Ord, std.Json)
+@std.Json(transparent: true)
 pub struct Bytes { count: u64 = 0 }
 
 struct Unit { size: u64, option: str, name: str }

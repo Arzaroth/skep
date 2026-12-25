@@ -1,0 +1,102 @@
+namespace skep.checks
+
+fn sources(tmp: std.r#test.TempDir) -> skep.queue.Sources {
+    skep.queue.Sources { processes: "${tmp.path()}/proc", cgroups: "${tmp.path()}/cgroup", runtime: .Some("${tmp.path()}/run") }
+}
+
+fn write(tmp: std.r#test.TempDir, path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = "${tmp.path()}/${path}"
+    let above = std.text.rsplit_once(file, "/") catch { std.NotFound { .. } => return () }
+    std.sys.Fs.make_dir_all(above.before)?
+    std.sys.write_text(file, text)?
+}
+
+fn process(tmp: std.r#test.TempDir, pid: u32, state: str, started: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write(tmp, "proc/${pid}/stat", "${pid} (a (b) c) ${state} ${"0 ".repeat(18)}${started} 0")?
+}
+
+fn job(pid: u32) -> skep.queue.Job {
+    skep.queue.Job { pid, started: 1, ram: skep.Bytes.gib(1), vram: skep.Bytes.kib(0), running: false }
+}
+
+fn pids(sources: skep.queue.Sources) -> str needs { std.sys.Fs } fails { skep.store.BadFile } {
+    skep.queue.update(sources, { jobs =>
+        let all = ""
+        for entry in jobs { all = "${all}${entry.job.pid}${if entry.job.ended { "-" } else { "+" }}" }
+        all
+    })?
+}
+
+pub fn forgets_jobs_whose_process_is_gone(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { std.sys.IoError, skep.store.BadFile } {
+    process(tmp, 1, "S", 1)?
+    process(tmp, 2, "Z", 1)?
+    process(tmp, 3, "R", 99)?
+    write(tmp, "proc/5/stat", "5 (cut")?
+    skep.queue.update(sources(tmp), { mut jobs =>
+        for pid in [1u32, 2, 3, 4, 5] { jobs.push(skep.queue.Entry.of(job(pid))) }
+    })?
+    assert pids(sources(tmp))? == "1+"
+}
+
+pub fn keeps_what_a_newer_skep_wrote_about_a_job(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, skep.store.BadFile } {
+    process(tmp, 1, "S", 1)?
+    let text = "[{\"colour\":{\"r\":1},\"folder\":\"/\",\"pid\":1,\"program\":\"make\",\"ram\":1,\"running\":true,\"since\":null,\"started\":1,\"vram\":0}]"
+    write(tmp, "run/skep/jobs.json", text)?
+    let _ = pids(sources(tmp))?
+    let kept = std.sys.Fs.read_text("${tmp.path()}/run/skep/jobs.json")?
+    for part in ["\"colour\":{\"r\":1}", "\"folder\":\"/\"", "\"pid\":1", "\"program\":\"make\"", "\"ram\":1", "\"running\":true", "\"since\":null", "\"started\":1", "\"vram\":0"] {
+        assert kept.contains(part)
+    }
+    assert kept.len == text.len
+}
+
+pub fn keeps_every_field_of_a_job(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, skep.store.BadFile } {
+    process(tmp, 7, "S", 3)?
+    let text = "[{\"alone\":true,\"card\":\"GPU-1\",\"command\":18446744073709551615,\"contained\":true,\"cpus\":2,\"disk\":5,\"disk_on\":{\"device\":\"8:1\",\"folder\":\"/data\"},\"ended\":true,\"folder\":\"/a b\",\"left\":[[4,5],[6,7]],\"pid\":9,\"program\":\"make\",\"ram\":1,\"running\":true,\"since\":12,\"started\":1,\"threads\":[0,3],\"vram\":2,\"watcher\":[7,3]}]"
+    write(tmp, "run/skep/jobs.json", text)?
+    assert pids(sources(tmp))? == "9-"
+    let kept = std.sys.Fs.read_text("${tmp.path()}/run/skep/jobs.json")?
+    for part in ["\"command\":18446744073709551615", "\"left\":[[4,5],[6,7]]", "\"threads\":[0,3]", "\"watcher\":[7,3]", "\"card\":\"GPU-1\""] {
+        assert kept.contains(part)
+    }
+    assert kept.len == text.len
+}
+
+pub fn a_refused_change_leaves_the_queue_alone(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { std.sys.IoError, skep.store.BadFile } {
+    process(tmp, 1, "S", 1)?
+    let is_refused = false
+    skep.queue.update(sources(tmp), { mut jobs =>
+        jobs.push(skep.queue.Entry.of(job(1)))
+        fail skep.BadSize.NotASize { text: "no" }
+    }) catch {
+        skep.BadSize.NotASize { .. } => is_refused = true,
+        skep.store.BadFile.Unusable { path, why } => fail skep.store.BadFile.Unusable { path, why },
+    }
+    assert is_refused
+    assert pids(sources(tmp))? == ""
+}
+
+fn why(sources: skep.queue.Sources) -> str needs { std.sys.Fs } {
+    pids(sources) catch { skep.store.BadFile.Unusable { path, why } => "${path}: ${why}" }
+}
+
+pub fn an_unusable_queue_is_an_error_and_not_an_empty_one(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for text in ["[{", "[{\"pid\":1}]", "[{\"pid\":1,\"started\":1,\"ram\":1,\"vram\":0,\"running\":false,\"watcher\":[1]}]"] {
+        write(tmp, "run/skep/jobs.json", text)?
+        assert why(sources(tmp)).contains("/jobs.json: ")
+    }
+    write(tmp, "other/skep/jobs.json/file", "")?
+    assert why(skep.queue.Sources { runtime: .Some("${tmp.path()}/other") }).contains("/jobs.json: ")
+    assert why(skep.queue.Sources {}) == "XDG_RUNTIME_DIR: it is not set"
+}
+
+pub fn reads_what_a_job_uses_from_its_own_group(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let none = skep.Bytes.kib(0)
+    assert skep.queue.ram_used(sources(tmp), job(7)) == none
+    write(tmp, "proc/7/cgroup", "0::/user/terminal.scope\n")?
+    write(tmp, "cgroup/user/terminal.scope/memory.stat", "anon 5\nshmem 1\n")?
+    assert skep.queue.ram_used(sources(tmp), job(7)) == none
+    write(tmp, "proc/7/cgroup", "0::/user/skep-7-1.scope\n")?
+    write(tmp, "cgroup/user/skep-7-1.scope/memory.stat", "anon 4096\nfile 9999\nanon_thp 77\nshmem 1024\n")?
+    assert skep.queue.ram_used(sources(tmp), job(7)) == skep.Bytes.kib(5)
+}
