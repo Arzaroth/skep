@@ -106,8 +106,13 @@ pub fn duration(text: str) -> u64 fails { BadSetting } {
     fail BadSetting.Wrong { why: "`${text}` is not a duration, write it like 90s, 30m, 2h or 7d" }
 }
 
+/// The file without the mark some editors start it with, which the package refuses.
+pub fn toml_of(file: str) -> toml.Value fails { toml.Error } {
+    toml.parse(if file.starts_with("\u{feff}") { file[3..file.len] } else { file })?
+}
+
 fn from_text(file: str) -> Settings fails { BadSetting } {
-    let read = toml.parse(file) catch { toml.Error { line, msg, .. } => fail BadSetting.Wrong { why: "line ${line}: ${msg}" } }
+    let read = toml_of(file) catch { toml.Error { line, msg, .. } => fail BadSetting.Wrong { why: "line ${line}: ${msg}" } }
     let all = usual()
     for table in values(Value { name: "", value: read }, true)? {
         for value in values(table, false)? {

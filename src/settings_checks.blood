@@ -77,6 +77,8 @@ pub fn a_mistake_in_the_file_is_an_error_that_names_it(tmp: std.r#test.TempDir) 
         std.sys.write_text("${tmp.path()}/config.toml", text)?
         assert said(tmp) == wanted
     }
+    std.sys.write_text("${tmp.path()}/config.toml", "\u{feff}[keep_free]\nram = \"6G\"\n")?
+    assert said(tmp) == "6 GiB"
     std.sys.write_text("${tmp.path()}/config.toml", "[jobs]\n\nram =")?
     assert said(tmp).starts_with("line 3: ")
     std.sys.Fs.write("${tmp.path()}/config.toml", [0xffu8])?
