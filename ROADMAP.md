@@ -16,9 +16,9 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
 - [x] Hold a job to what it asked for with a systemd scope and `MemoryMax`.
 - [x] `skep queue` lists what runs and what waits, with the reason.
 - [x] A skill that tells agents to run heavy commands through skep.
-- [ ] `skep reserve` keeps the machine, or part of it, for its owner. Running
+- [x] `skep reserve` keeps the machine, or part of it, for its owner. Running
       jobs finish and waiting ones stay queued. A reservation ends on its own
-      after a set time, so that a forgotten one does not block the agents.
+      after a set time.
 - [x] Let small jobs start while a large one waits. After 10 minutes the large
       one holds its place, unless ending jobs would not make room for it.
 - [ ] Say what holds the memory when a job waits: the largest processes, and the

@@ -34,6 +34,10 @@ $ skep queue
 A small job may start before a large one that waits. After 10 minutes the large
 one holds its place, unless its memory is held by something other than a job.
 
+`skep reserve --for 2h` keeps the machine for you: running jobs finish and the rest
+waits. Add `--ram`, `--vram` or `--cpus` to keep only a part. `skep release` ends it
+early.
+
 `skep sizes` shows how much RAM past commands used and what to ask for next time.
 `run` also says so when a size is far off.
 

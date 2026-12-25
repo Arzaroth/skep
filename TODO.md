@@ -6,9 +6,6 @@ done.
 
 ## Settle first
 
-- [ ] Reserve: whether the 4 GiB of RAM, 512 MiB of GPU memory and 20 GiB of disk
-      suit every machine or need a setting. Settle it with `skep reserve`, which
-      changes the same amounts.
 - [ ] Hook: whether one should catch heavy commands that bypass skep. First
       count in real transcripts how often agents skip the skill.
 - [ ] Swap: whether a machine that already swaps heavily should admit jobs.

@@ -28,6 +28,9 @@ Jobs start in the order they arrived, as long as they fit:
 GPU memory and disk are waited for, not enforced. A job without `--cpus` may use
 every thread.
 
+While its owner keeps the machine, no job starts, see the
+[reservation](fits.md#reservation).
+
 A size that could never fit is refused at once. A job that waits is a process
 that waits, so stopping it takes it out of the queue. There is no daemon.
 

@@ -68,4 +68,6 @@ Any other code is the command's own.
 
 - Do not run the command without skep because the queue is long. After a second
   75, tell the user which job holds the memory and since when.
+- Never use `skep reserve` or `skep release`. They belong to the owner of the
+  machine. Wait, or do other work, while it is reserved.
 - Do not stop a job you did not start. `skep queue` lists the jobs of every agent.

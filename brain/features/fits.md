@@ -6,7 +6,8 @@ A resource it does not ask for never blocks it, even when that one is full.
 - RAM is `MemAvailable`, which counts caches the kernel can drop.
 - GPU memory is the freest single card. A job cannot spread over two.
 - Disk is what an unprivileged user can still write under `--path`.
-- The reserve is 4 GiB of RAM, 512 MiB of GPU memory and 20 GiB of disk.
+- The reserve is 4 GiB of RAM, 512 MiB of GPU memory and 20 GiB of disk, unless
+  the settings say otherwise.
 
 A machine without `nvidia-smi` has no GPU. If the tool is there and fails, or
 prints something unreadable, the command fails with 2.
@@ -14,9 +15,30 @@ prints something unreadable, the command fails with 2.
 The answer describes one moment. Two callers can both be told that a job fits,
 which is why [`skep run`](run.md) counts what it already admitted.
 
+## Settings
+
+`$XDG_CONFIG_HOME/skep/config.toml` is optional:
+
+```toml
+[keep_free]
+ram = "4G"
+vram = "512M"
+disk = "20G"
+```
+
+An unknown name or a size without a unit is an error, for `skep run` too.
+
+## Reservation
+
+`skep reserve --for 2h` keeps the whole machine for its owner. Running jobs finish
+and waiting ones stay queued. With `--ram`, `--vram` or `--cpus` it keeps only that
+much, on top of the reserve. It ends by itself, on `skep release` or when the
+machine restarts. A new reservation replaces the one before.
+
 ## Sources
 
 - [src/admission.rs](../../src/admission.rs) `shortfalls`, `KEEP_FREE`
+- [src/settings.rs](../../src/settings.rs) `KeepFree`, `Reservation`, `kept`
 - [src/machine.rs](../../src/machine.rs) `Machine::read`
 - [src/bytes.rs](../../src/bytes.rs)
 - [src/cli.rs](../../src/cli.rs)
