@@ -1,0 +1,9 @@
+namespace skep.machine
+
+pub fn time_spent_waiting_for_a_disk_is_idle() {
+    let before = times("cpu  10 1 5 70 14 0 0 0 9 9\ncpu0 1")
+    assert before == .Some(Times { busy: 16, all: 100 })
+    for text in ["cpu  1 2 x 4 5", "cpu  1 2", "intr 5", ""] { assert times(text) is .None }
+    assert share(Times { busy: 16, all: 100 }, Times { busy: 46, all: 140 }) == 0.75
+    assert share(Times { busy: 16, all: 100 }, Times { busy: 16, all: 100 }) == 0.0
+}

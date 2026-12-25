@@ -1,7 +1,19 @@
 namespace skep
 
-pub fn run() needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out("${Bytes.gib(8)} ${Bytes.gib(8).as_option()}\n")?
+pub fn describe(sources: Sources, folder: str) -> str needs { std.sys.Fs, std.sys.Process, skep.machine.Disks } fails { skep.store.BadFile } {
+    let memory = skep.machine.memory(sources)?
+    let text = "CPU   ${skep.room.threads(skep.machine.threads(sources)?.len()).replace("processor ", "")}\n"
+    text = "${text}RAM   ${memory.free} free of ${memory.total}\n"
+    text = "${text}Disk  ${skep.machine.Disks.space(folder)?.free} free\n"
+    let gpus = skep.machine.gpus(sources)?
+    for gpu in gpus { text = "${text}GPU   ${gpu.vram_free} free of ${gpu.vram_total} (${gpu.name})\n" }
+    text
 }
 
-pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } { run()? }
+pub fn run() needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, skep.machine.Disks } fails { skep.store.BadFile, std.sys.IoError } {
+    std.sys.Stdio.write_out(describe(Sources {}, ".")?)?
+}
+
+pub fn main() needs { std.sys.Host } fails { skep.store.BadFile, std.sys.IoError } {
+    provide { skep.machine.Disks.Live, skep.machine.LibcDisks } { run()? }
+}

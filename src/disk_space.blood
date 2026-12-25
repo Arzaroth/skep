@@ -1,0 +1,35 @@
+namespace skep.machine
+
+@derive(Copy, Eq)
+pub struct Space { total: skep.Bytes, free: skep.Bytes }
+
+pub service Disks {
+    fn space(folder: str) -> Space fails { skep.store.BadFile };
+}
+
+/// The layout of `struct statvfs` on 64-bit Linux.
+@repr(C)
+@derive(Copy)
+pub struct Statvfs { block: u64, fragment: u64, blocks: u64, free: u64, available: u64, rest: [u64; 9] }
+
+pub extern service LibcDisks {
+    fn statvfs(path: std.ffi.CStr, mut into: Statvfs) -> i32 fails { std.os.Errno } = "statvfs";
+}
+
+pub layer Disks.Live: Disks needs { LibcDisks } {
+    fn space(folder: str) -> Space fails { skep.store.BadFile } {
+        let found = Statvfs { block: 0, fragment: 0, blocks: 0, free: 0, available: 0, rest: [0; 9] }
+        try {
+            provide { std.mem.Arena } {
+                let _ = LibcDisks.statvfs(std.ffi.CStr.from_str(folder)?, mut found)?
+            }
+        } catch {
+            std.os.Errno { code } => fail skep.store.BadFile.Unusable { path: folder.clone(), why: "its free space cannot be read (error ${code})" },
+            std.Malformed { .. } => fail skep.store.BadFile.Unusable { path: folder.clone(), why: "it is not a path" },
+        }
+        Space {
+            total: skep.Bytes { count: std.u64.saturating_mul(found.blocks, found.fragment) },
+            free: skep.Bytes { count: std.u64.saturating_mul(found.available, found.fragment) },
+        }
+    }
+}

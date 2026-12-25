@@ -1,0 +1,180 @@
+namespace skep.machine
+
+pub struct Gpu { id: str, name: str, vram_total: skep.Bytes, vram_free: skep.Bytes }
+
+@derive(Copy, Eq)
+pub struct Memory { total: skep.Bytes, free: skep.Bytes }
+
+fn unusable(path: str, why: str) -> skep.store.BadFile { .Unusable { path: path.clone(), why: why.clone() } }
+
+fn read(path: str) -> str needs { std.sys.Fs } fails { skep.store.BadFile } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, .. } => fail unusable(path, "${kind}"),
+        std.Malformed { .. } => fail unusable(path, "it is not text"),
+    }
+}
+
+fn number(text: str) -> Option<u64> {
+    let count = std.num.parse_u64(text) catch { _ => return .None }
+    .Some(count)
+}
+
+pub fn memory(sources: skep.Sources) -> Memory needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let text = read(sources.meminfo)?
+    let .Some(total) = kilobytes(text, "MemTotal:") else { fail unusable(sources.meminfo, "no memory totals") }
+    let .Some(free) = kilobytes(text, "MemAvailable:") else { fail unusable(sources.meminfo, "no memory totals") }
+    Memory { total, free }
+}
+
+fn kilobytes(text: str, name: str) -> Option<skep.Bytes> {
+    for line in std.text.lines(text) {
+        if line.starts_with(name) {
+            if !line.ends_with(" kB") { return .None }
+            let .Some(count) = number(std.text.trim(line[name.len..line.len - 3])) else { return .None }
+            return .Some(skep.Bytes.kib(count))
+        }
+    }
+    .None
+}
+
+/// The processor threads that skep may use, from a list like `0-3,8`.
+pub fn threads(sources: skep.Sources) -> std.Vec<u64> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let path = "${sources.processes}/self/status"
+    let found = std.Vec.new<u64>()
+    for line in std.text.lines(read(path)?) {
+        if line.starts_with("Cpus_allowed_list:") {
+            for part in std.text.split(std.text.trim(line[18..line.len]), ",") {
+                let ends = std.text.split(part, "-")
+                let .Some(first) = number(ends[0]) else { fail unusable(path, "no list of processor threads") }
+                let .Some(last) = number(ends[ends.len() - 1]) else { fail unusable(path, "no list of processor threads") }
+                for thread in first..std.u64.saturating_add(last, 1) { found.push(thread) }
+            }
+        }
+    }
+    if found.len() == 0 { fail unusable(path, "no list of processor threads") }
+    found
+}
+
+pub fn gpus(sources: skep.Sources) -> std.Vec<Gpu> needs { std.sys.Process } fails { skep.store.BadFile } {
+    let found = std.Vec.new<Gpu>()
+    for line in std.text.lines(ask_nvidia(sources, "--query-gpu=memory.total,memory.free,uuid,name")?) {
+        let .Some(gpu) = gpu(line) else { fail unusable(sources.nvidia_smi, "cannot read `${line}`") }
+        found.push(move gpu)
+    }
+    found
+}
+
+fn gpu(line: str) -> Option<Gpu> {
+    let fields = std.text.splitn(line, ",", 4)
+    if fields.len() < 4 { return .None }
+    let .Some(total) = number(std.text.trim(fields[0])) else { return .None }
+    let .Some(free) = number(std.text.trim(fields[1])) else { return .None }
+    .Some(Gpu { id: std.text.trim(fields[2]), name: std.text.trim(fields[3]), vram_total: skep.Bytes.mib(total), vram_free: skep.Bytes.mib(free) })
+}
+
+@derive(Copy, Eq)
+pub struct Holding { pid: u32, vram: skep.Bytes }
+
+pub fn vram_by_process(sources: skep.Sources) -> std.Vec<Holding> needs { std.sys.Process } fails { skep.store.BadFile } {
+    let found = std.Vec.new<Holding>()
+    for line in std.text.lines(ask_nvidia(sources, "--query-compute-apps=pid,used_memory")?) {
+        let pair = std.text.split_once(line, ",") catch { std.NotFound { .. } => continue }
+        let pid = std.num.parse_u32(pair.before) catch { _ => continue }
+        if number(std.text.trim(pair.after)) is .Some(used) { found.push(Holding { pid, vram: skep.Bytes.mib(used) }) }
+    }
+    found
+}
+
+/// A machine without `nvidia-smi` has no card. One where it fails cannot be read.
+fn ask_nvidia(sources: skep.Sources, query: str) -> str needs { std.sys.Process } fails { skep.store.BadFile } {
+    let command = std.sys.command(sources.nvidia_smi)
+    std.sys.arg(mut command, query)
+    std.sys.arg(mut command, "--format=csv,noheader,nounits")
+    let output = std.sys.Process.run_status(command) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return "",
+        std.sys.IoError { kind, .. } => fail unusable(sources.nvidia_smi, "${kind}"),
+    }
+    if output.status is .Code { code: 0 } { return output.stdout.clone() }
+    fail unusable(sources.nvidia_smi, "it failed with ${output.status}")
+}
+
+/// One mounted disk. Something without a device, like a network share, is named after its folder.
+fn mount(line: str) -> Option<skep.queue.Disk> {
+    let halves = std.text.split_once(line, " - ") catch { std.NotFound { .. } => return .None }
+    let left = std.text.split(halves.before, " ")
+    let right = std.text.split(halves.after, " ")
+    if left.len() < 5 || right.len() < 2 { return .None }
+    let folder = left[4].replace("\\040", " ").replace("\\011", "\t").replace("\\012", "\n").replace("\\134", "\\")
+    let device = if right[1].starts_with("/") { right[1].clone() } else { folder.clone() }
+    .Some(skep.queue.Disk { device, folder })
+}
+
+fn mounts(sources: skep.Sources) -> std.Vec<skep.queue.Disk> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let found = std.Vec.new<skep.queue.Disk>()
+    for line in std.text.lines(read(sources.mounts)?) { if mount(line) is .Some(disk) { found.push(disk.clone()) } }
+    found
+}
+
+pub struct ReadDisk { disk: skep.queue.Disk, space: Option<Space>, error: str }
+
+/// Every disk of 8 GiB or more, and those that cannot be read, in the order of their devices.
+pub fn disks(sources: skep.Sources) -> std.Vec<ReadDisk> needs { std.sys.Fs, Disks } fails { skep.store.BadFile } {
+    let shortest = std.Vec.new<skep.queue.Disk>()
+    for mount in mounts(sources)? {
+        if !mount.device.starts_with("/dev/") { continue }
+        let is_new = true
+        for i in 0..shortest.len() {
+            if shortest[i].device == mount.device {
+                is_new = false
+                if mount.folder.len < shortest[i].folder.len { shortest[i] = mount.clone() }
+            }
+        }
+        if is_new { shortest.push(mount.clone()) }
+    }
+    shortest.sort_by({ one, other => std.Ord.cmp(one.device, other.device) })
+    let found = std.Vec.new<ReadDisk>()
+    for disk in shortest {
+        try {
+            let space = Disks.space(disk.folder)?
+            if space.total >= skep.Bytes.gib(8) { found.push(ReadDisk { disk: disk.clone(), space: .Some(space), error: "" }) }
+        } catch { skep.store.BadFile.Unusable { why, .. } => found.push(ReadDisk { disk: disk.clone(), space: .None, error: why }) }
+    }
+    found
+}
+
+fn holds(folder: str, path: str) -> bool { folder == "/" || path == folder || path.starts_with("${folder}/") }
+
+pub fn disk_of(sources: skep.Sources, folder: str) -> skep.queue.Disk needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let path = std.sys.Fs.resolve(folder) catch { std.sys.IoError { kind, .. } => fail unusable(folder, "${kind}") }
+    let best: Option<skep.queue.Disk> = .None
+    for mount in mounts(sources)? {
+        let is_deeper = if best is .Some(known) { mount.folder.len >= known.folder.len } else { true }
+        if holds(mount.folder, path) && is_deeper { best = .Some(mount.clone()) }
+    }
+    let .Some(disk) = best else { fail unusable(path, "no disk holds it") }
+    disk
+}
+
+@derive(Copy, Eq)
+struct Times { busy: u64, all: u64 }
+
+/// Time spent waiting for a disk counts as idle.
+fn times(text: str) -> Option<Times> {
+    let lines = std.text.lines(text)
+    if lines.len() == 0 || !lines[0].starts_with("cpu ") { return .None }
+    let fields = std.text.split_whitespace(lines[0])
+    if fields.len() < 6 { return .None }
+    let all: u64 = 0
+    let idle: u64 = 0
+    for i in 1..std.num.min(fields.len(), 9) {
+        let .Some(time) = number(fields[i]) else { return .None }
+        all = std.u64.saturating_add(all, time)
+        if i == 4 || i == 5 { idle = std.u64.saturating_add(idle, time) }
+    }
+    .Some(Times { busy: all - idle, all })
+}
+
+fn share(before: Times, after: Times) -> f64 {
+    let all = std.u64.saturating_sub(after.all, before.all)
+    std.u64.saturating_sub(after.busy, before.busy).to_f64() / (if all == 0 { 1.0 } else { all.to_f64() })
+}

@@ -2,8 +2,8 @@ namespace skep.covered
 
 /// Runs the checks as a program, since `blood test` builds without line information. It links the
 /// real program without running it, so that code no check reaches still counts.
-pub fn main() needs { std.sys.Host } fails { skep.BadSize, skep.store.BadFile, std.sys.IoError, std.Malformed } {
-    if std.os.args().len() > 0 { return skep.run()? }
+fn checks() needs { std.sys.Host, skep.machine.LibcDisks } fails { skep.BadSize, skep.store.BadFile, std.sys.IoError, std.Malformed } {
+    if std.os.args().len() > 0 { provide { skep.machine.Disks.Live } { return skep.run()? } }
     skep.checks.reads_sizes_in_binary_units()?
     skep.checks.refuses_what_could_be_misread()?
     skep.checks.prints_the_largest_unit_that_fits()?
@@ -21,7 +21,8 @@ pub fn main() needs { std.sys.Host } fails { skep.BadSize, skep.store.BadFile, s
     skep.checks.times_are_short()
     skep.checks.processor_threads_are_shared_out()
     skep.checks.a_job_that_runs_alone_waits_for_the_others_and_holds_them()
-    for number in 0..6 {
+    skep.machine.time_spent_waiting_for_a_disk_is_idle()
+    for number in 0..13 {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         match number {
@@ -30,7 +31,18 @@ pub fn main() needs { std.sys.Host } fails { skep.BadSize, skep.store.BadFile, s
             2 => skep.checks.keeps_every_field_of_a_job(tmp)?,
             3 => skep.checks.a_refused_change_leaves_the_queue_alone(tmp)?,
             4 => skep.checks.an_unusable_queue_is_an_error_and_not_an_empty_one(tmp)?,
-            _ => skep.checks.reads_what_a_job_uses_from_its_own_group(tmp)?,
+            5 => skep.checks.reads_what_a_job_uses_from_its_own_group(tmp)?,
+            6 => skep.checks.memory_counts_what_can_be_reclaimed_as_free(tmp)?,
+            7 => skep.checks.threads_are_those_skep_may_use(tmp)?,
+            8 => skep.checks.a_card_that_cannot_be_read_is_an_error_and_not_a_free_one(tmp)?,
+            9 => skep.checks.a_folder_is_on_the_deepest_disk_that_holds_it(tmp)?,
+            10 => skep.checks.the_space_of_a_real_folder_can_be_read(tmp)?,
+            11 => skep.checks.the_summary_shows_every_reading(tmp)?,
+            _ => provide { skep.checks.SomeDisks } { skep.checks.a_disk_is_named_after_its_shortest_folder(tmp)? },
         }
     }
+}
+
+pub fn main() needs { std.sys.Host } fails { skep.BadSize, skep.store.BadFile, std.sys.IoError, std.Malformed } {
+    provide { skep.machine.LibcDisks } { checks()? }
 }

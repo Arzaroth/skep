@@ -1,1 +1,1 @@
-Package { name: "skep", entry: "skep.main" }
+Package { name: "skep", entry: "skep.main", ffi: .Some { value: Ffi { symbols: ["statvfs"] } } }

@@ -1,0 +1,59 @@
+namespace skep
+
+test "memory counts what can be reclaimed as free" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.memory_counts_what_can_be_reclaimed_as_free(tmp)?
+    }
+}
+
+test "threads are those skep may use" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.threads_are_those_skep_may_use(tmp)?
+    }
+}
+
+test "a card that cannot be read is an error and not a free one" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_card_that_cannot_be_read_is_an_error_and_not_a_free_one(tmp)?
+    }
+}
+
+test "a disk is named after its shortest folder" {
+    provide { std.sys.Host, skep.checks.SomeDisks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_disk_is_named_after_its_shortest_folder(tmp)?
+    }
+}
+
+test "a folder is on the deepest disk that holds it" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_folder_is_on_the_deepest_disk_that_holds_it(tmp)?
+    }
+}
+
+test "the space of a real folder can be read" {
+    provide { std.sys.Host, skep.machine.LibcDisks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.the_space_of_a_real_folder_can_be_read(tmp)?
+    }
+}
+
+test "the summary shows every reading" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.the_summary_shows_every_reading(tmp)?
+    }
+}
+
+test "time spent waiting for a disk is idle" { skep.machine.time_spent_waiting_for_a_disk_is_idle() }

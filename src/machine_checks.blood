@@ -1,0 +1,123 @@
+namespace skep.checks
+
+/// `/data` cannot be read, `/boot` is small and the others have 5 GiB of 100 GiB free.
+pub layer SomeDisks: skep.machine.Disks {
+    fn space(folder: str) -> skep.machine.Space fails { skep.store.BadFile } {
+        if folder == "/data" { fail skep.store.BadFile.Unusable { path: "/data", why: "denied" } }
+        if folder == "/boot" { return skep.machine.Space { total: skep.Bytes.gib(1), free: skep.Bytes.gib(1) } }
+        skep.machine.Space { total: skep.Bytes.gib(100), free: skep.Bytes.gib(5) }
+    }
+}
+
+fn synthetic(tmp: std.r#test.TempDir) -> skep.Sources {
+    let at = tmp.path()
+    skep.Sources { meminfo: "${at}/meminfo", mounts: "${at}/mounts", processes: "${at}/proc", nvidia_smi: "${at}/nvidia-smi" }
+}
+
+
+pub fn memory_counts_what_can_be_reclaimed_as_free(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { std.sys.IoError, skep.store.BadFile } {
+    write(tmp, "meminfo", "MemTotal:       64000000 kB\nMemFree:          100000 kB\nMemAvailable:    2900000 kB\n")?
+    assert skep.machine.memory(synthetic(tmp))? == skep.machine.Memory { total: skep.Bytes.kib(64000000), free: skep.Bytes.kib(2900000) }
+    for text in ["MemTotal: 64 kB\n", "MemTotal: 64\nMemAvailable: 2 kB\n", "MemTotal: x kB\nMemAvailable: 2 kB\n", ""] {
+        write(tmp, "meminfo", text)?
+        let said = try { "${skep.machine.memory(synthetic(tmp))?.free}" } catch { skep.store.BadFile.Unusable { why, .. } => why }
+        assert said == "no memory totals"
+    }
+    let said = try { "${skep.machine.memory(skep.Sources { meminfo: "/nonexistent/meminfo" })?.free}" } catch { skep.store.BadFile.Unusable { path, .. } => path }
+    assert said == "/nonexistent/meminfo"
+    std.sys.Fs.write("${tmp.path()}/meminfo", [0xffu8])?
+    let said = try { "${skep.machine.memory(synthetic(tmp))?.free}" } catch { skep.store.BadFile.Unusable { why, .. } => why }
+    assert said == "it is not text"
+}
+
+pub fn threads_are_those_skep_may_use(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { std.sys.IoError, skep.store.BadFile } {
+    write(tmp, "proc/self/status", "Name:\tskep\nCpus_allowed:\tff\nCpus_allowed_list:\t0-2,8\n")?
+    let all = ""
+    for thread in skep.machine.threads(synthetic(tmp))? { all = "${all}${thread} " }
+    assert all == "0 1 2 8 "
+    for text in ["Name: skep\n", "Cpus_allowed_list:\tx\n", "Cpus_allowed_list:\t1-x\n"] {
+        write(tmp, "proc/self/status", text)?
+        let said = try { "${skep.machine.threads(synthetic(tmp))?.len()}" } catch { skep.store.BadFile.Unusable { why, .. } => why }
+        assert said == "no list of processor threads"
+    }
+}
+
+fn allow(tmp: std.r#test.TempDir, mode: str) needs { std.sys.Process } fails { std.sys.IoError } {
+    let command = std.sys.command("chmod")
+    std.sys.arg(mut command, mode)
+    std.sys.arg(mut command, "${tmp.path()}/nvidia-smi")
+    assert std.sys.Process.run_status(command)?.status is .Code { code: 0 }
+}
+
+fn card(tmp: std.r#test.TempDir, script: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    write(tmp, "nvidia-smi", "#!/bin/sh\n${script}\n")?
+    allow(tmp, "755")?
+}
+
+fn cards(tmp: std.r#test.TempDir) -> str needs { std.sys.Process } {
+    try {
+        let all = ""
+        for gpu in skep.machine.gpus(synthetic(tmp))? { all = "${all}${gpu.id}, ${gpu.name}, ${gpu.vram_free} of ${gpu.vram_total};" }
+        all
+    } catch { skep.store.BadFile.Unusable { why, .. } => why }
+}
+
+pub fn a_card_that_cannot_be_read_is_an_error_and_not_a_free_one(tmp: std.r#test.TempDir) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, skep.store.BadFile } {
+    assert cards(tmp) == ""
+    card(tmp, "echo '16376, 543, GPU-1, Card, 16 GB'")?
+    assert cards(tmp) == "GPU-1, Card, 16 GB, 543 MiB of 16 GiB;"
+    for line in ["[N/A], [N/A], GPU-1, Card", "16376, [N/A], GPU-1, Card", "16376, 543, GPU-1"] {
+        card(tmp, "echo '${line}'")?
+        assert cards(tmp) == "cannot read `${line}`"
+    }
+    card(tmp, "exit 9")?
+    assert cards(tmp).starts_with("it failed with ")
+    allow(tmp, "644")?
+    assert cards(tmp) != "" && !cards(tmp).starts_with("it failed with ")
+    card(tmp, "printf '7, 100\\nnonsense\\nx, 1\\n8, [N/A]\\n'")?
+    let found = skep.machine.vram_by_process(synthetic(tmp))?
+    assert found.len() == 1 && found[0] == skep.machine.Holding { pid: 7, vram: skep.Bytes.mib(100) }
+}
+
+pub fn a_disk_is_named_after_its_shortest_folder(tmp: std.r#test.TempDir) needs { std.sys.Fs, skep.machine.Disks } fails { std.sys.IoError, skep.store.BadFile } {
+    write(tmp, "mounts", "1 0 0:1 / /home rw - btrfs /dev/sda rw\n1 0 0:1 / / rw - btrfs /dev/sda rw\n1 0 0:1 / /data rw - ext4 /dev/sdc rw\n1 0 0:1 / /boot rw - vfat /dev/sdb rw\n1 0 0:1 / /tmp rw - tmpfs tmpfs rw\nnonsense\n1 - x\n")?
+    let all = ""
+    for one in skep.machine.disks(synthetic(tmp))? { all = "${all}${one.disk.folder} ${if one.space is .Some(space) { "${space.free}" } else { one.error.clone() }};" }
+    assert all == "/ 5 GiB;/data denied;"
+}
+
+pub fn a_folder_is_on_the_deepest_disk_that_holds_it(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { std.sys.IoError, skep.store.BadFile } {
+    let base = std.sys.Fs.resolve(tmp.path())?
+    std.sys.Fs.make_dir_all("${base}/my home/x")?
+    std.sys.Fs.make_dir_all("${base}/my homes")?
+    write(tmp, "mounts", "1 0 0:1 / / rw - btrfs /dev/sda rw\n30 1 0:26 /@home ${base}/my\\040home rw shared:2 - btrfs /dev/mapper/home rw\n")?
+    assert skep.machine.disk_of(synthetic(tmp), "${base}/my home/x")? == skep.queue.Disk { device: "/dev/mapper/home", folder: "${base}/my home" }
+    assert skep.machine.disk_of(synthetic(tmp), "${base}/my homes")?.device == "/dev/sda"
+    write(tmp, "mounts", "31 1 0:27 / / rw - overlay overlay rw\n")?
+    assert skep.machine.disk_of(synthetic(tmp), base)?.device == "/"
+    write(tmp, "mounts", "")?
+    for folder in [base, "/nonexistent"] {
+        let said = try { skep.machine.disk_of(synthetic(tmp), folder)?.device } catch { skep.store.BadFile.Unusable { path, why } => "${path}: ${why}" }
+        assert said.starts_with("${folder}: ")
+    }
+}
+
+pub fn the_space_of_a_real_folder_can_be_read(tmp: std.r#test.TempDir) needs { skep.machine.LibcDisks } fails { skep.store.BadFile } {
+    provide { skep.machine.Disks.Live } {
+        let space = skep.machine.Disks.space(tmp.path())?
+        assert space.total.count > 0 && space.free <= space.total
+        for folder in ["/nonexistent", "/\0"] {
+            let said = try { "${skep.machine.Disks.space(folder)?.free}" } catch { skep.store.BadFile.Unusable { path, .. } => path }
+            assert said == folder
+        }
+    }
+}
+
+pub fn the_summary_shows_every_reading(tmp: std.r#test.TempDir) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, skep.store.BadFile } {
+    write(tmp, "meminfo", "MemTotal: 67108864 kB\nMemAvailable: 3145728 kB\n")?
+    write(tmp, "proc/self/status", "Cpus_allowed_list:\t0-3\n")?
+    card(tmp, "echo '16384, 2048, GPU-1, Card'")?
+    provide { SomeDisks } {
+        assert skep.describe(synthetic(tmp), "/")? == "CPU   4 threads\nRAM   3 GiB free of 64 GiB\nDisk  5 GiB free\nGPU   2 GiB free of 16 GiB (Card)\n"
+    }
+}
