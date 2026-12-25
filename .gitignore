@@ -4,3 +4,5 @@ __pycache__/
 .env*
 *.log
 *.profraw
+/web/node_modules/
+/web/dist/

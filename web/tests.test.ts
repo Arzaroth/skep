@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cellSize, line, parts, places, share, short, size, span } from "./src/lib/comb.js";
+import { cellSize, line, parts, places, share, short, size, span } from "./src/lib/comb.ts";
 
 const GIB = 2 ** 30;
 

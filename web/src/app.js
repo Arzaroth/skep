@@ -1,4 +1,6 @@
-import { cellSize, hexagon, line, parts, places, share, short, size, span } from "/comb.js";
+import { cellSize, hexagon, line, parts, places, share, short, size, span } from "./lib/comb.ts";
+
+import "./app.css";
 
 const REFRESH = 5000;
 const LATE = 60;

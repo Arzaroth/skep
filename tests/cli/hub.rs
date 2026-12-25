@@ -381,7 +381,6 @@ fn the_page_comes_with_all_it_needs() {
     };
     let kinds = [
         ("/app.js", "text/javascript"),
-        ("/comb.js", "text/javascript"),
         ("/app.css", "text/css"),
         ("/icon.svg", "image/svg+xml"),
         ("/familjen-grotesk.woff2", "font/woff2"),
@@ -391,10 +390,7 @@ fn the_page_comes_with_all_it_needs() {
         let answer = load(path);
         assert!(answer.starts_with("HTTP/1.1 200"), "{path}");
         assert!(answer.contains(&format!("Content-Type: {kind}")), "{path}");
-        assert!(
-            sources.contains(&format!("\"{path}\"")),
-            "{path} is not used"
-        );
+        assert!(sources.contains(path), "{path} is not used");
     }
     assert!(!sources.contains("innerHTML"));
 }

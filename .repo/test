@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
-node --test web/page.test.mjs
+(cd web && npm ci --no-fund --no-audit --ignore-scripts && npm test)
 exec cargo llvm-cov --locked --fail-under-lines 98

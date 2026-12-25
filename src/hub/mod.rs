@@ -401,20 +401,19 @@ fn is_about_jobs(path: &str) -> bool {
     path == "/api/work" || path == "/api/jobs" || path.starts_with("/api/jobs/")
 }
 
+macro_rules! built {
+    ($name:literal) => {
+        include_bytes!(concat!(env!("OUT_DIR"), "/page/", $name))
+    };
+}
+
 fn page(path: &str) -> Answer {
     match path {
-        "/" => Answer::file("text/html", include_bytes!("../../web/index.html")),
-        "/app.js" => Answer::file("text/javascript", include_bytes!("../../web/src/app.js")),
-        "/comb.js" => Answer::file(
-            "text/javascript",
-            include_bytes!("../../web/src/lib/comb.js"),
-        ),
-        "/app.css" => Answer::file("text/css", include_bytes!("../../web/src/app.css")),
+        "/" => Answer::file("text/html", built!("index.html")),
+        "/app.js" => Answer::file("text/javascript", built!("app.js")),
+        "/app.css" => Answer::file("text/css", built!("app.css")),
         "/icon.svg" => Answer::file("image/svg+xml", include_bytes!("../../icon.svg")),
-        "/familjen-grotesk.woff2" => Answer::file(
-            "font/woff2",
-            include_bytes!("../../web/public/familjen-grotesk.woff2"),
-        ),
+        "/familjen-grotesk.woff2" => Answer::file("font/woff2", built!("familjen-grotesk.woff2")),
         _ => Answer::refused(404, "there is nothing here"),
     }
 }

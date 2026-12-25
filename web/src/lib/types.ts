@@ -1,0 +1,86 @@
+export interface Card { name: string; total: number; free: number }
+export interface Disk { folder: string; total: number; free: number; error: string | null }
+export interface Held { name: string; ram: number }
+export interface Reserved { until: number; whole: boolean; ram: number; vram: number; cpus: number }
+export interface Job {
+  pid: number;
+  program: string;
+  folder: string;
+  state: string;
+  since: number | null;
+  ram: number;
+  ram_used: number;
+  why: string;
+}
+export interface Ended {
+  program: string;
+  project: string;
+  at: number;
+  seconds: number;
+  asked: number;
+  peak: number;
+  killed: boolean;
+}
+export interface Place { folder: string; what: string; size: number; used: number }
+export interface Storage { places: Place[]; error: string | null; read_at: number }
+export interface Tool<Value> { read_at: number; error: string | null; value: Value | null }
+
+export interface QuotaWindow {
+  label: string;
+  value: string;
+  fraction: number | null;
+  marker: number | null;
+  reset: string | null;
+  tooltip?: string;
+}
+export interface QuotaRow {
+  label: string;
+  plan_label: string | null;
+  stale: boolean;
+  stale_reason: string | null;
+  overview: QuotaWindow[];
+  cost: { today_usd: number | null; monthly_usd: number | null } | null;
+}
+export interface TokenGauge { rows: QuotaRow[]; errors: { display: string }[] }
+export interface Login { name: string; label: string | null; provider: string; active: boolean }
+export interface Remuda { credentials: Login[] }
+export interface Kiln {
+  models: { id: string; loaded: boolean }[];
+  services: Record<string, { running?: boolean; health?: string }>;
+}
+export interface Tools { TokenGauge?: Tool<TokenGauge>; Remuda?: Tool<Remuda>; Kiln?: Tool<Kiln> }
+
+export interface Report {
+  error: string | null;
+  threads: number;
+  processor: number;
+  ram_total: number;
+  ram_free: number;
+  ram_kept: number;
+  disk_kept: number;
+  cards: Card[];
+  disks: Disk[];
+  held: Held[];
+  reserved: Reserved | null;
+  jobs: Job[];
+  ended: Ended[];
+  tools: Tools;
+  storage: Storage | null;
+}
+export interface Point { ram: number; processor: number; vram: number }
+export interface Machine { name: string; seen: number; report: Report | null; peak: Point | null }
+export interface Alert { title: string; detail: string; since: number; is_urgent: boolean }
+export interface State { now: number; machines: Machine[]; attention: Alert[] }
+export interface History { start: number; end: number; points: (Point | null)[] }
+export interface Difference {
+  agent: string;
+  item: string | null;
+  what: "missing" | "extra" | "differs" | "unreadable";
+  parts: { name: string; found: string | null; wanted: string | null }[];
+  lines: string[];
+}
+export interface Setups {
+  baseline: string | null;
+  baseline_at: number | null;
+  machines: Record<string, { at: number; differences: Difference[] }>;
+}
