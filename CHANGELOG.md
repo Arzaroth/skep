@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-26
+
 - skep is now written in [Blood](https://github.com/anomalyco/blood) instead of Rust. The
   commands and the files are the same, and machines and hubs of both versions work
   together. The program is a third smaller, and `skep storage` is faster.
