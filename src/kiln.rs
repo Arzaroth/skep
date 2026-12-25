@@ -1,6 +1,5 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
-    process::Command,
     time::{Duration, Instant},
 };
 
@@ -12,12 +11,10 @@ use crate::{
     machine::{Sources, vram_by_process},
     room::Reason,
     settings::Settings,
+    tools::ask,
 };
 
 const LOOK_EVERY: u32 = 10;
-const ANSWER_WITHIN: &str = "20";
-const NOT_FOUND: i32 = 127;
-const TOO_LATE: i32 = 124;
 const IDLE_SHARE: f64 = 0.05;
 
 #[derive(Deserialize)]
@@ -131,7 +128,7 @@ impl<'a> Relief<'a> {
                 }
             }
             tell(&format!("unloading {id}, which was idle"));
-            ask(self.sources, &["unload", id])?.ok_or("it is no longer installed")?;
+            ask(&self.sources.kiln, &["unload", id])?.ok_or("it is no longer installed")?;
             self.quiet.remove(id);
             return Ok(());
         }
@@ -190,28 +187,10 @@ fn missing(reasons: &[Reason]) -> Option<(Bytes, Bytes)> {
 }
 
 fn loaded(sources: &Sources) -> Result<Vec<Model>, String> {
-    let Some(text) = ask(sources, &["list", "--json"])? else {
+    let Some(text) = ask(&sources.kiln, &["list", "--json"])? else {
         return Ok(Vec::new());
     };
     let listed: Listed = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     let models = listed.models.into_iter();
     Ok(models.filter(|model| model.loaded == Some(true)).collect())
-}
-
-fn ask(sources: &Sources, words: &[&str]) -> Result<Option<String>, String> {
-    let output = Command::new("timeout")
-        .arg(ANSWER_WITHIN)
-        .arg(&sources.kiln)
-        .args(words)
-        .output()
-        .map_err(|e| format!("timeout: {e}"))?;
-    match output.status.code() {
-        Some(0) => Ok(Some(String::from_utf8_lossy(&output.stdout).into_owned())),
-        Some(NOT_FOUND) => Ok(None),
-        Some(TOO_LATE) => Err(format!("no answer within {ANSWER_WITHIN} seconds")),
-        _ => {
-            let said = String::from_utf8_lossy(&output.stderr);
-            Err(format!("{} {}", output.status, said.trim()))
-        }
-    }
 }

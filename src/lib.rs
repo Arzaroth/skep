@@ -14,4 +14,5 @@ pub mod run;
 pub mod settings;
 pub mod sizes;
 pub mod store;
+pub mod tools;
 pub mod update;
