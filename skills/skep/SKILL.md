@@ -14,7 +14,8 @@ description: >-
 
 Several agents work on this machine at once. `skep run` waits until a command
 fits, then runs it with the RAM it asked for and no more. If `command -v skep`
-finds nothing, run the command as usual.
+finds nothing, run the command as usual. Do not install it yourself: its owner gets
+it from https://github.com/Arzaroth/skep/releases, where each binary has a checksum.
 
 ```sh
 skep run --ram 6G --cpus 8 --max-wait 30m -- cargo build --release

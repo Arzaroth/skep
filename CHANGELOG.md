@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The skill says where the `skep` program comes from.
+
 ## 0.1.0 - 2026-12-25
 
 - `skep machine` reports free RAM, disk and GPU memory.
