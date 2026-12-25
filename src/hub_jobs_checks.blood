@@ -1,0 +1,108 @@
+namespace skep.checks
+
+const WORKER: str = "{\"threads\":8,\"ram_total\":34359738368,\"ram_free\":21474836480,\"ram_kept\":4294967296,\"takes\":{\"projects\":[\"*\"],\"known\":{\"example.com/me/app\":[\"abc\"]}}}";
+const ORDER: str = "{\"on\":\"any\",\"snapshot\":{\"project\":\"example.com/me/app\"},\"command\":[\"true\"],\"ram\":1024}";
+
+/// A new job of `me`, which is on its way to `tower` when `with_code`.
+fn new_job(port: u16, me: str, with_code: bool) -> str needs { std.sys.Net } {
+    let opened = call(port, "POST /api/jobs", bearer(me), ORDER)
+    assert opened.status == "200" && opened.body.contains("\"machine\":\"tower\",\"known\":[\"abc\"]")
+    let id = std.text.split(opened.body, "\"")[3].clone()
+    if with_code { assert call(port, "POST /api/jobs/${id}/code", bearer(me), "CODE").body == "{}" }
+    id
+}
+
+fn is_gone(answer: Heard) -> bool { answer.status == "404" && answer.body == "{\"error\":\"the hub no longer has this job\"}" }
+
+pub fn a_job_goes_from_one_machine_to_another(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
+    let folder = "${tmp.path()}/state/skep/hub"
+    with_hub(tmp, 20000000, 100, { port, tower, leaf =>
+        let me = skep.auth.add_machine(folder, "me", false) ?? ""
+        assert call(port, "POST /api/jobs", bearer(me), ORDER).body == "{\"error\":\"the hub knows no machine named any\"}"
+        assert call(port, "POST /api/report", bearer(tower), WORKER).status == "200" && call(port, "POST /api/jobs", bearer(leaf), ORDER).status == "403"
+        assert call(port, "POST /api/jobs", bearer(me), "[").status == "400" && call(port, "POST /api/jobs", bearer(me), " ".repeat(262145)).status == "413"
+        let id = new_job(port, me, false)
+        let job = "/api/jobs/${id}"
+        assert call(port, "GET /api/work", bearer(tower)).body == "null"
+        assert is_gone(call(port, "POST ${job}/code", bearer(tower), "x")) && call(port, "POST ${job}/code", bearer(me), "CODE").status == "200"
+        assert is_gone(call(port, "POST ${job}/code", bearer(me), "x"))
+        let work = call(port, "GET /api/work", bearer(tower)).body
+        assert work.contains("\"id\":\"${id}\",\"from\":\"me\",\"on\":\"tower\"")
+        assert is_gone(call(port, "GET ${job}/code", bearer(me))) && call(port, "GET ${job}/code", bearer(tower)).body == "CODE"
+        for (at, status) in [("0", "200"), ("0", "200"), ("9", "409")] { assert call(port, "POST ${job}/log?at=${at}", bearer(tower), "abc").status == status }
+        assert is_gone(call(port, "POST ${job}/log?at=3", bearer(me), "x")) && is_gone(call(port, "GET ${job}/log?from=0", bearer(tower)))
+        assert call(port, "GET ${job}/log?from=1", bearer(me)).body == "bc" && call(port, "GET ${job}/log?from=3", bearer(me)).body == ""
+        assert is_gone(call(port, "POST ${job}/files", bearer(me), "x")) && call(port, "POST ${job}/files", bearer(tower), "FILES").status == "200"
+        assert is_gone(call(port, "GET ${job}/files", bearer(tower))) && call(port, "GET ${job}/files", bearer(me)).body == "FILES"
+        assert call(port, "POST ${job}/log?end=1", bearer(tower), "d").status == "200" && is_gone(call(port, "POST ${job}/log?at=4", bearer(tower), "x"))
+        assert call(port, "GET ${job}/nothing", bearer(me)).body == "{\"error\":\"there is nothing here\"}"
+        assert call(port, "POST ${job}/stop", bearer(tower)).status == "200" && call(port, "GET ${job}/log", bearer(me)).body == "abcd"
+        assert call(port, "POST ${job}/stop", bearer(me)).status == "200" && is_gone(call(port, "GET ${job}/log", bearer(me)))
+        assert !(std.sys.Fs.exists("${folder}/jobs/${id}") ?? true)
+    })?
+}
+
+pub fn a_job_ends_when_a_side_goes_silent(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
+    let folder = "${tmp.path()}/state/skep/hub"
+    with_hub(tmp, 20000000, 3, { port, tower, _leaf =>
+        let me = skep.auth.add_machine(folder, "me", false) ?? ""
+        assert call(port, "POST /api/report", bearer(tower), WORKER).status == "200"
+        let id = new_job(port, me, true)
+        for _ in 0..2 { assert call(port, "GET /api/work", bearer(tower)).body.contains(id) }
+        assert call(port, "POST /api/jobs/${id}/log?at=0", bearer(tower), "x").status == "200" && call(port, "GET /api/work", bearer(tower)).body == "null"
+        let end = ""
+        for _ in 0..20 { if end == "" { end = call(port, "GET /api/jobs/${id}/log?from=1", bearer(me)).body } }
+        assert end.contains("tower stopped answering")
+        for _ in 0..4 { assert call(port, "GET /api/work", bearer(tower)).body == "null" }
+        assert is_gone(call(port, "GET /api/jobs/${id}/log", bearer(me)))
+
+        let endless = new_job(port, me, true)
+        assert call(port, "GET /api/work", bearer(tower)).body.contains(endless)
+        for status in ["200", "413", "404"] { assert call(port, "POST /api/jobs/${endless}/log", bearer(tower), "four").status == status }
+        assert call(port, "GET /api/jobs/${endless}/log?from=4", bearer(me)).body.contains("stopped, its output is too long")
+    })?
+}
+
+pub fn a_hub_that_cannot_keep_a_job_says_so(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
+    let folder = "${tmp.path()}/state/skep/hub"
+    with_hub(tmp, 1000000000, 100, { port, tower, _leaf =>
+        assert call(port, "POST /api/report", bearer(tower), WORKER).status == "200"
+        let taken = new_job(port, tower, true)
+        assert call(port, "GET /api/work", bearer(tower)).body.contains(taken) && call(port, "POST /api/jobs/${taken}/log", bearer(tower), "x").status == "200"
+        let sending = new_job(port, tower, false)
+        std.sys.Fs.remove_tree("${folder}/jobs") ?? ()
+        write(tmp, "state/skep/hub/jobs", "") ?? ()
+        for (what, body) in [
+            ("POST /api/jobs", ORDER), ("POST /api/jobs/${sending}/code", "x"), ("GET /api/jobs/${taken}/code", ""), ("POST /api/jobs/${taken}/log", "x"),
+            ("GET /api/jobs/${taken}/log", ""), ("POST /api/jobs/${taken}/files", "x"),
+        ] {
+            let answer = call(port, what, bearer(tower), body)
+            assert answer.status == "500" && answer.body.contains("error")
+        }
+    })?
+}
+
+/// The choice between `large` and `small`, whose report has this text in place of another.
+fn choice(on: str, asked: str, known: str, changed: str) -> str {
+    let order = "{\"on\":\"${on}\",\"snapshot\":{\"project\":\"example.com/me/app\"}${asked}}"
+    let small = WORKER.replace("21474836480", "8589934592").replace(known, changed)
+    let seen = "{\"large\":{\"at\":1000,\"report\":${WORKER}},\"small\":{\"at\":1000,\"report\":${small}}}"
+    try { skep.hub_jobs.choose(std.json.decode<skep.orders.Order>(order)?, std.json.decode<std.Map<str, skep.attention.Seen>>(seen)?, 1010)? } catch { skep.run.Refused { why } => why, std.json.Bad { .. } => "not json" }
+}
+
+const TWO: str = ",\"ram\":2147483648";
+const FREE: str = "\"ram_free\":8589934592";
+const PROJECTS: str = "\"projects\":[\"*\"]";
+
+pub fn the_machine_with_the_most_room_is_chosen() {
+    for (on, asked, known, changed, wanted) in [
+        ("any", TWO, "-", "", "large"), ("small", TWO, "-", "", "small"), ("any", TWO, FREE, "\"ram_free\":32212254720,\"jobs\":[{\"state\":\"waiting\"}]", "large"),
+        ("any", ",\"ram\":26843545600", FREE, "\"ram_free\":22548578304", "small"),
+        ("small", ",\"cpus\":9", "-", "", "small gives a job 8 processor threads at most"), ("small", ",\"vram\":1", "-", "", "small has 0 KiB of VRAM for jobs"),
+        ("small", ",\"ram\":31138512896", "-", "", "small has 28 GiB of RAM for jobs"), ("small", TWO, PROJECTS, "\"projects\":[]", "small does not take jobs of example.com/me/app"),
+        ("small", TWO, "\"takes\"", "\"other\"", "small takes no jobs"), ("small", TWO, FREE, "\"error\":\"no meminfo\"", "small fails to read itself: no meminfo"),
+        ("small", TWO, PROJECTS, "${PROJECTS},\"ram\":1073741824", "small gives a job 1 GiB of RAM at most"),
+        ("any", ",\"cpus\":9", "-", "", "large gives a job 8 processor threads at most, small gives a job 8 processor threads at most"),
+        ("other", TWO, "-", "", "the hub knows no machine named other"),
+    ] { assert choice(on, asked, known, changed) == wanted }
+}

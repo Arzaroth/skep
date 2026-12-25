@@ -1,0 +1,57 @@
+namespace skep
+
+test "only who is known is answered" {
+    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.only_who_is_known_is_answered(tmp)?
+    }
+}
+
+test "a request is read however it is sent" {
+    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_request_is_read_however_it_is_sent(tmp)?
+    }
+}
+
+test "what machines tell is shown" {
+    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.what_machines_tell_is_shown(tmp)?
+    }
+}
+
+test "what lasts is told once" {
+    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.what_lasts_is_told_once(tmp)?
+    }
+}
+
+test "a hub knows its owner and its machines" {
+    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_hub_knows_its_owner_and_its_machines(tmp)?
+    }
+}
+
+test "thirty days are kept" {
+    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.thirty_days_are_kept(tmp)?
+    }
+}
+
+test "a hub is served until it is stopped" {
+    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_hub_is_served_until_it_is_stopped(tmp)?
+    }
+}
