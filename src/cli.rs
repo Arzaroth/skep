@@ -1,4 +1,11 @@
-use std::{env, ffi::OsString, io, path::PathBuf, process::Command, time::Duration};
+use std::{
+    env,
+    ffi::OsString,
+    fs, io,
+    path::{Path, PathBuf},
+    process::Command,
+    time::Duration,
+};
 
 use clap::{Parser, Subcommand};
 use serde_json::json;
@@ -10,11 +17,12 @@ use crate::{
     enter::{enter, follow, watch},
     holders::{self, holders},
     hub::{Hub, jobs::Order, notify::test, serve},
-    machine::{Asked, Machine, Sources},
+    machine::{Asked, Machine, Sources, named},
     remote::{self, Screen},
     room::{age, explain, left, threads},
     run::{Listed, RUN_FAILED, Request, Start, list, now, start},
     sandbox::Sandbox,
+    search::{Answer, Question, Said, search},
     settings::{Reservation, duration, kept, reservation, reserve},
     setups::{self, Compared},
     sizes::{Size, known, runs},
@@ -137,6 +145,26 @@ pub enum Action {
         /// Show what differs inside each file
         #[arg(long)]
         lines: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Search what was said to coding agents on this machine
+    Search {
+        /// Words that must all be there. Quote words that belong together
+        #[arg(required = true)]
+        words: Vec<String>,
+        /// Projects to search, by a name from `[search.apart]`, or `other`
+        #[arg(long = "in")]
+        space: Option<String>,
+        /// Only projects in this folder
+        #[arg(long)]
+        folder: Option<PathBuf>,
+        /// Only the last while, like 12h or 30d
+        #[arg(long, value_parser = duration)]
+        since: Option<Duration>,
+        /// Sessions to show, newest first
+        #[arg(long, default_value_t = 10)]
+        most: usize,
         #[arg(long)]
         json: bool,
     },
@@ -400,6 +428,33 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
             }
             Ok(said(drift(&compared, *lines)))
         }
+        Action::Search {
+            words,
+            space,
+            folder,
+            since,
+            most,
+            json,
+        } => {
+            let named = |path: &PathBuf| fs::canonicalize(path).map_err(|e| named(path, e));
+            let folder = folder.as_ref().map(named).transpose()?;
+            let question = Question {
+                words,
+                space: space.as_deref(),
+                folder: folder.as_deref(),
+                since: since.map(|since| now().saturating_sub(since.as_secs())),
+                most: *most,
+            };
+            let here = env::current_dir().unwrap_or_default();
+            let answer = search(sources, &here, &question, tell)?;
+            let text = if *json {
+                json!(answer).to_string()
+            } else {
+                describe_found(&answer, sources)
+            };
+            let code = u8::from(answer.found.is_empty());
+            Ok(Outcome::Reply { text, code })
+        }
         Action::Hub { command } => Ok(hub(command, sources, tell)?),
         Action::Join { url } => {
             let token = (sources.secret)("Token of this machine", Asked::Once)?;
@@ -498,6 +553,38 @@ fn drift(compared: &Compared, lines: bool) -> String {
     let read = age(now().saturating_sub(at));
     let differences = setups::describe(&mine.differences, lines);
     format!("compared with {baseline}, read {read} ago\n{differences}")
+}
+
+fn describe_found(answer: &Answer, sources: &Sources) -> String {
+    let within = answer.space.as_deref().map(|space| match space {
+        "other" => "projects that are not kept apart".to_owned(),
+        name => format!("{name} projects"),
+    });
+    if answer.found.is_empty() {
+        let within = within.map_or(String::new(), |within| format!(" in {within}"));
+        return format!("nothing was found{within}");
+    }
+    let home = sources.home.clone().unwrap_or_default();
+    let mut lines: Vec<_> = within.iter().map(|one| format!("only {one}\n")).collect();
+    for found in &answer.found {
+        let age = age(now().saturating_sub(found.at));
+        let folder = match Path::new(&found.folder).strip_prefix(&home) {
+            Ok(rest) => format!("~/{}", rest.display()),
+            Err(_) => found.folder.clone(),
+        };
+        let count = match found.matches {
+            1 => "1 match".into(),
+            count => format!("{count} matches"),
+        };
+        lines.push(format!("{age} ago, {} in {folder}, {count}", found.agent));
+        for Said { who, text } in &found.shown {
+            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let text = text.replace(char::is_control, "?");
+            lines.push(format!("  {who}: {text}"));
+        }
+        lines.push(format!("  {}\n", found.resume()));
+    }
+    lines.join("\n").trim_end().to_owned()
 }
 
 fn describe_places(places: &[Place]) -> String {

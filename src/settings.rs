@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     fs,
     io::ErrorKind,
     path::{Path, PathBuf},
@@ -26,6 +27,13 @@ pub struct Settings {
     pub storage: Storage,
     pub jobs: Jobs,
     pub setups: Setups,
+    pub search: Search,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Search {
+    pub apart: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -118,14 +126,14 @@ fn time<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Duration>, D::Error
 }
 
 pub fn duration(text: &str) -> Result<Duration, String> {
-    let units = [('s', 1), ('m', 60), ('h', 3600)];
+    let units = [('s', 1), ('m', 60), ('h', 3600), ('d', 86400)];
     units
         .iter()
         .find_map(|(unit, seconds)| {
             let count: u64 = text.strip_suffix(*unit)?.parse().ok()?;
             count.checked_mul(*seconds).map(Duration::from_secs)
         })
-        .ok_or_else(|| format!("`{text}` is not a duration, write it like 90s, 30m or 2h"))
+        .ok_or_else(|| format!("`{text}` is not a duration, write it like 90s, 30m, 2h or 7d"))
 }
 
 pub fn at_home(sources: &Sources, path: &Path) -> PathBuf {

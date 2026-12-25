@@ -4,6 +4,8 @@ mod hub;
 mod mac;
 #[path = "cli/remote.rs"]
 mod remote;
+#[path = "cli/search.rs"]
+mod search;
 #[path = "cli/setups.rs"]
 mod setups;
 #[path = "cli/storage.rs"]
