@@ -7,6 +7,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use rustix::fs::{Access, access};
 use serde::Serialize;
 
 use crate::{
@@ -14,6 +15,7 @@ use crate::{
     bytes::Bytes,
     machine::{Gpu, INSIDE_JOB, Sources, gpus, largest, memory},
     queue::{Job, ram_used, short_for, started, update},
+    sizes,
 };
 
 pub struct Request<'a> {
@@ -39,6 +41,7 @@ pub fn start(
     if request.ram == Bytes(0) {
         return Err("--ram must be more than 0".into());
     }
+    find(&request.command[0], &sources.path)?;
     refuse_the_impossible(request, sources)?;
 
     let pid = process::id();
@@ -54,7 +57,18 @@ pub fn start(
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned(),
+        command: Some(fingerprint(request.command)),
+        watcher: None,
+        ended: false,
     };
+    match sizes::of(sources, &job) {
+        Ok(size) => {
+            if let Some(advice) = size.and_then(|size| size.advice(job.ram)) {
+                tell(&advice);
+            }
+        }
+        Err(error) => tell(&format!("no advice on the size: {error}")),
+    }
     update(sources, |jobs| {
         jobs.push(job.clone());
         Ok(())
@@ -92,6 +106,31 @@ pub fn start(
         job.ram
     ));
     Ok(Start::Ready(held(&job, request.command, sources)))
+}
+
+fn fingerprint(words: &[OsString]) -> u64 {
+    const FNV_START: u64 = 0xcbf2_9ce4_8422_2325;
+    const FNV_PRIME: u64 = 0x100_0000_01b3;
+    let bytes = words.iter().flat_map(|word| {
+        let end = std::iter::once(&0);
+        word.as_encoded_bytes().iter().chain(end)
+    });
+    bytes.fold(FNV_START, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(FNV_PRIME)
+    })
+}
+
+fn find(word: &OsString, path: &OsString) -> Result<(), String> {
+    let runs = |file: &Path| file.is_file() && access(file, Access::EXEC_OK).is_ok();
+    let found = if word.as_encoded_bytes().contains(&b'/') {
+        runs(Path::new(word))
+    } else {
+        env::split_paths(path).any(|folder| runs(&folder.join(word)))
+    };
+    let shown = word.to_string_lossy();
+    found
+        .then_some(())
+        .ok_or_else(|| format!("`{shown}` is not a command that can run here"))
 }
 
 fn refuse_the_impossible(request: &Request, sources: &Sources) -> Result<(), String> {
@@ -208,13 +247,27 @@ fn held(job: &Job, words: &[OsString], sources: &Sources) -> Command {
             "--property=OOMPolicy=continue",
         ])
         .arg("--")
+        .arg(&sources.program)
+        .args(["__enter", "--"])
         .args(words)
         .env(INSIDE_JOB, job.unit());
     command
 }
 
-fn command(words: &[OsString]) -> Command {
+pub fn command(words: &[OsString]) -> Command {
     let mut command = Command::new(&words[0]);
     command.args(&words[1..]);
     command
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_keeps_its_fingerprint_across_versions() {
+        let print = |words: &[&str]| fingerprint(&words.iter().map(Into::into).collect::<Vec<_>>());
+        assert_eq!(print(&["make"]), 0xce2a_1ea5_04b1_77bd);
+        assert_ne!(print(&["make", "ab"]), print(&["make", "a", "b"]));
+    }
 }

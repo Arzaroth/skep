@@ -6,8 +6,10 @@ use serde_json::json;
 use crate::{
     admission::{Amounts, KEEP_FREE, shortfalls},
     bytes::Bytes,
+    enter::{enter, follow, watch},
     machine::{Machine, Sources},
     run::{Listed, Request, Start, explain, list, now, start},
+    sizes::{Size, known, runs},
 };
 
 #[derive(Parser)]
@@ -60,6 +62,20 @@ pub enum Action {
         #[arg(long)]
         json: bool,
     },
+    /// Show how much RAM past jobs used and what to ask for next time
+    Sizes {
+        #[arg(long)]
+        json: bool,
+    },
+    #[command(name = "__enter", hide = true)]
+    Enter {
+        #[arg(last = true, required = true)]
+        command: Vec<OsString>,
+    },
+    #[command(name = "__watch", hide = true)]
+    Watch { pid: u32 },
+    #[command(name = "__follow", hide = true)]
+    Follow { job: String },
 }
 
 pub enum Outcome {
@@ -157,7 +173,47 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
             };
             Ok(Outcome::Reply { text, code: 0 })
         }
+        Action::Sizes { json } => {
+            let sizes = known(sources)?;
+            let text = if *json {
+                let row = |size: &Size| json!({ "size": size, "suggestion": size.suggestion() });
+                json!(sizes.iter().map(row).collect::<Vec<_>>()).to_string()
+            } else if sizes.is_empty() {
+                "no job has ended yet".to_owned()
+            } else {
+                let now = now();
+                let lines: Vec<_> = sizes.iter().map(|size| usual(size, now)).collect();
+                lines.join("\n")
+            };
+            Ok(Outcome::Reply { text, code: 0 })
+        }
+        Action::Enter { command } => Ok(Outcome::Become(enter(sources, command, tell))),
+        Action::Watch { pid } => Ok(silent(watch(sources, *pid)?)),
+        Action::Follow { job } => Ok(silent(follow(sources, job)?)),
     }
+}
+
+fn silent((): ()) -> Outcome {
+    Outcome::Reply {
+        text: String::new(),
+        code: 0,
+    }
+}
+
+fn usual(size: &Size, now: u64) -> String {
+    let ended = size.runs.first().map_or(now, |run| run.ended);
+    let killed = size
+        .killed_at()
+        .map_or(String::new(), |at| format!(", killed at {at}"));
+    let place = format!("{} in {}", size.program, size.project.display());
+    format!(
+        "{:>4} ago  {}: {} at most in {}{killed}, try --ram {}",
+        age(now.saturating_sub(ended)),
+        place.replace(char::is_control, "?"),
+        size.peak(),
+        runs(size.runs.len()),
+        size.suggestion().as_option()
+    )
 }
 
 fn duration(text: &str) -> Result<Duration, String> {
@@ -173,8 +229,14 @@ fn duration(text: &str) -> Result<Duration, String> {
 
 fn line(listed: &Listed, now: u64) -> String {
     let job = &listed.job;
-    let state = if job.running { "running" } else { "waiting" };
-    let detail = if job.running {
+    let state = match (job.running, job.ended) {
+        (true, true) => "ended  ",
+        (true, false) => "running",
+        _ => "waiting",
+    };
+    let detail = if job.ended {
+        format!("{} still used by what it left running", listed.ram_used)
+    } else if job.running {
         let mut detail = format!("{} used of {} of RAM", listed.ram_used, job.ram);
         if job.vram > Bytes(0) {
             detail += &format!(", {} of VRAM", job.vram);

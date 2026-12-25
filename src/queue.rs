@@ -24,6 +24,16 @@ pub struct Job {
     pub program: String,
     #[serde(default = "unknown")]
     pub folder: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watcher: Option<(u32, u64)>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ended: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 fn unknown() -> String {
@@ -61,7 +71,7 @@ pub fn short_for(
     used: impl Fn(&Job) -> Bytes,
 ) -> Vec<Shortfall> {
     let mut once_jobs_end = free;
-    for running in jobs.iter().filter(|other| other.running) {
+    for running in jobs.iter().filter(|other| other.running && !other.ended) {
         let used = used(running);
         once_jobs_end.ram = once_jobs_end.ram.plus(used);
         once_jobs_end.vram = once_jobs_end.vram.plus(running.vram);
@@ -90,7 +100,11 @@ pub fn update<T>(
     change: impl FnOnce(&mut Vec<Job>) -> Result<T, String>,
 ) -> Result<T, String> {
     store::update(&folder(sources)?, "jobs", |jobs: &mut Vec<Job>| {
-        jobs.retain(|job| started(sources, job.pid) == Some(job.started));
+        let lives = |(pid, at)| started(sources, pid) == Some(at);
+        jobs.retain_mut(|job| {
+            job.ended = !lives((job.pid, job.started));
+            !job.ended || job.watcher.is_some_and(lives)
+        });
         change(jobs)
     })
 }
@@ -109,23 +123,26 @@ pub fn started(sources: &Sources, pid: u32) -> Option<u64> {
     fields.nth(18)?.parse().ok()
 }
 
+pub fn group(sources: &Sources, job: &Job) -> Option<PathBuf> {
+    let pid = job.watcher.map_or(job.pid, |(pid, _)| pid);
+    let groups = fs::read_to_string(sources.processes.join(format!("{pid}/cgroup"))).ok()?;
+    let group = groups.lines().find_map(|line| line.strip_prefix("0::/"))?;
+    group
+        .ends_with(&job.unit())
+        .then(|| sources.cgroups.join(group))
+}
+
 pub fn ram_used(sources: &Sources, job: &Job) -> Bytes {
     let read = || {
-        let groups = sources.processes.join(format!("{}/cgroup", job.pid));
-        let groups = fs::read_to_string(groups).ok()?;
-        let group = groups.lines().find_map(|line| line.strip_prefix("0::/"))?;
-        if !group.ends_with(&job.unit()) {
-            return None;
-        }
-        let stat = fs::read_to_string(sources.cgroups.join(group).join("memory.stat")).ok()?;
-        let field = |name| {
-            stat.lines()
-                .find_map(|line| line.strip_prefix(name)?.trim().parse().ok())
-                .map(Bytes)
-        };
-        Some(field("anon ")?.plus(field("shmem ")?))
+        let stat = fs::read_to_string(group(sources, job)?.join("memory.stat")).ok()?;
+        Some(Bytes(field(&stat, "anon ")?).plus(Bytes(field(&stat, "shmem ")?)))
     };
     read().unwrap_or_default()
+}
+
+pub fn field(text: &str, name: &str) -> Option<u64> {
+    text.lines()
+        .find_map(|line| line.strip_prefix(name)?.trim().parse().ok())
 }
 
 #[cfg(test)]
@@ -148,6 +165,9 @@ mod tests {
             since: Some(0),
             program: "make".into(),
             folder: "/work".into(),
+            command: None,
+            watcher: None,
+            ended: false,
         }
     }
 
@@ -282,6 +302,26 @@ mod tests {
         .unwrap();
         let left = update(&sources, |jobs| Ok(jobs.clone())).unwrap();
         assert_eq!(left, all[..1]);
+    }
+
+    #[test]
+    fn a_job_whose_command_ended_counts_only_what_it_still_uses() {
+        let host = Host::new();
+        host.process(8, "S", 3);
+        let sources = host.sources();
+        let left = Job {
+            watcher: Some((8, 3)),
+            ..running(7, 15, 0)
+        };
+        update(&sources, |jobs| {
+            jobs.push(left);
+            Ok(())
+        })
+        .unwrap();
+        let mut jobs = update(&sources, |jobs| Ok(jobs.clone())).unwrap();
+        assert!(jobs[0].ended);
+        jobs.push(job(9, 14, 0));
+        assert!(short(&jobs, 0).is_empty());
     }
 
     #[test]

@@ -26,6 +26,16 @@ impl Bytes {
     pub const fn minus(self, other: Self) -> Self {
         Self(self.0.saturating_sub(other.0))
     }
+
+    pub fn as_option(self) -> String {
+        [(1u64 << 30, "G"), (1 << 20, "M"), (1 << 10, "K")]
+            .into_iter()
+            .find(|(unit, _)| self.0 >= *unit && self.0.is_multiple_of(*unit))
+            .map_or_else(
+                || format!("{}K", self.0.div_ceil(1 << 10)),
+                |(unit, name)| format!("{}{name}", self.0 / unit),
+            )
+    }
 }
 
 impl fmt::Display for Bytes {

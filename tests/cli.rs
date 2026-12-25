@@ -3,6 +3,7 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::Path,
     process::{self, Command},
+    thread,
     time::Duration,
 };
 
@@ -28,12 +29,24 @@ impl Host {
     fn new(smi: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("meminfo"), MEMINFO).unwrap();
-        let program = dir.path().join("nvidia-smi");
-        fs::write(&program, format!("#!/bin/sh\n{smi}\n")).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
         let host = Self(dir);
+        fs::create_dir(host.path().join("bin")).unwrap();
+        host.script("bin/make", "");
+        host.script("nvidia-smi", smi);
         host.process(process::id());
         host
+    }
+
+    fn script(&self, name: &str, text: &str) -> String {
+        let program = self.path().join(name);
+        let write = r#"printf '#!/bin/sh\n%s\n' "$1" > "$0" && chmod +x "$0""#;
+        let written = Command::new("sh")
+            .args(["-c", write])
+            .arg(&program)
+            .arg(text)
+            .status();
+        assert!(written.unwrap().success());
+        program.to_str().unwrap().to_owned()
     }
 
     fn uses(&self, pid: u32, bytes: u64) {
@@ -78,6 +91,9 @@ impl Host {
             processes: self.path().join("proc"),
             cgroups: self.path().join("cgroup"),
             runtime: Some(self.path().join("run")),
+            state: Some(self.path().join("state")),
+            program: "skep".into(),
+            path: self.path().join("bin").into(),
             inside_job: false,
             poll: Duration::from_millis(1),
         }
@@ -228,7 +244,8 @@ fn a_command_that_fits_starts_held_to_its_memory() {
     ] {
         assert!(words.iter().any(|word| word == option), "{words:?}");
     }
-    assert!(words.ends_with(&["--", "make", "-j", "$$"].map(String::from)));
+    let command = ["--", "skep", "__enter", "--", "make", "-j", "$$"];
+    assert!(words.ends_with(&command.map(String::from)));
     assert_eq!(
         said,
         ["running with at most 8 GiB of RAM, a process that goes over it is killed"]
@@ -389,7 +406,8 @@ fn a_waiting_job_survives_an_older_skep_rewriting_the_queue() {
 #[test]
 fn the_queue_keeps_the_arguments_of_a_command_to_itself() {
     let host = one_card();
-    let args = ["--ram", "1G", "--", "/opt/bin/deploy", "--token", "hunter2"];
+    let deploy = host.script("deploy", "");
+    let args = ["--ram", "1G", "--", &deploy, "--token", "hunter2"];
     host.run(&args, &mut |_| {}).unwrap();
     assert!(!host.queue().contains("hunter2"));
     let text = host.skep(&["queue"]).unwrap().text;
@@ -488,4 +506,173 @@ fn the_binary_becomes_the_command() {
     let output = skep(&["/nonexistent/command"]);
     assert_eq!(output.status.code(), Some(125));
     assert!(String::from_utf8_lossy(&output.stderr).contains("/nonexistent/command"));
+}
+
+#[test]
+fn a_command_that_does_not_exist_fails_before_it_waits() {
+    let host = one_card();
+    host.ram_free(1);
+    fs::write(host.path().join("bin/notes"), "").unwrap();
+    let folder = host.path().to_str().unwrap();
+    for word in ["cargoo", "notes", "/nonexistent/make", folder] {
+        let (code, text) = host
+            .run(&["--ram", "1G", "--", word], &mut |_| {})
+            .unwrap_err();
+        assert_eq!(code, 125);
+        assert_eq!(text, format!("`{word}` is not a command that can run here"));
+    }
+}
+
+#[test]
+fn a_job_leaves_the_size_it_reached_for_the_next_one() {
+    let host = one_card();
+    assert_eq!(host.skep(&["sizes"]).unwrap().text, "no job has ended yet");
+    let me = process::id();
+    host.process(42);
+    host.uses(42, 3 << 30);
+    fs::copy(
+        host.path().join("proc/42/cgroup"),
+        host.path().join(format!("proc/{me}/cgroup")),
+    )
+    .unwrap();
+    let group = host.path().join("cgroup/skep-42-7.scope");
+    fs::write(group.join("cgroup.procs"), format!("{me}\n43\n")).unwrap();
+    fs::write(group.join("memory.events"), "oom 0\noom_kill 0\n").unwrap();
+    let make = ["--ram", "8G", "--", "make"];
+    host.run(&make, &mut |_| {}).unwrap();
+    let mut job: serde_json::Value = serde_json::from_str(&host.queue()).unwrap();
+    job[0]["pid"] = 42.into();
+    let job = job[0].to_string();
+    host.queued("[]");
+    thread::scope(|scope| {
+        let following = scope.spawn(|| host.skep(&["__follow", &job]).unwrap());
+        thread::sleep(Duration::from_millis(30));
+        host.uses(42, 1 << 30);
+        fs::remove_dir_all(host.path().join("proc/42")).unwrap();
+        thread::sleep(Duration::from_millis(30));
+        let waited = !following.is_finished();
+        fs::write(group.join("cgroup.procs"), format!("{me}\n")).unwrap();
+        assert!(waited, "a process was left running");
+    });
+
+    let text = host.skep(&["sizes"]).unwrap().text;
+    assert!(text.starts_with("  0s ago  make in /"), "{text}");
+    assert!(
+        text.ends_with(": 3 GiB at most in 1 run, try --ram 3840M"),
+        "{text}"
+    );
+    let mut said = Vec::new();
+    host.run(&make, &mut |line| said.push(line.to_owned()))
+        .unwrap();
+    assert_eq!(
+        said[0],
+        "this command used 3 GiB at most in its last 1 run, --ram 3840M would do"
+    );
+    said.clear();
+    host.queued("[]");
+    let other = [&make[..], &["all"]].concat();
+    host.run(&other, &mut |line| said.push(line.to_owned()))
+        .unwrap();
+    assert_eq!(said.len(), 1, "{said:?}");
+
+    fs::write(group.join("memory.events"), "oom 1\noom_kill 1\n").unwrap();
+    host.skep(&["__follow", &job]).unwrap();
+    let text = host.skep(&["sizes"]).unwrap().text;
+    assert!(
+        text.ends_with("2 runs, killed at 8 GiB, try --ram 12G"),
+        "{text}"
+    );
+    let text = host.skep(&["sizes", "--json"]).unwrap().text;
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(value[0]["suggestion"], 12u64 << 30);
+    assert_eq!(value[0]["size"]["runs"][1]["peak"], 3u64 << 30);
+}
+
+#[test]
+fn unreadable_sizes_never_stop_a_job() {
+    let host = one_card();
+    fs::create_dir_all(host.path().join("state/skep")).unwrap();
+    fs::write(host.path().join("state/skep/sizes.json"), "[{").unwrap();
+    let mut said = Vec::new();
+    host.run(&["--ram", "1G", "--", "make"], &mut |line| {
+        said.push(line.to_owned())
+    })
+    .unwrap();
+    assert!(said[0].starts_with("no advice on the size: "), "{said:?}");
+    assert!(host.skep(&["sizes"]).unwrap_err().contains("sizes.json"));
+}
+
+#[test]
+fn the_queue_shows_what_an_ended_command_left_running() {
+    let host = one_card();
+    host.process(42);
+    host.process(43);
+    host.uses(42, 1 << 30);
+    fs::copy(
+        host.path().join("proc/42/cgroup"),
+        host.path().join("proc/43/cgroup"),
+    )
+    .unwrap();
+    fs::remove_dir_all(host.path().join("proc/42")).unwrap();
+    host.queued(
+        r#"[{"pid":42,"started":7,"ram":8589934592,"vram":0,"running":true,"watcher":[43,7]}]"#,
+    );
+    let text = host.skep(&["queue"]).unwrap().text;
+    assert_eq!(
+        text,
+        "42       ended       ?  ? in ?: 1 GiB still used by what it left running"
+    );
+}
+
+#[test]
+fn a_job_that_cannot_be_watched_still_runs() {
+    let host = one_card();
+    let mut said = Vec::new();
+    for (program, warned) in [
+        ("/bin/true", 0),
+        ("/bin/false", 1),
+        ("/nonexistent/skep", 2),
+    ] {
+        let sources = Sources {
+            program: program.into(),
+            ..host.sources()
+        };
+        let cli = Cli::try_parse_from(["skep", "__enter", "--", "make", "all"]).unwrap();
+        let mut tell = |line: &str| said.push(line.to_owned());
+        let Ok(Outcome::Become(command)) = run(&cli, &sources, &mut tell) else {
+            panic!("the command did not start");
+        };
+        assert_eq!(words(&command), ["make", "all"]);
+        assert_eq!(said.len(), warned);
+    }
+}
+
+#[test]
+fn the_binary_watches_the_job_it_becomes() {
+    let host = one_card();
+    fs::create_dir_all(host.path().join("run/skep")).unwrap();
+    let become_job = r#"
+        set -- $(cat /proc/$$/stat)
+        printf '[{"pid":%s,"started":%s,"ram":1,"vram":0,"running":true}]' $$ ${22} \
+            > "$XDG_RUNTIME_DIR/skep/jobs.json"
+        exec "$SKEP" __enter -- sh -c 'cat "$XDG_RUNTIME_DIR/skep/jobs.json"; exit 37'"#;
+    let shell = |script: &str| {
+        Command::new("sh")
+            .args(["-c", script])
+            .env("SKEP", env!("CARGO_BIN_EXE_skep"))
+            .env("XDG_RUNTIME_DIR", host.path().join("run"))
+            .env("XDG_STATE_HOME", host.path().join("state"))
+            .output()
+            .unwrap()
+    };
+    let output = shell(become_job);
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(37), "{output:?}");
+    assert!(said.contains(r#""watcher":["#), "{said}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+
+    let output = shell(r#"exec "$SKEP" __enter -- sh -c 'exit 38'"#);
+    assert_eq!(output.status.code(), Some(38));
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("cannot watch this job"), "{said}");
 }

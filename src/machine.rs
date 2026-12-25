@@ -1,5 +1,7 @@
 use std::{
-    env, fs,
+    env,
+    ffi::OsString,
+    fs,
     io::{Error, ErrorKind},
     path::{Path, PathBuf},
     process::Command,
@@ -35,6 +37,9 @@ pub struct Sources {
     pub processes: PathBuf,
     pub cgroups: PathBuf,
     pub runtime: Option<PathBuf>,
+    pub state: Option<PathBuf>,
+    pub program: PathBuf,
+    pub path: OsString,
     pub inside_job: bool,
     pub poll: Duration,
 }
@@ -48,6 +53,11 @@ impl Default for Sources {
             processes: "/proc".into(),
             cgroups: "/sys/fs/cgroup".into(),
             runtime: env::var_os("XDG_RUNTIME_DIR").map(Into::into),
+            state: env::var_os("XDG_STATE_HOME")
+                .map(PathBuf::from)
+                .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".local/state"))),
+            program: env::current_exe().unwrap_or_else(|_| "skep".into()),
+            path: env::var_os("PATH").unwrap_or_default(),
             inside_job: env::var_os(INSIDE_JOB).is_some(),
             poll: Duration::from_secs(1),
         }
