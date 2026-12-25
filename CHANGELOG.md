@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `skep run --on <machine>` runs a job on another machine of the hub, with the project as
+  it is here and the output as it comes. `--on any` picks one, `--bring` copies results
+  back.
+- A machine takes jobs only of the projects its owner names, and runs them in a sandbox
+  without network by default.
 - `skep storage` finds build output, packages and merged worktrees that take disk space.
   The page shows them for each machine.
 - `skep hub` collects what every machine reports and keeps 30 days of it. Machines

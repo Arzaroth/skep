@@ -57,13 +57,21 @@ file do not need skep.
 - A server holds its memory until it stops. Ask for little, and stop it once you
   are done with it.
 
+## Use another machine
+
+When a job never fits here or the queue is long, `skep run --on any --ram 8G -- <command>`
+runs it on another machine of the owner, if they set that up. The project goes along with
+its uncommitted changes. Add `--bring <path>` for each result you need, relative to the
+current folder. Ignored files, variables and input stay here, and the other machine may
+have no network. Do not send a command that deploys, or that needs a login.
+
 ## When it does not run
 
 | Exit code | What to do |
 |---|---|
 | 75 | It never started: there was no room in time. Run `skep queue` to see what it waits behind. Ask for less if the command can work with less, else wait once more. |
 | 137, or a compiler or worker reported as killed | It most likely went over its RAM. Retry once with half as much again, or with less parallelism. If that is killed too, report both sizes to the user. |
-| 125 | skep could not run it. The message on stderr says why. A size that never fits here must be lowered. |
+| 125 | skep could not run it. The message on stderr says why. With `--on`, run it here instead. A size that never fits here must be lowered. |
 
 Any other code is the command's own.
 

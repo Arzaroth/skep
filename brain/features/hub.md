@@ -17,7 +17,8 @@ holds the RAM, the reservation, the queue, and the jobs that ended in the last 2
 hours. It never holds the arguments of a job. Once a
 minute it also reads Remuda, TokenGauge and Kiln, and keeps only the fields the page
 needs, so no email address or token leaves the machine. Every six hours it looks for
-[folders worth cleaning](storage.md). A machine that cannot be read
+[folders worth cleaning](storage.md). It also says which
+projects the machine takes jobs of. A machine that cannot be read
 reports why instead.
 
 ## Page
@@ -36,6 +37,7 @@ to wait, up to five minutes.
 |---|---|
 | `POST /api/report` | takes a report, with the token of the machine |
 | `POST /api/login`, `POST /api/logout` | starts and ends a session |
+| `/api/jobs`, `/api/work` | carry [jobs to other machines](remote.md) |
 | `GET /api/state` | the last report of each machine, its peak in the last hour, and what needs attention |
 | `GET /api/history?machine=&hours=` | the peaks of a machine over time |
 

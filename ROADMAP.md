@@ -54,13 +54,13 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
 
 ## M2 - Jobs on other machines
 
-- [ ] Send a job to a machine that fits it, or pin it to one, and follow its
+- [x] Send a job to a machine that fits it, or pin it to one, and follow its
       output from where it was started.
-- [ ] Bring the right commit to the worker and the results back.
-      _Open: how uncommitted changes and build caches get there._
-- [ ] Limit what a job can reach on a machine that also serves something else:
+- [x] Bring the right commit to the worker, uncommitted work included, and the
+      results back. Build caches stay on the worker.
+- [x] Limit what a job can reach on a machine that also serves something else:
       its files, network, processor and disk as well as its RAM.
-- [ ] Choose which projects a machine accepts, so that work and personal code
+- [x] Choose which projects a machine accepts, so that work and personal code
       stay apart.
 - [ ] macOS as a worker. It has no systemd, so limits need another way.
 

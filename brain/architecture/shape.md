@@ -1,21 +1,20 @@
-# Shape (Planned)
+# Shape
 
-One binary with three roles. The agent reports to the
-[hub](../features/hub.md) but does not start jobs yet, see [M2](../../ROADMAP.md).
+One binary with three roles.
 
 - **Command line**: queues and runs a job, lists and reserves. The
   [queue](../features/run.md) is a file shared by the waiting commands, so it
   needs no agent.
-- **Agent**, on each machine: reports its queue, starts jobs sent from elsewhere
-  and reads local tools. It connects out to the hub, so those tools stay on
-  localhost.
-- **Hub**: keeps history, serves the page and picks a machine for a job. When it
+- **Agent**, on each machine: reports its queue, starts
+  [jobs sent from elsewhere](../features/remote.md) and reads local tools. It
+  connects out to the hub, so those tools stay on localhost.
+- **[Hub](../features/hub.md)**: keeps history, serves the page and picks a machine for a job. When it
   is down, each machine's own queue keeps working.
 
 | Subject | Owner | Read through |
 |---|---|---|
 | Queue, machines, storage | skep | |
-| Agent configuration, transcripts | skep | |
+| Agent configuration, transcripts (planned) | skep | |
 | Accounts and routing | Remuda | `remuda list --json` |
 | Tokens and quota forecast | TokenGauge | `tokengauge --json` |
 | Local models | Kiln | `kiln list --json` |

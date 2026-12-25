@@ -11,8 +11,6 @@ done.
 - [ ] Swap: whether a machine that already swaps heavily should admit jobs.
       Linux can report free memory while everything on it crawls. Compare
       `/proc/pressure/memory` with how jobs behave.
-- [ ] Other queues: look at hostler again before M2. It had no memory limits
-      when skep started.
 
 ## Fixes
 

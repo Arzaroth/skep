@@ -134,6 +134,30 @@ notify_url = "https://ntfy.example.com/skep"
 page_url = "https://skep.example.com"
 ```
 
+### Run a job on another machine
+
+```sh
+skep run --on tower --ram 8G --bring target/release/app -- cargo build --release
+skep run --on any --ram 8G -- cargo test
+```
+
+The project goes along as it is, with uncommitted changes and without ignored files. The
+output comes back as it is written, then the exit code. The machine keeps its own copy, so
+the next build there is warm.
+
+A machine takes no job until you name projects in its `~/.config/skep/config.toml`:
+
+```toml
+[jobs]
+projects = ["github.com/me/*"]        # named after their `origin`
+read = ["~/.cargo/bin", "~/.rustup"]  # tools the jobs may read
+network = true                        # off unless set
+```
+
+Jobs run in a sandbox. They do not see your files, keys, services or other processes, but
+with `network` they reach everything that machine reaches. This needs `bubblewrap` on the
+machine that runs the job.
+
 ## Coding agents
 
 The [skep skill](skills/skep/SKILL.md) tells them which commands to run through
