@@ -251,6 +251,30 @@ fn a_broken_reading_is_an_error_and_not_a_free_machine() {
 }
 
 #[test]
+fn the_binary_says_its_version_and_looks_for_a_newer_one() {
+    let host = one_card();
+    let now = env!("CARGO_PKG_VERSION");
+    let latest = format!(r#"echo '{{"tag_name":"v{now}"}}'"#);
+    host.script("bin/curl", &latest);
+    let says = |option: &str| {
+        let output = Command::new(program())
+            .arg(option)
+            .env(
+                "PATH",
+                format!("{}:/bin", host.path().join("bin").display()),
+            )
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(says("--version"), format!("skep {now}\n"));
+    for option in ["--check-update", "--update"] {
+        assert_eq!(says(option), format!("skep {now} is the newest version\n"));
+    }
+}
+
+#[test]
 fn the_binary_separates_a_refusal_from_a_mistake() {
     let skep = |args: &[&str]| {
         Command::new(program())
