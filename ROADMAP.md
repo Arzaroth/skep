@@ -44,7 +44,7 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
       reporting, memory or disk below the reserve, a job that waits too long or
       was killed. Every figure shows its age.
 - [x] Machines, each with its present use, its recent peak and its reservation.
-- [ ] Storage, with the reserve of each disk and the folders worth cleaning, such
+- [x] Storage, with the reserve of each disk and the folders worth cleaning, such
       as build output and worktrees that were merged.
 - [x] The queue of every machine, with what runs, what waits and why.
 - [x] Remuda for accounts and routing, TokenGauge for tokens and quota forecast,

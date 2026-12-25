@@ -63,10 +63,24 @@ threads, `--disk` waits for disk space and `--alone` runs it with no other job.
 
 `fits` exits with 0 when the job fits, 1 when it does not and 2 on an error.
 `queue` names the program of a job and never its arguments, which can hold
-secrets. `machine`, `fits`, `queue` and `sizes` take `--json`. Sizes are binary, so `8G` is 8 GiB.
+secrets. `machine`, `fits`, `queue`, `sizes` and `storage` take `--json`. Sizes are binary, so `8G` is 8 GiB.
 `--path` picks the folder whose disk counts.
 
 Linux only for now, and `run` needs systemd 254 or newer. NVIDIA cards are read through `nvidia-smi`.
+
+## Disk space
+
+`skep storage` lists build output, packages and worktrees whose work was merged, with
+their size and when they were last used. It deletes nothing.
+
+```console
+$ skep storage
+ 17.9 GiB  Merged worktree, used 12d ago: /home/me/repos/app.worktrees/fix/login
+  9.8 GiB  Rust build output, used 16h ago: /home/me/repos/app
+```
+
+It looks in `~/repos`, `~/projects`, `~/src` and `~/code`. Set `look_in` and `at_least`
+under `[storage]` in `~/.config/skep/config.toml` to change that.
 
 ## Several machines
 

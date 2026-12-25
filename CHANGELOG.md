@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `skep storage` finds build output, packages and merged worktrees that take disk space.
+  The page shows them for each machine.
 - `skep hub` collects what every machine reports and keeps 30 days of it. Machines
   link to it with `skep join` and report with `skep agent`.
 - The hub serves a page that opens on what needs attention. It draws the RAM of each

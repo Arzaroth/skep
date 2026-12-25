@@ -16,7 +16,8 @@ A report holds the readings of `skep machine`, the disks of 8 GiB or more, what
 holds the RAM, the reservation, the queue, and the jobs that ended in the last 24
 hours. It never holds the arguments of a job. Once a
 minute it also reads Remuda, TokenGauge and Kiln, and keeps only the fields the page
-needs, so no email address or token leaves the machine. A machine that cannot be read
+needs, so no email address or token leaves the machine. Every six hours it looks for
+[folders worth cleaning](storage.md). A machine that cannot be read
 reports why instead.
 
 ## Page

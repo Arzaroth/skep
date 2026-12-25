@@ -3,12 +3,13 @@ use std::fs;
 use clap::CommandFactory;
 use skep::cli::Cli;
 
-const PAGES: [&str; 5] = [
+const PAGES: [&str; 6] = [
     "README.md",
     "skills/skep/SKILL.md",
     "brain/features/run.md",
     "brain/features/fits.md",
     "brain/features/hub.md",
+    "brain/features/storage.md",
 ];
 
 fn commands(text: &str) -> Vec<String> {
