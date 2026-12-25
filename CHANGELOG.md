@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `skep hub` collects what every machine reports and keeps 30 days of it. Machines
+  link to it with `skep join` and report with `skep agent`.
 - The skill says where the `skep` program comes from.
 
 ## 0.1.0 - 2026-12-25

@@ -3,11 +3,12 @@ use std::fs;
 use clap::CommandFactory;
 use skep::cli::Cli;
 
-const PAGES: [&str; 4] = [
+const PAGES: [&str; 5] = [
     "README.md",
     "skills/skep/SKILL.md",
     "brain/features/run.md",
     "brain/features/fits.md",
+    "brain/features/hub.md",
 ];
 
 fn commands(text: &str) -> Vec<String> {
@@ -34,7 +35,7 @@ fn mistake(command: &str) -> Option<String> {
     let mut words = mine.split_whitespace().skip(1);
     let cli = Cli::command();
     let name = words.next()?;
-    let Some(action) = cli.find_subcommand(name) else {
+    let Some(mut action) = cli.find_subcommand(name) else {
         let known = cli.get_arguments().any(|option| {
             option
                 .get_long()
@@ -42,6 +43,15 @@ fn mistake(command: &str) -> Option<String> {
         });
         return (!known).then(|| format!("no `{name}` in `{command}`"));
     };
+    for name in words.clone() {
+        if !action.has_subcommands() {
+            break;
+        }
+        let Some(inner) = action.find_subcommand(name) else {
+            return Some(format!("no `{name}` in `{command}`"));
+        };
+        action = inner;
+    }
     words
         .filter_map(|word| word.strip_prefix("--"))
         .map(|word| word.split('=').next().unwrap_or_default())
@@ -68,12 +78,13 @@ fn every_command_in_the_docs_exists() {
 
 #[test]
 fn a_command_that_is_gone_is_noticed() {
-    let gone = commands("Use `skep nap` or `skep run --rma 1G -- make --all`.\n");
+    let gone = commands("Use `skep nap` or `skep hub nap` or `skep run --rma 1G -- make --all`.\n");
     let mistakes: Vec<_> = gone.iter().filter_map(|command| mistake(command)).collect();
     assert_eq!(
         mistakes,
         [
             "no `nap` in `skep nap`",
+            "no `nap` in `skep hub nap`",
             "no `--rma` in `skep run --rma 1G -- make --all`"
         ]
     );

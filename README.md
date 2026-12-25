@@ -68,6 +68,39 @@ secrets. `machine`, `fits`, `queue` and `sizes` take `--json`. Sizes are binary,
 
 Linux only for now, and `run` needs systemd 254 or newer. NVIDIA cards are read through `nvidia-smi`.
 
+## Several machines
+
+One machine serves the hub, the others report to it. It keeps 30 days of figures.
+It has no page yet, only an [API](brain/features/hub.md).
+
+```sh
+skep hub password                      # on the hub, once
+skep hub add tower                     # prints the token of that machine
+skep hub serve --listen 10.0.0.2:7077  # an address on your private network
+```
+
+```sh
+skep join http://10.0.0.2:7077         # on tower, asks for the token
+skep agent                             # reports every 10 seconds
+```
+
+The hub speaks plain HTTP, so keep it on a private network or put a proxy with TLS in
+front. To keep either one running, save this as `~/.config/systemd/user/skep-agent.service`
+and run `systemctl --user enable --now skep-agent`. For the hub, change the command.
+
+```ini
+[Unit]
+Description=skep agent
+
+[Service]
+ExecStart=%h/.local/bin/skep agent
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+```
+
 ## Coding agents
 
 The [skep skill](skills/skep/SKILL.md) tells them which commands to run through

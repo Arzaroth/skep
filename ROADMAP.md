@@ -36,9 +36,9 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
 
 ## M1 - Hub and page
 
-- [ ] An agent on each machine reports to a hub by connecting out to it. The
+- [x] An agent on each machine reports to a hub by connecting out to it. The
       local queue keeps working when the hub is down.
-- [ ] The hub keeps the history of machines and jobs. It is served on a private
+- [x] The hub keeps the history of machines and jobs. It is served on a private
       network and asks for a login.
 - [ ] A first page that opens on what needs attention: a machine that stopped
       reporting, memory or disk below the reserve, a job that waits too long or
