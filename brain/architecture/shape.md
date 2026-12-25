@@ -22,7 +22,8 @@ One binary with three roles.
 The binary is written in Rust and is being
 [rewritten in Blood](../decisions/DEC-20261225-a090fc-blood-port.md). Both are in
 `src/`, one `.blood` file next to the `.rs` file it replaces. The Blood one has
-`machine`, `fits`, `run`, `queue`, `reserve`, `release` and `sizes`, on Linux.
+`machine`, `fits`, `run`, `queue`, `reserve`, `release`, `sizes` and `storage`,
+on Linux.
 It is not released.
 
 ## Sources

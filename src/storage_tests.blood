@@ -1,0 +1,33 @@
+namespace skep
+
+test "build output is found by what made it" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.build_output_is_found_by_what_made_it(tmp)?
+    }
+}
+
+test "only a worktree without own work is named" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.only_a_worktree_without_own_work_is_named(tmp)?
+    }
+}
+
+test "a folder that cannot be searched is an error" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_folder_that_cannot_be_searched_is_an_error(tmp)?
+    }
+}
+
+test "a file counts once for what it takes on the disk" {
+    provide { std.sys.Host, std.os.Libc } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_file_counts_once_for_what_it_takes_on_the_disk(tmp)?
+    }
+}

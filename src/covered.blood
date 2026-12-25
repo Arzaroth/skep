@@ -2,8 +2,8 @@ namespace skep.covered
 
 /// Runs the checks as a program, since `blood test` builds without line information. It links the
 /// real program without running it, so that code no check reaches still counts.
-fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, skep.enter.LibcThreads } fails { skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
-    if std.os.args().len() > 0 { provide { skep.machine.Disks.Live } { let _ = skep.run(std.Vec.new()) } }
+fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.os.Libc, skep.enter.LibcThreads } fails { skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
+    if std.os.args().len() > 0 { provide { skep.machine.Disks.Live, skep.storage.Files.Live } { let _ = skep.run(std.Vec.new()) } }
     skep.checks.reads_sizes_in_binary_units()?
     skep.checks.refuses_what_could_be_misread()?
     skep.checks.prints_the_largest_unit_that_fits()?
@@ -29,7 +29,7 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, skep.
     skep.checks.every_reason_can_be_read_by_a_program()
     skep.tools.only_a_missing_tool_is_no_error()
     skep.checks.a_small_disk_keeps_a_tenth_and_a_set_amount_is_kept_as_is()
-    for number in 0..48 {
+    for number in 0..52 {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         match number {
@@ -81,11 +81,15 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, skep.
             45 => skep.checks.a_model_at_work_stays_loaded(tmp)?,
             46 => skep.checks.a_failing_kiln_never_stops_a_job(tmp)?,
             47 => provide { skep.checks.SomeDisks } { skep.checks.a_disk_is_named_after_its_shortest_folder(tmp)? },
+            48 => skep.checks.build_output_is_found_by_what_made_it(tmp)?,
+            49 => skep.checks.only_a_worktree_without_own_work_is_named(tmp)?,
+            50 => skep.checks.a_folder_that_cannot_be_searched_is_an_error(tmp)?,
+            51 => skep.checks.a_file_counts_once_for_what_it_takes_on_the_disk(tmp)?,
             _ => assert false,
         }
     }
 }
 
 pub fn main() needs { std.sys.Host } fails { skep.BadSize, skep.run.Refused, skep.settings.BadSetting, skep.store.BadFile, std.sys.IoError, std.Malformed } {
-    provide { skep.machine.LibcDisks, skep.enter.LibcThreads, std.sys.ProcSys } { checks()? }
+    provide { skep.machine.LibcDisks, std.os.Libc, skep.enter.LibcThreads, std.sys.ProcSys } { checks()? }
 }

@@ -105,6 +105,8 @@ pub enum Action {
     Release,
     /// Show how much RAM past jobs used and what to ask for next time
     Sizes(Shown),
+    /// Find build output and merged worktrees that take disk space
+    Storage(Shown),
 }
 
 pub enum Outcome {

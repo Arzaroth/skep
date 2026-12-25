@@ -1,0 +1,89 @@
+namespace skep.checks
+
+fn git(tmp: std.r#test.TempDir, folder: str, words: str) needs { std.sys.Process } fails { std.sys.IoError } {
+    let command = std.sys.command("env")
+    for word in ["GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null", "git", "-C", "${tmp.path()}/${folder}", "-c", "user.name=a", "-c", "user.email=a@b", "-c", "init.defaultBranch=main", "-c", "commit.gpgSign=false"] { std.sys.arg(mut command, word) }
+    for word in std.text.split(words, " ") { std.sys.arg(mut command, word) }
+    assert std.sys.Process.run_status(command)?.status is .Code { code: 0 }
+}
+
+/// Fills a folder with 100 KiB.
+fn fill(tmp: std.r#test.TempDir, folder: str) needs { std.sys.Fs } fails { std.sys.IoError } { write(tmp, "${folder}/large", "7".repeat(100 << 10))? }
+
+/// The places below the projects of this machine, in the order of their names.
+fn found(tmp: std.r#test.TempDir, sources: skep.Sources) -> str needs { std.sys.Host } fails { skep.store.BadFile } {
+    let all = std.Vec.new<str>()
+    for one in provide { WholeFiles } { skep.storage.read(sources)? }.places {
+        assert one.size >= skep.Bytes.kib(100)
+        all.push("${one.folder.replace("${tmp.path()}/home/repos/", "")}: ${one.what}")
+    }
+    all.sort()
+    std.text.join(all, ", ")
+}
+
+pub fn build_output_is_found_by_what_made_it(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.store.BadFile } {
+    let sources = host(tmp)?
+    assert skep_says(sources, "storage") == "nothing large to clean" && skep_says(sources, "storage --json") == "[]"
+    write(tmp, "config.toml", "[storage]\nat_least = \"64K\"\n")?
+    std.sys.Fs.make_dir_all("${tmp.path()}/home/repos/app/closed")?
+    git(tmp, "home/repos/app", "init -q")?
+    let outputs = [
+        ("target", "target/CACHEDIR.TAG"), ("web/node_modules", "web/package.json"), ("docs/node_modules", "docs/package.json"), ("web/.next", "web/package.json"),
+        ("php/vendor", "php/composer.json"), ("java/build", "java/build.gradle"), ("py/env", "py/env/pyvenv.cfg"), ("cache", "cache/CACHEDIR.TAG"),
+        ("build", "build/notes"), ("vendor", "vendor/notes"),
+    ]
+    for (folder, sign) in outputs {
+        fill(tmp, "home/repos/app/${folder}")?
+        write(tmp, "home/repos/app/${sign}", "")?
+    }
+    script(tmp, "links", "ln -s app ${tmp.path()}/home/repos/again; chmod 000 ${tmp.path()}/home/repos/app/closed")?
+    let _ = std.sys.Process.run_status(std.sys.command("${tmp.path()}/links"))?
+    assert found(tmp, sources)? == "app: Cache, app: Gradle build output, app: Next.js build output, app: Node packages, app: PHP packages, app: Python packages, app: Rust build output"
+    let first = std.text.lines(skep_says(sources, "storage"))[0].clone()
+    assert first.contains("KiB  Node packages, used ") && first.contains("s ago: /")
+    assert skep.storage.last(sources)?.places.len() == 7
+}
+
+pub fn only_a_worktree_without_own_work_is_named(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.store.BadFile } {
+    let sources = host(tmp)?
+    write(tmp, "config.toml", "[storage]\nat_least = \"64K\"\n")?
+    std.sys.Fs.make_dir_all("${tmp.path()}/home/repos/app")?
+    let app = "home/repos/app"
+    git(tmp, app, "init -q")?
+    git(tmp, app, "commit -q --allow-empty -m first")?
+    for name in ["merged", "fresh", "ahead", "dirty", "gone"] {
+        git(tmp, app, "worktree add -q -b ${name} ../${name}")?
+        fill(tmp, "home/repos/${name}/node_modules")?
+        write(tmp, "home/repos/${name}/.gitignore", "node_modules\n.gitignore\n")?
+        if name != "fresh" { git(tmp, "home/repos/${name}", "commit -q --allow-empty -m ${name}")? }
+    }
+    git(tmp, app, "merge -q -m all merged dirty")?
+    write(tmp, "home/repos/dirty/new", "")?
+    git(tmp, app, "update-ref refs/remotes/origin/next main")?
+    git(tmp, app, "symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/next")?
+    git(tmp, app, "remote add origin /nowhere")?
+    git(tmp, app, "config branch.gone.remote origin")?
+    git(tmp, app, "config branch.gone.merge refs/heads/gone")?
+    assert found(tmp, sources)? == "ahead: Node packages, dirty: Node packages, fresh: Node packages, gone: Worktree, its remote branch is gone, merged: Merged worktree"
+}
+
+pub fn a_folder_that_cannot_be_searched_is_an_error(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.store.BadFile } {
+    let sources = host(tmp)?
+    write(tmp, "file", "")?
+    write(tmp, "config.toml", "[storage]\nlook_in = [\"${tmp.path()}/file\"]\n")?
+    let said = skep_says(sources, "storage")
+    assert said.starts_with("2: ") && said.contains("/file: ")
+    assert skep.storage.last(sources)?.error is .Some(_)
+}
+
+/// A file takes its blocks and not its length, once however many names it has.
+pub fn a_file_counts_once_for_what_it_takes_on_the_disk(tmp: std.r#test.TempDir) needs { std.sys.Host, std.os.Libc } fails { std.sys.IoError } {
+    fill(tmp, "a")?
+    script(tmp, "links", "cd ${tmp.path()}; ln a/large a/again; ln a/large b; ln -s large a/link; truncate -s 1G a/hollow; mkdir a/inside; du -s --block-size=1 a | cut -f1 > size")?
+    let _ = std.sys.Process.run_status(std.sys.command("${tmp.path()}/links"))?
+    let expected = std.text.trim(std.sys.Fs.read_text("${tmp.path()}/size") ?? "").clone()
+    provide { skep.storage.Files.Live } {
+        assert "${skep.storage.size_of("${tmp.path()}/a").count}" == expected
+        assert skep.storage.size_of("${tmp.path()}/nowhere").count == 0
+    }
+}

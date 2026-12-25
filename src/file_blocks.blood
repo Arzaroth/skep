@@ -1,0 +1,16 @@
+namespace skep.storage
+
+/// What a file or folder takes on its disk, in blocks of 512 bytes. A link is not followed.
+@derive(Copy)
+pub struct Taken { blocks: u64, device: u64, inode: u64, links: u64 }
+
+pub service Files {
+    fn taken(path: str) -> Option<Taken>;
+}
+
+pub layer Files.Live: Files needs { std.os.Libc } {
+    fn taken(path: str) -> Option<Taken> {
+        let known = std.os.lstat(path) catch { std.os.Errno { .. } => return .None }
+        .Some(Taken { blocks: std.sys.stat_blocks(known).to_u64(), device: std.sys.stat_dev(known), inode: std.sys.stat_ino(known), links: std.sys.stat_nlink(known) })
+    }
+}

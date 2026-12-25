@@ -14,7 +14,7 @@ pub fn parse(args: std.Vec<str>) -> Action fails { cli.Usage } {
 
 pub fn version() -> str { "0.3.0" }
 
-pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, skep.machine.Disks } fails { Failure } {
+pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, skep.machine.Disks, skep.storage.Files } fails { Failure } {
     try {
         match action {
             .Machine(asked) => reply(machine(asked, sources)?),
@@ -32,11 +32,26 @@ pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs,
                 reply(if kept is .Some(_) { "given back to the jobs" } else { "nothing was reserved" })
             },
             .Sizes(asked) => reply(sizes(asked.json, sources)?),
+            .Storage(asked) => {
+                let found = skep.storage.read(sources)?
+                if found.error is .Some(text) { fail Failure { text: text.clone(), code: 2 } }
+                reply(if asked.json { std.json.encode(found.places) } else { places(found.places) })
+            },
         }
     } catch {
         skep.store.BadFile.Unusable { path, why } => fail Failure { text: "${path}: ${why}", code: 2 },
         Failure { text, code } => fail Failure { text, code },
     }
+}
+
+fn places(all: std.Vec<skep.storage.Place>) -> str needs { std.sys.Clock } {
+    if all.len() == 0 { return "nothing large to clean" }
+    let lines = std.Vec.new<str>()
+    for one in all {
+        let unused = skep.room.age(std.u64.saturating_sub(skep.settings.now(), one.used))
+        lines.push("${right_of("${one.size}", 9)}  ${one.what}, used ${unused} ago: ${one.folder}")
+    }
+    std.text.join(lines, "\n")
 }
 
 fn reply(text: str) -> Outcome { .Reply { text: text.clone(), code: 0 } }

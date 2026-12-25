@@ -2,7 +2,7 @@ namespace skep.checks
 
 /// The code of the whole program, and what it said on both outputs.
 fn program(env: [(str, str)], line: str) -> str needs { std.sys.Host, std.sys.ProcSys, skep.enter.LibcThreads } fails { std.Malformed } {
-    provide { std.sys.Env.Fixed(std.sys.EnvMap.from(env)?), std.sys.Stdio.Capture, RoomyDisks } {
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from(env)?), std.sys.Stdio.Capture, RoomyDisks, WholeFiles } {
         let code = skep.run(if line == "" { std.Vec.new() } else { std.text.split(line, " ") })
         "${code}: ${std.sys.Stdio.CaptureControl.stdout_text()?}${std.sys.Stdio.CaptureControl.stderr_text()?}"
     }

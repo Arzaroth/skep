@@ -1,0 +1,189 @@
+namespace skep.storage
+
+@derive(std.Json)
+pub struct Storage { read_at: u64 = 0, error: Option<str> = .None, places: std.Vec<Place> = std.Vec.new() }
+
+/// A folder that can be made again or is not needed any more. `used` is when its project last changed.
+@derive(std.Json)
+pub struct Place { folder: str = "", what: str = "", size: skep.Bytes = skep.Bytes { count: 0 }, used: u64 = 0 }
+
+fn folder(sources: skep.Sources) -> str fails { skep.store.BadFile } { "${sources.state_folder()?}/storage" }
+
+pub fn last(sources: skep.Sources) -> Storage needs { std.sys.Fs } fails { skep.store.BadFile } {
+    skep.store.read<Storage>(folder(sources)?, "storage", Storage {})?
+}
+
+/// The large folders of this machine, kept for whoever asks later. A failure is kept too.
+pub fn read(sources: skep.Sources) -> Storage needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Files } fails { skep.store.BadFile } {
+    let storage = Storage {}
+    try { storage.places = places(sources)? } catch { skep.store.BadFile.Unusable { path, why } => storage.error = .Some("${path}: ${why}") }
+    storage.read_at = skep.settings.now()
+    skep.store.update<Storage, ()>(folder(sources)?, "storage", Storage {}, { mut kept => kept = storage.clone() })?
+    storage
+}
+
+struct Output { project: str, what: str, path: str }
+
+struct Search { projects: std.Vec<str> = std.Vec.new(), outputs: std.Vec<Output> = std.Vec.new() }
+
+fn places(sources: skep.Sources) -> std.Vec<Place> needs { std.sys.Fs, std.sys.Process, Files } fails { skep.store.BadFile } {
+    let wanted = skep.settings.settings(sources)?
+    let search = Search {}
+    for root in wanted.look_in {
+        let root = skep.settings.at_home(sources, root)
+        if is_there(root) { search.look(root, .None, 0)? }
+    }
+    let measured = std.BTreeSet.new<(u64, u64)>()
+    let found = std.Vec.new<Place>()
+    for one in search.merged() {
+        found.push(Place { folder: one.path.clone(), what: one.what.clone(), size: size(one.path, mut measured), used: used(one.path) })
+    }
+    let merged = found.len()
+    for output in search.outputs {
+        let is_named = false
+        for index in 0..merged { if found[index].folder == output.project { is_named = true } }
+        if is_named { continue }
+        let size = size(output.path, mut measured)
+        let is_new = true
+        for index in merged..found.len() {
+            if found[index].folder == output.project && found[index].what == output.what {
+                found[index].size = found[index].size.plus(size)
+                is_new = false
+            }
+        }
+        if is_new { found.push(Place { folder: output.project.clone(), what: output.what.clone(), size, used: used(output.project) }) }
+    }
+    found.sort_by_key({ one => 18446744073709551615 - one.size.count })
+    let large = std.Vec.new<Place>()
+    for one in found { if one.size >= wanted.at_least && large.len() < 50 { large.push(one.clone()) } }
+    large
+}
+
+fn is_there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+
+fn Search.look(mut search: Search, folder: str, project: Option<str>, depth: u64) needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let project = project.clone()
+    if is_folder("${folder}/.git") is .Some(is_main) {
+        if is_main { search.projects.push(folder.clone()) }
+        project = .Some(folder.clone())
+    }
+    let entries = std.sys.Fs.list(folder) catch {
+        std.sys.IoError { kind, .. } => {
+            if depth == 0 { fail skep.store.BadFile.Unusable { path: folder.clone(), why: "${kind}" } }
+            return ()
+        },
+    }
+    for entry in entries {
+        if entry.kind != .Dir || entry.name == ".git" { continue }
+        let path = "${folder}/${entry.name}"
+        if output(folder, entry.name) is .Some(what) {
+            search.outputs.push(Output { project: if project is .Some(root) { root.clone() } else { folder.clone() }, what: what.clone(), path })
+        } else if depth < 6 {
+            search.look(path, project, depth + 1)?
+        }
+    }
+}
+
+fn is_folder(path: str) -> Option<bool> needs { std.sys.Fs } {
+    let known = std.sys.Fs.stat(path) catch { _ => return .None }
+    .Some(known.kind == .Dir)
+}
+
+fn output(parent: str, name: str) -> Option<str> needs { std.sys.Fs } {
+    let path = "${parent}/${name}"
+    if name == "node_modules" { return .Some("Node packages") }
+    if name == ".next" && is_there("${parent}/package.json") { return .Some("Next.js build output") }
+    if name == "vendor" && is_there("${parent}/composer.json") { return .Some("PHP packages") }
+    if (name == "build" || name == ".gradle") && (is_there("${parent}/build.gradle") || is_there("${parent}/build.gradle.kts")) { return .Some("Gradle build output") }
+    if name == "target" && is_there("${path}/CACHEDIR.TAG") { return .Some("Rust build output") }
+    if is_there("${path}/pyvenv.cfg") { return .Some("Python packages") }
+    if is_there("${path}/CACHEDIR.TAG") { .Some("Cache") } else { .None }
+}
+
+struct Merged { path: str, what: str }
+
+/// The linked worktrees that hold no work of their own any more.
+fn Search.merged(search: Search) -> std.Vec<Merged> needs { std.sys.Process } {
+    let merged = std.Vec.new<Merged>()
+    for project in search.projects {
+        let .Some(list) = git(project, ["worktree", "list", "--porcelain"]) else { continue }
+        let linked = std.Vec.new<str>()
+        for line in std.text.lines(list) { if line.starts_with("worktree ") { linked.push(line[9..line.len].clone()) } }
+        if linked.len() < 2 { continue }
+        let .Some(trunk) = trunk(project) else { continue }
+        for index in 1..linked.len() {
+            if spent(linked[index], trunk) is .Some(what) { merged.push(Merged { path: linked[index].clone(), what: what.clone() }) }
+        }
+    }
+    merged
+}
+
+fn trunk(project: str) -> Option<str> needs { std.sys.Process } {
+    let names = std.Vec.new<str>()
+    if git(project, ["symbolic-ref", "refs/remotes/origin/HEAD"]) is .Some(name) { names.push(std.text.trim(name).clone()) }
+    names.push("refs/remotes/origin/main")
+    names.push("refs/remotes/origin/master")
+    for name in names { if git(project, ["rev-parse", "--verify", "--quiet", name.clone()]) is .Some(_) { return .Some(name.clone()) } }
+    .None
+}
+
+fn spent(folder: str, trunk: str) -> Option<str> needs { std.sys.Process } {
+    let .Some(head) = git(folder, ["symbolic-ref", "HEAD"]) else { return .None }
+    let branch = std.text.trim(head).clone()
+    let .Some(changes) = git(folder, ["status", "--porcelain"]) else { return .None }
+    if changes != "" { return .None }
+    let .Some(track) = git(folder, ["for-each-ref", "--format=%(upstream:track)", branch.clone()]) else { return .None }
+    if std.text.trim(track) == "[gone]" { return .Some("Worktree, its remote branch is gone") }
+    let .Some(own) = git(folder, ["rev-list", "--count", "${trunk}..HEAD"]) else { return .None }
+    let .Some(past) = git(folder, ["reflog", "show", "--format=%gs", branch.clone()]) else { return .None }
+    if std.text.trim(own) != "0" { return .None }
+    for step in std.text.lines(past) {
+        if step.starts_with("commit") || step.starts_with("cherry-pick") || step.starts_with("rebase") { return .Some("Merged worktree") }
+    }
+    .None
+}
+
+fn git(folder: str, words: [str]) -> Option<str> needs { std.sys.Process } {
+    let command = std.sys.command("git")
+    for word in ["--no-optional-locks", "-C", folder.clone(), "-c", "core.fsmonitor=false"] { std.sys.arg(mut command, word) }
+    for word in words { std.sys.arg(mut command, word) }
+    let output = std.sys.Process.run_status(command) catch { _ => return .None }
+    if output.status is .Code { code: 0 } { .Some(output.stdout.clone()) } else { .None }
+}
+
+fn used(project: str) -> u64 needs { std.sys.Fs } {
+    let git = "${project}/.git"
+    let link = std.sys.Fs.read_text(git) ?? ""
+    if link.starts_with("gitdir: ") { git = std.text.trim(link[8..link.len]).clone() }
+    let latest = 0u64
+    for path in ["${git}/index", "${git}/HEAD", "${git}/logs/HEAD", project.clone()] {
+        let known = std.sys.Fs.stat(path) catch { _ => continue }
+        let seconds = known.modified.ns / 1000000000
+        if seconds > 0 { latest = std.num.max(latest, seconds.to_u64()) }
+    }
+    latest
+}
+
+pub fn size_of(folder: str) -> skep.Bytes needs { std.sys.Fs, Files } {
+    let measured = std.BTreeSet.new<(u64, u64)>()
+    size(folder, mut measured)
+}
+
+/// Everything below a folder on the same disk. A file with several names counts once in all places.
+fn size(folder: str, mut measured: std.BTreeSet<(u64, u64)>) -> skep.Bytes needs { std.sys.Fs, Files } {
+    let .Some(start) = Files.taken(folder) else { return skep.Bytes { count: 0 } }
+    let blocks = start.blocks
+    let folders = [folder.clone()].to_vec()
+    while folders.len() > 0 {
+        let next = folders.pop() ?? ""
+        let entries = std.sys.Fs.list(next) catch { _ => continue }
+        for entry in entries {
+            let path = "${next}/${entry.name}"
+            let .Some(one) = Files.taken(path) else { continue }
+            if one.device != start.device { continue }
+            if entry.kind == .Dir { folders.push(path) } else if one.links > 1 && !measured.insert((one.device, one.inode)) { continue }
+            blocks += one.blocks
+        }
+    }
+    skep.Bytes { count: std.u64.saturating_mul(blocks, 512) }
+}

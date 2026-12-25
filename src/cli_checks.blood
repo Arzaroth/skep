@@ -3,7 +3,7 @@ namespace skep.checks
 /// The answer of one command line and the code it ends with.
 fn skep_says(sources: skep.Sources, line: str) -> str needs { std.sys.Host } {
     let words = std.text.split(line, " ")
-    provide { RoomyDisks, std.sys.Stdio.Capture } {
+    provide { RoomyDisks, WholeFiles, std.sys.Stdio.Capture } {
         try {
             match skep.cli.act(skep.cli.parse(words)?, sources)? {
                 .Reply { text, code } => if code == 0 { text.clone() } else { "${code}: ${text}" },
