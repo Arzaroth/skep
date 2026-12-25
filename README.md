@@ -13,6 +13,7 @@ they asked for. See the [roadmap](ROADMAP.md).
 ## Install
 
 ```sh
+# On a Mac, take skep-macos-aarch64 instead.
 curl -fsSL "https://github.com/Arzaroth/skep/releases/latest/download/skep-linux-$(uname -m)" \
   -o ~/.local/bin/skep
 chmod +x ~/.local/bin/skep
@@ -66,7 +67,8 @@ threads, `--disk` waits for disk space and `--alone` runs it with no other job.
 secrets. `machine`, `fits`, `queue`, `sizes` and `storage` take `--json`. Sizes are binary, so `8G` is 8 GiB.
 `--path` picks the folder whose disk counts.
 
-Linux only for now, and `run` needs systemd 254 or newer. NVIDIA cards are read through `nvidia-smi`.
+On Linux, `run` needs systemd 254 or newer, and NVIDIA cards are read through `nvidia-smi`.
+Macs with Apple silicon work too, with [weaker limits](brain/features/mac.md#limits).
 
 ## Disk space
 

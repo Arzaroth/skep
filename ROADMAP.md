@@ -62,7 +62,8 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
       its files, network, processor and disk as well as its RAM.
 - [x] Choose which projects a machine accepts, so that work and personal code
       stay apart.
-- [ ] macOS as a worker. It has no systemd, so limits need another way.
+- [x] macOS as a worker. It has no systemd, so skep watches the memory of a job
+      itself.
 
 ## M3 - Agents
 

@@ -44,7 +44,8 @@ The worker checks these itself and does not rely on the hub.
 ## What a job can reach
 
 A job runs through `skep run`, so its RAM and processor threads are limited in the same
-way. Bubblewrap hides the rest of the machine:
+way. Bubblewrap hides the rest of the machine, and a Mac uses
+[its own sandbox](mac.md#jobs-from-other-machines):
 
 - It sees `/usr` and `/etc`, the folders in `read`, its checkout, and a home folder of its
   own that is kept between the jobs of a project. Only the last two can be written, and

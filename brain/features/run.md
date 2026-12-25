@@ -80,8 +80,8 @@ that hides the files, processes and network of this one.
 | 125 | skep could not run the command |
 | any other | the command's own, or 2 for a mistake in the options |
 
-A command that does not exist is refused before the wait. `run` needs systemd 254
-or newer.
+A command that does not exist is refused before the wait. On Linux, `run` needs systemd
+254 or newer. A Mac has [limits of its own](mac.md#limits).
 
 ## End and sizes
 

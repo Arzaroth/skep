@@ -7,6 +7,8 @@
   back.
 - A machine takes jobs only of the projects its owner names, and runs them in a sandbox
   without network by default.
+- skep runs on Macs with Apple silicon, for local jobs and jobs from other machines. A
+  job is killed when it goes over its RAM.
 - `skep storage` finds build output, packages and merged worktrees that take disk space.
   The page shows them for each machine.
 - `skep hub` collects what every machine reports and keeps 30 days of it. Machines
