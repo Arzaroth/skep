@@ -71,6 +71,9 @@ belongs to sees that failure.
 `SKEP_JOB` is set inside a job. A nested `skep run` starts its command directly,
 within the outer limit.
 
+A job from another machine is also held in a [sandbox](../decisions/DEC-20261225-af9d2c-sandbox.md)
+that hides the files, processes and network of this one.
+
 | Exit code | Meaning |
 |---|---|
 | 75 | waited longer than `--max-wait` |
@@ -106,6 +109,7 @@ exit codes it describes.
 - [src/queue.rs](../../src/queue.rs) `update`
 - [src/holders.rs](../../src/holders.rs) `holders`
 - [src/kiln.rs](../../src/kiln.rs) `Relief`
+- [src/sandbox.rs](../../src/sandbox.rs) `Sandbox`
 - [src/run.rs](../../src/run.rs) `start`, `held`, `list`
 - [src/cli.rs](../../src/cli.rs) `line`
 - [src/enter.rs](../../src/enter.rs) `enter`, `watch`, `follow`
