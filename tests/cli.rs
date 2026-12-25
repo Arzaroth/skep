@@ -1,5 +1,7 @@
 #[path = "cli/hub.rs"]
 mod hub;
+#[path = "cli/mac.rs"]
+mod mac;
 #[path = "cli/remote.rs"]
 mod remote;
 #[path = "cli/storage.rs"]
@@ -97,6 +99,7 @@ impl Host {
 
     fn sources(&self) -> Sources {
         Sources {
+            mac: None,
             meminfo: self.path().join("meminfo"),
             nvidia_smi: self.path().join("nvidia-smi"),
             systemd_run: "systemd-run".into(),

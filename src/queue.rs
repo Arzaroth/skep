@@ -5,7 +5,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{admission::Amounts, bytes::Bytes, machine::Sources, store};
+use crate::{admission::Amounts, bytes::Bytes, mac, machine::Sources, store};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Disk {
@@ -44,6 +44,10 @@ pub struct Job {
     pub watcher: Option<(u32, u64)>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub ended: bool,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub contained: bool,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub left: Vec<(u32, u64)>,
     #[serde(flatten)]
     pub from_a_newer_skep: serde_json::Map<String, serde_json::Value>,
 }
@@ -87,7 +91,17 @@ pub fn update<T>(
     change: impl FnOnce(&mut Vec<Job>) -> Result<T, String>,
 ) -> Result<T, String> {
     store::update(&folder(sources)?, "jobs", |jobs: &mut Vec<Job>| {
-        let lives = |(pid, at)| started(sources, pid) == Some(at);
+        let all = match &sources.mac {
+            Some(tools) => Some(mac::processes(tools)?),
+            None => None,
+        };
+        let lives = |(pid, at)| {
+            let started = match &all {
+                Some(all) => mac::started(all, pid),
+                None => started(sources, pid),
+            };
+            started == Some(at)
+        };
         jobs.retain_mut(|job| {
             job.ended = !lives((job.pid, job.started));
             !job.ended || job.watcher.is_some_and(lives)
@@ -102,6 +116,9 @@ pub fn folder(sources: &Sources) -> Result<PathBuf, String> {
 }
 
 pub fn started(sources: &Sources, pid: u32) -> Option<u64> {
+    if let Some(tools) = &sources.mac {
+        return mac::started(&mac::processes(tools).ok()?, pid);
+    }
     let stat = fs::read_to_string(sources.processes.join(format!("{pid}/stat"))).ok()?;
     let mut fields = stat.rsplit_once(')')?.1.split_whitespace();
     if fields.next()? == "Z" {
@@ -174,6 +191,7 @@ mod tests {
                 processes: path("proc"),
                 cgroups: path("cgroup"),
                 runtime: Some(path("run")),
+                mac: None,
                 ..Sources::default()
             }
         }

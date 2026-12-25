@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use crate::{
     bytes::Bytes,
+    mac,
     machine::{Sources, ram_folders},
     queue::{field, memory_of},
 };
@@ -89,6 +90,9 @@ fn group(sources: &Sources, folder: PathBuf) -> Option<Group> {
 
 pub fn holders(sources: &Sources) -> Vec<Holder> {
     let mut named: BTreeMap<String, Bytes> = BTreeMap::new();
+    if let Some(tools) = &sources.mac {
+        named = mac::programs(tools);
+    }
     for group in groups(sources) {
         let sum = named.entry(group.name()).or_default();
         *sum = sum.plus(group.ram);

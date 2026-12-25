@@ -2,13 +2,17 @@ use std::{
     env,
     ffi::OsString,
     fs,
+    os::unix::fs::symlink,
     path::{Path, PathBuf},
     process::Command,
 };
 
 use serde::{Deserialize, Serialize};
 
-use crate::machine::CARD;
+use crate::{
+    machine::{CARD, Sources, named},
+    store::make_folder,
+};
 
 const SYSTEM: [&str; 5] = ["bin", "sbin", "lib", "lib32", "lib64"];
 const NAME_SERVERS: [&str; 2] = ["/run/systemd/resolve", "/run/NetworkManager"];
@@ -24,8 +28,86 @@ pub struct Sandbox {
     pub gpu: bool,
 }
 
+const MAC_RULES: &str = r##"(version 1)
+(deny default)
+(import "system.sb")
+(allow process-fork process-exec sysctl-read)
+(allow signal process-info* (target same-sandbox))
+(allow file-read-metadata)
+(allow file-ioctl (literal "/dev/dtracehelper"))
+(allow file-read* (literal "/")
+  (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/opt")
+  (subpath "/System") (subpath "/Library/Apple") (subpath "/Library/Developer")
+  (subpath "/Library/Java")
+  (regex #"^/Applications/Xcode[^/]*\.app(/|$)")
+  (subpath "/private/etc") (subpath "/private/var/select")
+  (subpath "/private/var/db/xcode_select_link") (subpath "/private/var/db/timezone"))
+(allow file-read* file-write* (subpath (param "HOME")) (subpath (param "CODE")))
+(deny file-write* (subpath (param "GIT")))
+"##;
+const MAC_NETWORK: &str = "(system-network)
+(allow network* system-socket)
+(allow mach-lookup (global-name \"com.apple.SystemConfiguration.configd\")
+  (global-name \"com.apple.trustd.agent\") (global-name \"com.apple.trustd\"))
+";
+
 impl Sandbox {
-    pub fn hold(&self, bwrap: &Path, home: &Path, words: &[OsString]) -> Command {
+    pub fn hold(&self, sources: &Sources, words: &[OsString]) -> Result<Command, String> {
+        let home = sources.home.as_ref().ok_or("HOME is not set")?;
+        match sources.mac {
+            Some(_) => self.hold_on_mac(home, words),
+            None => Ok(self.hold_with(&sources.bwrap, home, words)),
+        }
+    }
+
+    fn hold_on_mac(&self, home: &Path, words: &[OsString]) -> Result<Command, String> {
+        let real = |path: &Path| fs::canonicalize(path).map_err(|e| named(path, e));
+        let (code, own) = (real(&self.code)?, real(&self.home)?);
+        let temporary = own.join("tmp");
+        make_folder(&temporary)?;
+        let mut rules = MAC_RULES.to_owned();
+        if self.network {
+            rules.push_str(MAC_NETWORK);
+        }
+        let mut command = Command::new("/usr/bin/sandbox-exec");
+        let mut define = |name: &str, path: &Path| {
+            let mut word = OsString::from(format!("{name}="));
+            word.push(path);
+            command.arg("-D").arg(word);
+        };
+        define("HOME", &own);
+        define("CODE", &code);
+        define("GIT", &code.join(".git"));
+        for (at, folder) in self.read.iter().enumerate() {
+            let Ok(folder) = fs::canonicalize(folder) else {
+                continue;
+            };
+            define(&format!("READ{at}"), &folder);
+            rules.push_str(&format!(
+                "(allow file-read* (subpath (param \"READ{at}\")))\n"
+            ));
+        }
+        for folder in &self.read {
+            if let Ok(below) = folder.strip_prefix(home) {
+                show_in(&own, below, folder)?;
+            }
+        }
+        command.arg("-p").arg(rules).arg("/usr/bin/env");
+        for (name, _) in env::vars_os() {
+            if !PASSED_ON.iter().any(|passed| name == *passed) {
+                command.arg("-u").arg(name);
+            }
+        }
+        for (name, folder) in [("HOME=", &own), ("TMPDIR=", &temporary)] {
+            let mut word = OsString::from(name);
+            word.push(folder);
+            command.arg(word);
+        }
+        command.args(words);
+        Ok(command)
+    }
+
+    fn hold_with(&self, bwrap: &Path, home: &Path, words: &[OsString]) -> Command {
         let work = Path::new("/work").join(self.code.file_name().unwrap_or_default());
         let mut command = Command::new(bwrap);
         command.args(["--unshare-all", "--die-with-parent", "--new-session"]);
@@ -69,6 +151,22 @@ impl Sandbox {
     }
 }
 
+fn show_in(home: &Path, below: &Path, folder: &Path) -> Result<(), String> {
+    let mut place = home.to_owned();
+    for part in below.parent().into_iter().flat_map(Path::components) {
+        place.push(part);
+        if place.is_symlink() {
+            return Err(format!("{}: a job made it a link", place.display()));
+        }
+        make_folder(&place)?;
+    }
+    let link = home.join(below);
+    if link.symlink_metadata().is_ok() {
+        return Ok(());
+    }
+    symlink(folder, &link).map_err(|e| named(&link, e))
+}
+
 fn cards() -> Vec<PathBuf> {
     let devices = fs::read_dir("/dev").into_iter().flatten().flatten();
     let devices = devices.map(|entry| entry.path());
@@ -85,7 +183,12 @@ mod tests {
 
     fn held(sandbox: &Sandbox) -> String {
         let words = [OsString::from("make")];
-        let command = sandbox.hold(Path::new("bwrap"), Path::new("/home/me"), &words);
+        let sources = Sources {
+            home: Some("/home/me".into()),
+            mac: None,
+            ..Sources::default()
+        };
+        let command = sandbox.hold(&sources, &words).unwrap();
         let words = command.get_args().map(|word| word.to_string_lossy());
         words.collect::<Vec<_>>().join(" ")
     }
@@ -125,5 +228,49 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("--ro-bind /sys /sys"), "{text}");
+    }
+
+    #[test]
+    fn a_job_on_a_mac_finds_its_tools_in_its_own_home() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(folder.path()).unwrap();
+        for name in ["me/.tools/bin", "me/.keys", "own", "app/.git"] {
+            make_folder(&root.join(name)).unwrap();
+        }
+        let sources = Sources {
+            home: Some(root.join("me")),
+            mac: Some("/nowhere".into()),
+            ..Sources::default()
+        };
+        let mut sandbox = Sandbox {
+            code: root.join("app"),
+            home: root.join("own"),
+            read: vec![root.join("me/.tools/bin"), root.join("me/missing")],
+            ..Sandbox::default()
+        };
+        let words = |sandbox: &Sandbox| {
+            let command = sandbox.hold(&sources, &["make".into()]).unwrap();
+            let words = command.get_args().map(|word| word.to_string_lossy());
+            words.collect::<Vec<_>>().join(" ")
+        };
+        let at = root.display();
+        let text = words(&sandbox);
+        assert!(text.contains(&format!("-D GIT={at}/app/.git ")), "{text}");
+        assert!(text.contains(&format!("-D READ0={at}/me/.tools/bin ")));
+        assert!(!text.contains("READ1") && !text.contains("allow network"));
+        assert!(!text.contains("-u PATH "), "{text}");
+        assert!(text.ends_with(&format!("HOME={at}/own TMPDIR={at}/own/tmp make")));
+        let link = root.join("own/.tools/bin");
+        assert_eq!(fs::read_link(&link).unwrap(), root.join("me/.tools/bin"));
+
+        sandbox.network = true;
+        assert!(words(&sandbox).contains("(allow network*"));
+
+        fs::remove_file(link).unwrap();
+        fs::remove_dir(root.join("own/.tools")).unwrap();
+        symlink(root.join("me/.keys"), root.join("own/.tools")).unwrap();
+        let error = sandbox.hold(&sources, &["make".into()]).unwrap_err();
+        assert!(error.ends_with("a job made it a link"), "{error}");
+        assert!(!root.join("me/.keys/bin").exists());
     }
 }

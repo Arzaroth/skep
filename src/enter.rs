@@ -1,5 +1,5 @@
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fs,
     path::PathBuf,
     process::{self, Command, Stdio},
@@ -7,17 +7,17 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rustix::thread::{CpuSet, sched_setaffinity};
-
 use crate::{
     bytes::Bytes,
-    machine::Sources,
+    mac::{Tree, processes},
+    machine::{Sources, pin},
     queue::{Job, field, group, ram_used, started, update},
     run::{command, now},
     sizes::{Run, record},
 };
 
 const EVERY: Duration = Duration::from_millis(200);
+const MOST_FAILURES: u32 = 50;
 const WORTH_RECORDING: Duration = Duration::from_secs(2);
 
 pub fn enter(
@@ -26,13 +26,10 @@ pub fn enter(
     words: &[OsString],
     tell: &mut dyn FnMut(&str),
 ) -> Command {
-    if !threads.is_empty() {
-        let mut allowed = CpuSet::new();
-        let known = threads.iter().filter(|thread| **thread < CpuSet::MAX_CPU);
-        known.for_each(|thread| allowed.set(*thread));
-        if let Err(error) = sched_setaffinity(None, &allowed) {
-            tell(&format!("cannot keep this job on its threads: {error}"));
-        }
+    if !threads.is_empty()
+        && let Err(error) = pin(threads)
+    {
+        tell(&format!("cannot keep this job on its threads: {error}"));
     }
     let watched = quiet(sources)
         .args(["__watch", &process::id().to_string()])
@@ -68,6 +65,9 @@ pub fn watch(sources: &Sources, pid: u32) -> Result<(), String> {
 pub fn follow(sources: &Sources, job: &str) -> Result<(), String> {
     let mut job: Job = serde_json::from_str(job).map_err(|e| e.to_string())?;
     let me = process::id();
+    if let Some(tools) = &sources.mac {
+        return follow_tree(sources, tools, &job);
+    }
     job.watcher = started(sources, me).map(|since| (me, since));
     let group = group(sources, &job);
     let lives = || started(sources, job.pid) == Some(job.started);
@@ -92,13 +92,70 @@ pub fn follow(sources: &Sources, job: &str) -> Result<(), String> {
 
     let events = group.and_then(|folder| fs::read_to_string(folder.join("memory.events")).ok());
     let killed = events.is_some_and(|text| field(&text, "oom_kill ").unwrap_or(0) > 0);
-    let took = took.unwrap_or_default();
+    keep(sources, &job, peak, killed, took.unwrap_or_default())
+}
+
+fn follow_tree(sources: &Sources, tools: &OsStr, job: &Job) -> Result<(), String> {
+    let mut tree = Tree::new(job, process::id());
+    let since = Instant::now();
+    let (mut peak, mut killed, mut took) = (Bytes(0), false, None);
+    let (mut left, mut failed) = (Vec::new(), 0);
+    loop {
+        let all = match processes(tools) {
+            Ok(all) => all,
+            Err(error) if failed == MOST_FAILURES => {
+                tree.kill();
+                return Err(error);
+            }
+            Err(_) => {
+                failed += 1;
+                thread::sleep(EVERY.min(sources.poll));
+                continue;
+            }
+        };
+        failed = 0;
+        let ram = tree.grow(&all);
+        peak = peak.max(ram);
+        if tree.members().is_empty() {
+            break;
+        }
+        let ended = !tree.members().contains(&(job.pid, job.started));
+        killed |= ram > job.ram;
+        if killed || (ended && job.contained) {
+            tree.kill();
+        }
+        if ended {
+            took = took.or_else(|| Some(since.elapsed()));
+            let now = tree.members();
+            let note = |jobs: &mut Vec<Job>| {
+                for mine in jobs.iter_mut().filter(|other| other.is(job)) {
+                    mine.left = now.to_vec();
+                }
+                Ok(())
+            };
+            if left != now && update(sources, note).is_ok() {
+                left = now.to_vec();
+            }
+        }
+        thread::sleep(EVERY.min(sources.poll));
+    }
+    let took = took.unwrap_or_else(|| since.elapsed());
+    keep(sources, job, peak, killed, took)
+}
+
+fn keep(
+    sources: &Sources,
+    job: &Job,
+    peak: Bytes,
+    killed: bool,
+    took: Duration,
+) -> Result<(), String> {
     if !killed && (peak == Bytes(0) || took < WORTH_RECORDING.min(sources.poll * 2)) {
         return Ok(());
     }
     record(
         sources,
-        &job,
+        job,
         Run {
             peak,
             asked: job.ram,

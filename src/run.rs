@@ -14,6 +14,7 @@ use crate::{
     admission::{Amounts, shortfalls},
     bytes::Bytes,
     kiln::Relief,
+    mac,
     machine::{CARD, INSIDE_JOB, Sources, disk_of, gpus, largest, memory, vram_by_process},
     queue::{Job, ram_used, started, update, vram_used},
     room::{Reason, Room, Used, explain, threads, verdict},
@@ -74,6 +75,7 @@ pub fn start(
             .to_string_lossy()
             .into_owned(),
         command: Some(fingerprint(request.command)),
+        contained: request.sandbox.is_some(),
         ..Job::default()
     };
     refuse_the_impossible(&job, sources)?;
@@ -120,18 +122,18 @@ pub fn start(
         relief.look(&reasons, tell);
         thread::sleep(sources.poll);
     }
-    tell(&format!(
-        "running with at most {} of RAM, a process that goes over it is killed",
-        job.ram
-    ));
-    let words = match (request.sandbox, &sources.home) {
-        (None, _) => request.command.to_vec(),
-        (Some(sandbox), Some(home)) => {
-            let inside = sandbox.hold(&sources.bwrap, home, request.command);
+    let over = match &sources.mac {
+        Some(_) => "it is killed when it goes over it",
+        None => "a process that goes over it is killed",
+    };
+    tell(&format!("running with at most {} of RAM, {over}", job.ram));
+    let words = match request.sandbox {
+        None => request.command.to_vec(),
+        Some(sandbox) => {
+            let inside = sandbox.hold(sources, request.command)?;
             let words = std::iter::once(inside.get_program()).chain(inside.get_args());
             words.map(OsString::from).collect()
         }
-        (Some(_), None) => return Err("HOME is not set".into()),
     };
     Ok(Start::Ready(held(&job, &words, sources)))
 }
@@ -195,10 +197,8 @@ fn refuse_the_impossible(job: &Job, sources: &Sources) -> Result<(), String> {
 }
 
 fn admit(job: &mut Job, jobs: &mut [Job], sources: &Sources) -> Result<Vec<Reason>, String> {
-    let (room, processes) = room(jobs, sources)?;
-    let verdict = verdict(job, jobs, &room, now(), |other| {
-        used(sources, other, &processes)
-    });
+    let (room, seen) = room(jobs, sources)?;
+    let verdict = verdict(job, jobs, &room, now(), |other| used(sources, other, &seen));
     if verdict.reasons.is_empty() {
         let running = || jobs.iter().filter(|other| other.running && !other.ended);
         let taken: Vec<_> = running().flat_map(|other| other.threads.clone()).collect();
@@ -224,8 +224,8 @@ pub struct Listed {
 
 pub fn list(sources: &Sources) -> Result<Vec<Listed>, String> {
     update(sources, |jobs| {
-        let (room, processes) = room(jobs, sources)?;
-        let used = |other: &Job| used(sources, other, &processes);
+        let (room, seen) = room(jobs, sources)?;
+        let used = |other: &Job| used(sources, other, &seen);
         let listed = jobs.iter().map(|job| Listed {
             job: job.clone(),
             ram_used: used(job).ram,
@@ -239,14 +239,24 @@ pub fn list(sources: &Sources) -> Result<Vec<Listed>, String> {
     })
 }
 
-fn used(sources: &Sources, job: &Job, processes: &[(u32, Bytes)]) -> Used {
+#[derive(Default)]
+struct Seen {
+    on_cards: Vec<(u32, Bytes)>,
+    on_mac: Option<Vec<mac::Process>>,
+}
+
+fn used(sources: &Sources, job: &Job, seen: &Seen) -> Used {
+    let watcher = job.watcher.map_or(0, |(pid, _)| pid);
     Used {
-        ram: ram_used(sources, job),
-        vram: vram_used(sources, job, processes),
+        ram: match &seen.on_mac {
+            Some(all) => mac::Tree::new(job, watcher).grow(all),
+            None => ram_used(sources, job),
+        },
+        vram: vram_used(sources, job, &seen.on_cards),
     }
 }
 
-fn room(jobs: &[Job], sources: &Sources) -> Result<(Room, Vec<(u32, Bytes)>), String> {
+fn room(jobs: &[Job], sources: &Sources) -> Result<(Room, Seen), String> {
     let kept = kept(sources)?;
     let mut room = Room {
         ram: memory(sources)?.1,
@@ -254,17 +264,20 @@ fn room(jobs: &[Job], sources: &Sources) -> Result<(Room, Vec<(u32, Bytes)>), St
         kept,
         ..Room::default()
     };
-    let mut processes = Vec::new();
+    let mut seen = Seen::default();
+    if let Some(tools) = &sources.mac {
+        seen.on_mac = Some(mac::processes(tools)?);
+    }
     if jobs.iter().any(|job| job.vram > Bytes(0)) {
         let cards = gpus(sources)?.into_iter();
         room.cards = cards.map(|gpu| (gpu.id, gpu.vram_free)).collect();
-        processes = vram_by_process(sources)?;
+        seen.on_cards = vram_by_process(sources)?;
     }
     for disk in jobs.iter().filter_map(|job| job.disk_on.as_ref()) {
         let free = (sources.space)(&disk.folder)?.free;
         room.disks.insert(disk.device.clone(), free);
     }
-    Ok((room, processes))
+    Ok((room, seen))
 }
 
 pub fn now() -> u64 {
@@ -278,6 +291,12 @@ fn program(word: &OsString) -> String {
 }
 
 fn held(job: &Job, words: &[OsString], sources: &Sources) -> Command {
+    if sources.mac.is_some() {
+        let mut command = Command::new(&sources.program);
+        command.args(["__enter", "--"]).args(words);
+        command.env(INSIDE_JOB, job.unit());
+        return command;
+    }
     let mut command = Command::new(&sources.systemd_run);
     command
         .args(["--user", "--scope", "--quiet", "--collect"])

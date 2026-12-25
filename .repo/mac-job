@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Runs real jobs on a Mac, some of them through a hub, and checks what they can reach.
+# It needs 2 GiB of free RAM.
+set -euo pipefail
+skep=${1:-target/debug/skep}
+skep=$(cd "$(dirname "$skep")" && pwd)/${skep##*/}
+work=$(cd "$(mktemp -d)" && pwd -P)
+trap 'kill $(jobs -p) 2>/dev/null || true; wait; rm -rf "$work"' EXIT
+url=http://127.0.0.1:$((20000 + RANDOM % 20000))
+python=$(xcrun --find python3)
+
+fail() {
+  echo "mac-job: $*" >&2
+  for log in "$work"/*.log; do echo "== $log" && cat "$log"; done >&2
+  exit 1
+}
+as() {
+  local who=$1
+  shift
+  HOME=$work/$who XDG_STATE_HOME=$work/$who/state XDG_CONFIG_HOME=$work/$who/config "$skep" "$@"
+}
+job() { as sender run --ram 256M --max-wait 60s "$@"; }
+sent() { (cd "$work/app/sub" && job --on any "$@"); }
+expect() {
+  local wanted=$1 code=0
+  shift
+  "$@" >"$work/out" 2>"$work/err" || code=$?
+  [[ $code == "$wanted" ]] || fail "expected $wanted and got $code from: $*, $(cat "$work/out" "$work/err")"
+}
+
+mkdir -p "$work"/{worker/config/skep,sender/config/skep,app/sub}
+echo private >"$work/worker/key"
+printf '[keep_free]\nram = "512M"\n' >"$work/sender/config/skep/config.toml"
+printf '[keep_free]\nram = "512M"\n[jobs]\nprojects = ["example.com/me/*"]\n' >"$work/worker/config/skep/config.toml"
+
+as sender machine
+expect 37 job -- sh -c 'exit 37'
+[[ $(echo kept | job -- cat) == kept ]] || fail "input or output was lost"
+expect 125 job -- /nonexistent/command
+expect 143 job -- sh -c 'kill $$'
+expect 137 job -- "$python" -c 'import time; x = bytearray(b"x" * (1 << 30)); time.sleep(20)'
+for _ in {1..50}; do
+  sizes=$(as sender sizes)
+  [[ $sizes == *"killed at 256 MiB"* ]] && break
+  sleep 0.1
+done
+[[ $sizes == *"killed at 256 MiB"* ]] || fail "the kill was not recorded: $sizes"
+job -- sleep 5 &
+background=$!
+for _ in {1..40}; do
+  [[ $(as sender queue) == *running*sleep* ]] && break
+  sleep 0.1
+done
+expect 75 as sender run --ram 1M --alone --max-wait 1s -- true
+wait "$background" || fail "the job beside it failed"
+
+as hub hub password <<<"a password for a test"
+as hub hub serve --listen "${url#http://}" >"$work/hub.log" 2>&1 &
+for _ in {1..50}; do curl -so /dev/null "$url" && break; sleep 0.1; done
+for name in worker sender; do
+  as hub hub add "$name" | as "$name" join "$url" >/dev/null
+done
+SECRET=leaked as worker agent >"$work/worker.log" 2>&1 &
+
+cd "$work/app"
+git init -q
+git config user.name test
+git config user.email test@example.com
+git remote add origin https://example.com/me/app.git
+echo one >kept
+git add -A
+git -c commit.gpgSign=false commit -qm first
+echo new >sub/new
+
+expect 0 sent -- sh -c 'cat new ../kept; git status --short; echo made >../made'
+[[ $(cat "$work/out") == "new
+one
+$(git -C sub status --short)" ]] || fail "the project arrived differently: $(cat "$work/out")"
+expect 37 sent --bring out -- sh -c 'mkdir out; echo result >out/file; echo said >&2; exit 37'
+[[ $(cat sub/out/file) == result && $(ls -A sub/out) == file ]] || fail "the results did not come back"
+grep -qx said "$work/err" || fail "the error output was lost"
+
+expect 0 sent -- sh -c 'echo x >~/x; echo x >"$TMPDIR/x"; echo x >/dev/null; ls ~; echo "$SECRET"'
+[[ $(cat "$work/out") == "tmp
+x" ]] || fail "the job saw: $(cat "$work/out")"
+expect 1 sent -- cat "$work/worker/key"
+expect 1 sent -- ls "$work"
+expect 1 sent -- ls /Users
+expect 1 sent -- sh -c 'echo x >../.git/x'
+expect 1 sent -- sh -c "echo x >$work/x"
+expect 1 sent -- sh -c "kill -0 $$"
+expect 7 sent -- curl -s "$url"
+expect 0 sent -- /usr/bin/xcrun clang --version
+
+expect 0 sent -- sh -c '(sleep 3; echo late >../late) >/dev/null 2>&1 &'
+sleep 4
+expect 1 sent -- cat ../late
+
+printf 'network = true\n' >>"$work/worker/config/skep/config.toml"
+expect 0 sent -- curl -s "$url"
+echo "mac-job: all passed"

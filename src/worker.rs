@@ -417,15 +417,17 @@ impl Task<'_> {
         let file = store::create(&path)?;
         let mut words: Vec<OsString> = ["tar", "-czf", "-", "--"].map(OsString::from).to_vec();
         words.extend(bring.iter().map(OsString::from));
-        let home = self.sources.home.as_ref().ok_or("HOME is not set")?;
-        let packed = sandbox
-            .hold(&self.sources.bwrap, home, &words)
+        let mut pack = sandbox.hold(self.sources, &words)?;
+        let program = PathBuf::from(pack.get_program());
+        let packed = pack
+            .current_dir(sandbox.code.join(&sandbox.folder))
+            .env("COPYFILE_DISABLE", "1")
             .stdin(Stdio::null())
             .stdout(file)
             .stderr(Stdio::piped())
             .spawn()
             .and_then(Child::wait_with_output);
-        let packed = packed.map_err(|e| named(&self.sources.bwrap, e))?;
+        let packed = packed.map_err(|e| named(&program, e))?;
         self.output.write(Kind::Err, &packed.stderr);
         let to = format!("/api/jobs/{}/files", self.order.id);
         call(

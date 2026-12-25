@@ -11,13 +11,12 @@ use std::{
     time::Duration,
 };
 
-use rustix::{
-    termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr},
-    thread::{CpuSet, sched_getaffinity},
-};
+use rustix::termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr};
+#[cfg(target_os = "linux")]
+use rustix::thread::{CpuSet, sched_getaffinity, sched_setaffinity};
 use serde::Serialize;
 
-use crate::{admission::Amounts, bytes::Bytes, queue::Disk};
+use crate::{admission::Amounts, bytes::Bytes, mac, queue::Disk};
 
 const SMALLEST_DISK: Bytes = Bytes::gib(8);
 pub const CARD: &str = "CUDA_VISIBLE_DEVICES";
@@ -42,6 +41,7 @@ pub struct Gpu {
 
 #[derive(Clone)]
 pub struct Sources {
+    pub mac: Option<OsString>,
     pub meminfo: PathBuf,
     pub nvidia_smi: PathBuf,
     pub systemd_run: PathBuf,
@@ -75,7 +75,11 @@ pub struct Space {
 
 impl Default for Sources {
     fn default() -> Self {
+        let state = env::var_os("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".local/state")));
         Self {
+            mac: cfg!(target_os = "macos").then(|| mac::TOOLS.into()),
             meminfo: "/proc/meminfo".into(),
             nvidia_smi: "nvidia-smi".into(),
             systemd_run: "systemd-run".into(),
@@ -86,15 +90,12 @@ impl Default for Sources {
             curl: "curl".into(),
             processes: "/proc".into(),
             cgroups: "/sys/fs/cgroup".into(),
-            runtime: env::var_os("XDG_RUNTIME_DIR")
-                .map(PathBuf::from)
-                .or_else(|| {
-                    let folder = format!("/run/user/{}", rustix::process::getuid().as_raw());
-                    Some(folder.into()).filter(|folder: &PathBuf| folder.is_dir())
-                }),
-            state: env::var_os("XDG_STATE_HOME")
-                .map(PathBuf::from)
-                .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".local/state"))),
+            runtime: if cfg!(target_os = "macos") {
+                state.as_ref().map(|state| state.join("skep/run"))
+            } else {
+                runtime()
+            },
+            state,
             home: env::var_os("HOME").map(PathBuf::from),
             settings: env::var_os("XDG_CONFIG_HOME")
                 .map(PathBuf::from)
@@ -111,6 +112,15 @@ impl Default for Sources {
             poll: Duration::from_secs(1),
         }
     }
+}
+
+fn runtime() -> Option<PathBuf> {
+    env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .or_else(|| {
+            let folder = format!("/run/user/{}", rustix::process::getuid().as_raw());
+            Some(folder.into()).filter(|folder: &PathBuf| folder.is_dir())
+        })
 }
 
 impl Sources {
@@ -185,6 +195,25 @@ fn answer(question: &str, input: impl AsFd + Read) -> Result<String, Error> {
     Ok(line.trim_end_matches(['\r', '\n']).to_owned())
 }
 
+#[cfg(target_os = "linux")]
+pub fn pin(threads: &[usize]) -> Result<(), String> {
+    let mut allowed = CpuSet::new();
+    let known = threads.iter().filter(|thread| **thread < CpuSet::MAX_CPU);
+    known.for_each(|thread| allowed.set(*thread));
+    sched_setaffinity(None, &allowed).map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn pin(_: &[usize]) -> Result<(), String> {
+    Err("this system cannot do that".into())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn threads() -> Vec<usize> {
+    (0..available_parallelism().map_or(1, Into::into)).collect()
+}
+
+#[cfg(target_os = "linux")]
 fn threads() -> Vec<usize> {
     let allowed = sched_getaffinity(None);
     let allowed = allowed.map(|set| (0..CpuSet::MAX_CPU).filter(|n| set.is_set(*n)).collect());
@@ -192,6 +221,9 @@ fn threads() -> Vec<usize> {
 }
 
 pub fn threads_busy(sources: &Sources) -> Result<f64, String> {
+    if let Some(tools) = &sources.mac {
+        return mac::threads_busy(tools, sources.threads.len());
+    }
     let path = sources.processes.join("stat");
     let read = || {
         let text = fs::read_to_string(&path).map_err(|e| named(&path, e))?;
@@ -222,9 +254,16 @@ fn parse_busy(text: &str) -> Option<(u64, u64)> {
 pub type ReadDisk = (Disk, Result<Space, String>);
 
 pub fn disks(sources: &Sources) -> Result<Vec<ReadDisk>, String> {
-    let text = fs::read_to_string(&sources.mounts).map_err(|e| named(&sources.mounts, e))?;
+    let mounts: Vec<Disk> = match &sources.mac {
+        Some(tools) => mac::mounts(tools, None)?,
+        None => {
+            let text = fs::read_to_string(&sources.mounts);
+            let text = text.map_err(|e| named(&sources.mounts, e))?;
+            text.lines().filter_map(parse_mount).collect()
+        }
+    };
     let mut found: BTreeMap<String, Disk> = BTreeMap::new();
-    let mounts = text.lines().filter_map(parse_mount);
+    let mounts = mounts.into_iter();
     for mount in mounts.filter(|mount| mount.device.starts_with("/dev/")) {
         let shorter =
             |known: &Disk| mount.folder.as_os_str().len() < known.folder.as_os_str().len();
@@ -246,12 +285,17 @@ pub fn disks(sources: &Sources) -> Result<Vec<ReadDisk>, String> {
 
 pub fn disk_of(sources: &Sources, folder: &Path) -> Result<Disk, String> {
     let folder = fs::canonicalize(folder).map_err(|e| named(folder, e))?;
+    let nowhere = || format!("{}: no disk holds it", folder.display());
+    if let Some(tools) = &sources.mac {
+        let disk = mac::mounts(tools, Some(&folder))?.into_iter().next();
+        return disk.ok_or_else(nowhere);
+    }
     let text = fs::read_to_string(&sources.mounts).map_err(|e| named(&sources.mounts, e))?;
     let mounts = text.lines().filter_map(parse_mount);
     mounts
         .filter(|mount| folder.starts_with(&mount.folder))
         .max_by_key(|mount| mount.folder.components().count())
-        .ok_or_else(|| format!("{}: no disk holds it", folder.display()))
+        .ok_or_else(nowhere)
 }
 
 pub fn ram_folders(sources: &Sources) -> Vec<(PathBuf, Bytes)> {
@@ -299,6 +343,9 @@ pub fn named(path: &Path, error: Error) -> String {
 }
 
 pub fn memory(sources: &Sources) -> Result<(Bytes, Bytes), String> {
+    if let Some(tools) = &sources.mac {
+        return mac::memory(tools);
+    }
     let text = fs::read_to_string(&sources.meminfo).map_err(|e| named(&sources.meminfo, e))?;
     parse_meminfo(&text).ok_or_else(|| format!("{}: no memory totals", sources.meminfo.display()))
 }
@@ -451,6 +498,7 @@ mod tests {
     fn a_disk_that_cannot_be_found_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
         let mut sources = Sources {
+            mac: None,
             mounts: dir.path().join("mounts"),
             ..Sources::default()
         };
