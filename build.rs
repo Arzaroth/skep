@@ -4,12 +4,13 @@ use std::{
     process::Command,
 };
 
-const PARTS: [&str; 6] = [
+const PARTS: [&str; 7] = [
     "index.html",
     "package.json",
     "package-lock.json",
     "public",
     "src",
+    "tsconfig.json",
     "vite.config.ts",
 ];
 
