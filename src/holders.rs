@@ -160,6 +160,7 @@ mod tests {
             "1 0 0:1 / /tmp rw - tmpfs tmpfs rw\n2 0 0:2 / / rw - ext4 /dev/a rw\n",
         );
         let sources = Sources {
+            mac: None,
             cgroups: dir.path().join("group"),
             processes: dir.path().join("proc"),
             mounts: dir.path().join("mounts"),

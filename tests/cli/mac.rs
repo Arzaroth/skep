@@ -37,7 +37,8 @@ devfs 200 200 0 100% /dev
         );
         mac.tool(
             "ps",
-            "cd ${0%/*}; PATH=/usr/bin:/bin; rm fail 2>/dev/null && exit 1; exec ps \"$@\"",
+            "cd ${0%/*}; PATH=/usr/bin:/bin; mv fail failed 2>/dev/null && exit 1
+             ps \"$@\"; [ ! -e failed ] || touch watched",
         );
         mac
     }
@@ -189,7 +190,7 @@ fn only_a_contained_job_takes_what_it_left_with_it() {
         wait_for(&path("started"));
         thread::scope(|scope| {
             scope.spawn(|| {
-                thread::sleep(Duration::from_millis(500));
+                wait_for(&path("tools/watched"));
                 fs::write(path("end"), "").unwrap();
             });
             mac.follow(&child, &[("contained", contained.into())]);

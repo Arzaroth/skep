@@ -410,7 +410,7 @@ fn parse_gpu(line: &str) -> Option<Gpu> {
 mod tests {
     use std::io::Write;
 
-    use rustix::pty::{OpenptFlags, openpt, ptsname, unlockpt};
+    use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 
     use super::*;
 
@@ -458,6 +458,7 @@ mod tests {
     #[test]
     fn a_secret_is_not_shown_while_it_is_typed() {
         let screen = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+        grantpt(&screen).unwrap();
         unlockpt(&screen).unwrap();
         let name = ptsname(&screen, Vec::new()).unwrap();
         let keyboard = fs::OpenOptions::new()
@@ -527,6 +528,7 @@ mod tests {
         )
         .unwrap();
         let sources = Sources {
+            mac: None,
             mounts,
             space: |folder| match folder.to_str() {
                 Some("/data") => Err("denied".into()),
