@@ -1,0 +1,365 @@
+namespace skep.hub_jobs
+
+const MOST_LOG: u64 = 268435456;
+const MOST_FILE: u64 = 4294967296;
+const MOST_ORDER: u64 = 262144;
+const WAIT: u64 = 20;
+const LOOK_AGAIN: u64 = 5;
+const UNHEARD: u64 = 10;
+const SILENT: u64 = 60;
+const SLOWEST_SEND: u64 = 3600;
+const FRESH: u64 = 45;
+
+@derive(Copy, Eq)
+pub enum Stage { Sending, Ready, Taken, Ended }
+
+/// A job on its way between two machines, with the last time each was heard. `offered` is when its
+/// worker was told of it, until that worker says something.
+pub struct Kept {
+    order: skep.orders.Order,
+    stage: Stage = .Sending,
+    size: u64 = 0,
+    sender: u64,
+    worker: u64,
+    offered: Option<u64> = .None,
+}
+
+/// `changed` is set once by the next change, and another one takes its place.
+struct State { kept: std.Map<str, Kept>, changed: std.sync.Shared<std.sync.WaitFlag> }
+
+/// The jobs that go through this hub. `second` is shorter in the checks.
+pub struct Jobs { folder: str, second: u64, most_log: u64, state: std.sync.Mutex<State> }
+
+fn a_flag() -> std.sync.Shared<std.sync.WaitFlag> { std.sync.Shared.new<std.sync.WaitFlag>(std.sync.WaitFlag.new()) }
+
+pub fn open(folder: str, second: u64) -> Jobs {
+    Jobs { folder: "${folder}/jobs", second, most_log: MOST_LOG, state: std.sync.Mutex.new(State { kept: std.Map.new(), changed: a_flag() }) }
+}
+
+pub fn Jobs.close(move jobs: Jobs) {
+    let Jobs { state, .. } = move jobs
+    let State { changed, .. } = std.sync.Mutex.into_inner(move state)
+    std.sync.Shared.release_with(move changed, { move flag => std.sync.WaitFlag.close(move flag) })
+}
+
+/// A hub that starts knows no job any more, so it keeps none of their files.
+pub fn Jobs.forget_all(jobs: Jobs) needs { std.sys.Fs } fails { skep.store.BadFile } {
+    std.sys.Fs.remove_tree(jobs.folder) catch { std.sys.IoError { kind, path } => fail unusable(path, "${kind}") }
+}
+
+fn unusable(path: str, why: str) -> skep.store.BadFile { skep.store.BadFile.Unusable { path: path.clone(), why: why.clone() } }
+
+fn Jobs.file(jobs: Jobs, id: str, name: str) -> str { "${jobs.folder}/${id}/${name}" }
+
+fn State.tell(mut state: State) {
+    let flag = std.mem.replace(mut state.changed, a_flag())
+    flag.with({ flag => flag.notify_all() })
+    std.sync.Shared.release_with(move flag, { move flag => std.sync.WaitFlag.close(move flag) })
+}
+
+fn since(at: u64) -> u64 needs { std.sys.Clock } { std.u64.saturating_sub(std.sys.Clock.now(), at) }
+
+/// Ends the jobs whose worker went silent, and forgets those nobody asks about any more.
+fn Jobs.sweep(jobs: Jobs, mut state: State) needs { std.sys.Fs, std.sys.Clock } {
+    for id in state.kept.keys() {
+        let .Some(job) = state.kept.lookup(id) else { continue }
+        let is_open = job.stage == .Ready || job.stage == .Taken
+        if is_open && since(job.worker) > jobs.second * SILENT { jobs.end(mut state, id, "${job.order.on} stopped answering") }
+        let most = if job.stage == .Sending { SLOWEST_SEND } else { SILENT }
+        if since(job.sender) > jobs.second * most { jobs.forget(mut state, id) }
+    }
+}
+
+fn Jobs.forget(jobs: Jobs, mut state: State, id: str) needs { std.sys.Fs } {
+    let _ = state.kept.remove(id)
+    std.sys.Fs.remove_tree("${jobs.folder}/${id}") ?? ()
+}
+
+fn Jobs.end(jobs: Jobs, mut state: State, id: str, why: str) needs { std.sys.Fs } {
+    let .Some(job) = state.kept.lookup(id) else { return () }
+    let end = skep.orders.End { code: 125, error: .Some(why.clone()) }
+    job.size = append(jobs.file(id, "log"), skep.orders.framed(skep.orders.END, std.json.encode(end)).view_of()) ?? job.size
+    job.stage = .Ended
+    state.kept.insert(id.clone(), job)
+    state.tell()
+}
+
+/// Waits for the next change, and says whether it is time to answer: something was found, or nothing for long.
+fn Jobs.is_time(jobs: Jobs, start: u64, is_found: bool, move changed: std.sync.Shared<std.sync.WaitFlag>) -> bool needs { std.sys.Clock, std.tasks.Tasks } {
+    let left = std.u64.saturating_sub(jobs.second * WAIT, since(start))
+    let is_time = is_found || left == 0 || std.tasks.scope_cancelled()
+    if !is_time { let _ = changed.with({ flag => flag.wait_cancel(.Some(std.num.min(left, jobs.second * LOOK_AGAIN))) }) }
+    std.sync.Shared.release_with(move changed, { move flag => std.sync.WaitFlag.close(move flag) })
+    is_time
+}
+
+fn append(path: str, bytes: [u8]) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open(path, .Append)?
+    defer std.sys.Fs.close(move file) ?? ()
+    std.sys.Fs.write_all(file, bytes)?
+    std.sys.Fs.stat(path)?.len
+}
+
+@derive(std.Json)
+struct Done {}
+
+fn done() -> skep.listen.Answer { skep.hub.json(200, Done {}) }
+
+fn gone() -> skep.listen.Answer { skep.hub.refused(404, "the hub no longer has this job") }
+
+fn bytes(body: std.bytes.Bytes) -> skep.listen.Answer { skep.listen.Answer { status: 200, kind: "application/octet-stream", body: std.bytes.Bytes.into_vec(body.clone()) } }
+
+pub fn is_about_jobs(path: str) -> bool { path == "/api/work" || path == "/api/jobs" || path.starts_with("/api/jobs/") }
+
+pub fn Jobs.answer(jobs: Jobs, machine: str, ask: skep.listen.Ask, mut c: skep.listen.Connection, seen: std.Map<str, skep.attention.Seen>) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
+    let words = std.text.split(ask.path, "/")
+    let (id, part) = if words.len() == 5 { (words[3].clone(), words[4].clone()) } else { ("", "") }
+    match "${ask.method} ${if id == "" { ask.path } else { part }}" {
+        "POST /api/jobs" => jobs.open(machine, mut c, seen)?,
+        "GET /api/work" => jobs.work(machine),
+        "POST code" => jobs.take_code(machine, id, mut c)?,
+        "GET code" => jobs.give_code(machine, id)?,
+        "POST log" => jobs.take_log(machine, id, ask, mut c)?,
+        "GET log" => jobs.give_log(machine, id, ask)?,
+        "POST files" => jobs.take_files(machine, id, mut c)?,
+        "GET files" => if jobs.is_from(machine, id) { jobs.give(id, "files")? } else { gone() },
+        "POST stop" => jobs.stop(machine, id),
+        _ => skep.hub.refused(404, "there is nothing here"),
+    }
+}
+
+@derive(std.Json)
+struct Opened { id: str, machine: str, known: Option<std.Vec<str>> }
+
+fn Jobs.open(jobs: Jobs, machine: str, mut c: skep.listen.Connection, seen: std.Map<str, skep.attention.Seen>) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
+    let text = c.text(MOST_ORDER)?
+    let order = std.json.decode<skep.orders.Order>(text) catch { std.json.Bad { .. } => return skep.hub.refused(400, "this is not a job") }
+    let on = choose(order, seen, skep.settings.now()) catch { skep.run.Refused { why } => return skep.hub.refused(409, why) }
+    let known: Option<std.Vec<str>> = .None
+    if seen.lookup(on) is .Some(one) { if one.report.takes is .Some(takes) { known = takes.known.lookup(order.snapshot.project) } }
+    let id = skep.auth.random(16)?
+    std.sys.Fs.make_dir_all("${jobs.folder}/${id}") catch { std.sys.IoError { kind, path } => fail unusable(path, "${kind}") }
+    order.id = id.clone()
+    order.from = machine.clone()
+    order.on = on.clone()
+    let now = std.sys.Clock.now()
+    jobs.state.with({ mut state =>
+        jobs.sweep(mut state)
+        state.kept.insert(id.clone(), Kept { order: order.clone(), sender: now, worker: now })
+    })
+    skep.hub.json(200, Opened { id, machine: on, known })
+}
+
+/// The next job of this machine, now or as soon as there is one, or none after a while.
+fn Jobs.work(jobs: Jobs, machine: str) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let start = std.sys.Clock.now()
+    loop {
+        let (order, changed) = jobs.state.with({ mut state =>
+            jobs.sweep(mut state)
+            (jobs.next(mut state, machine), state.changed.share())
+        })
+        if jobs.is_time(start, order is .Some(_), move changed) { return skep.hub.json(200, order) }
+    }
+}
+
+/// One it was told of and never spoke about is told again.
+fn Jobs.next(jobs: Jobs, mut state: State, machine: str) -> Option<skep.orders.Order> needs { std.sys.Clock } {
+    for id in state.kept.keys() {
+        let .Some(job) = state.kept.lookup(id) else { continue }
+        if job.order.on != machine { continue }
+        let is_lost = job.stage == .Taken && (if job.offered is .Some(at) { since(at) > jobs.second * UNHEARD } else { false })
+        if job.stage != .Ready && !is_lost { continue }
+        let now = std.sys.Clock.now()
+        if job.stage == .Ready { job.worker = now }
+        job.stage = .Taken
+        job.offered = .Some(now)
+        state.kept.insert(id.clone(), job.clone())
+        return .Some(job.order.clone())
+    }
+    .None
+}
+
+/// Whether this job is at this stage, between this machine and any other.
+fn Jobs.is_at(jobs: Jobs, id: str, stage: Stage, from: Option<str>, on: Option<str>) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    jobs.state.with({ mut state =>
+        jobs.sweep(mut state)
+        if state.kept.lookup(id) is .Some(job) { job.stage == stage && (from ?? job.order.from) == job.order.from && (on ?? job.order.on) == job.order.on } else { false }
+    })
+}
+
+fn Jobs.is_from(jobs: Jobs, machine: str, id: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    jobs.state.with({ mut state =>
+        jobs.sweep(mut state)
+        if state.kept.lookup(id) is .Some(job) { job.order.from == machine } else { false }
+    })
+}
+
+/// Puts the body in a file of this job.
+fn Jobs.save(jobs: Jobs, id: str, name: str, mut c: skep.listen.Connection) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Clock } fails { skep.listen.Unread, skep.store.BadFile } {
+    c.save(jobs.file(id, name), MOST_FILE) catch {
+        std.sys.IoError { kind, path } => fail unusable(path, "${kind}"),
+        skep.listen.Unread { status } => fail skep.listen.Unread { status },
+    }
+}
+
+fn too_large() -> skep.listen.Answer { skep.hub.refused(413, "this is too large to send") }
+
+fn Jobs.take_code(jobs: Jobs, machine: str, id: str, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock } fails { skep.listen.Unread, skep.store.BadFile } {
+    if !jobs.is_at(id, .Sending, .Some(machine.clone()), .None) { return gone() }
+    if !jobs.save(id, "code", mut c)? { return too_large() }
+    let now = std.sys.Clock.now()
+    jobs.state.with({ mut state =>
+        if state.kept.lookup(id) is .Some(job) {
+            state.kept.insert(id.clone(), Kept { stage: .Ready, sender: now, worker: now, ..job.clone() })
+            state.tell()
+        }
+    })
+    done()
+}
+
+fn Jobs.take_files(jobs: Jobs, machine: str, id: str, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock } fails { skep.listen.Unread, skep.store.BadFile } {
+    if !jobs.is_at(id, .Taken, .None, .Some(machine.clone())) { return gone() }
+    if jobs.save(id, "files", mut c)? { done() } else { too_large() }
+}
+
+fn Jobs.give_code(jobs: Jobs, machine: str, id: str) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Clock } fails { skep.store.BadFile } {
+    let now = std.sys.Clock.now()
+    let is_mine = jobs.state.with({ mut state =>
+        jobs.sweep(mut state)
+        let is_mine = false
+        if state.kept.lookup(id) is .Some(job) {
+            if job.order.on == machine {
+                state.kept.insert(id.clone(), Kept { worker: now, offered: .None, ..job.clone() })
+                is_mine = true
+            }
+        }
+        is_mine
+    })
+    if is_mine { jobs.give(id, "code")? } else { gone() }
+}
+
+fn Jobs.give(jobs: Jobs, id: str, name: str) -> skep.listen.Answer needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let path = jobs.file(id, name)
+    let _ = std.sys.Fs.stat(path) catch { std.sys.IoError { kind, path } => fail unusable(path, "${kind}") }
+    skep.listen.Answer { status: 200, kind: "application/octet-stream", file: .Some(path) }
+}
+
+fn Jobs.take_log(jobs: Jobs, machine: str, id: str, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock } fails { skep.store.BadFile } {
+    let part = c.all(skep.orders.MOST_CHUNK) catch { skep.listen.Unread { .. } => return skep.hub.refused(400, "cannot read this output") }
+    let failed: Option<skep.store.BadFile> = .None
+    let answer = jobs.state.with({ mut state =>
+        jobs.sweep(mut state)
+        jobs.add_to_log(mut state, machine, id, ask, part) catch { error => { failed = .Some(error); gone() } }
+    })
+    if failed is .Some(.Unusable { path, why }) { fail unusable(path, why) }
+    answer
+}
+
+/// A part that was sent before is not added again.
+fn Jobs.add_to_log(jobs: Jobs, mut state: State, machine: str, id: str, ask: skep.listen.Ask, part: std.bytes.Bytes) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Clock } fails { skep.store.BadFile } {
+    let .Some(job) = state.kept.lookup(id) else { return gone() }
+    if job.order.on != machine || job.stage != .Taken { return gone() }
+    job.worker = std.sys.Clock.now()
+    job.offered = .None
+    state.kept.insert(id.clone(), job.clone())
+    let at = ask.number("at") ?? job.size
+    if std.u64.saturating_add(at, part.len()) > job.size {
+        if at != job.size { return skep.hub.refused(409, "a part of the output is missing") }
+        if job.size > jobs.most_log {
+            jobs.end(mut state, id, "stopped, its output is too long")
+            return skep.hub.refused(413, "the output is too long")
+        }
+        job.size = append(jobs.file(id, "log"), part.view_of()) catch { std.sys.IoError { kind, path } => fail unusable(path, "${kind}") }
+    }
+    if ask.number("end") is .Some(_) { job.stage = .Ended }
+    state.kept.insert(id.clone(), job)
+    state.tell()
+    done()
+}
+
+/// How much output there is of this job for the machine that sent it, which is heard by asking.
+fn heard_size(mut state: State, machine: str, id: str) -> Option<u64> needs { std.sys.Clock } {
+    let .Some(job) = state.kept.lookup(id) else { return .None }
+    if job.order.from != machine { return .None }
+    job.sender = std.sys.Clock.now()
+    state.kept.insert(id.clone(), job.clone())
+    .Some(job.size)
+}
+
+fn Jobs.give_log(jobs: Jobs, machine: str, id: str, ask: skep.listen.Ask) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { skep.store.BadFile } {
+    let from = ask.number("from") ?? 0
+    let start = std.sys.Clock.now()
+    let size: Option<u64> = .None
+    loop {
+        let (now, changed) = jobs.state.with({ mut state =>
+            jobs.sweep(mut state)
+            (heard_size(mut state, machine, id), state.changed.share())
+        })
+        size = now
+        if jobs.is_time(start, (now ?? 18446744073709551615) > from, move changed) { break }
+    }
+    let part = std.bytes.Bytes.new()
+    let .Some(size) = size else { return gone() }
+    if size > from {
+        try {
+            let file = std.sys.Fs.open(jobs.file(id, "log"), .Read)?
+            defer std.sys.Fs.close(move file) ?? ()
+            let _ = std.sys.Fs.read_at(file, from, skep.orders.MOST_CHUNK, mut part)?
+        } catch { std.sys.IoError { kind, path } => fail unusable(path, "${kind}") }
+    }
+    bytes(part)
+}
+
+fn Jobs.stop(jobs: Jobs, machine: str, id: str) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Clock } {
+    jobs.state.with({ mut state =>
+        jobs.sweep(mut state)
+        if state.kept.lookup(id) is .Some(job) { if job.order.from == machine { jobs.forget(mut state, id) } }
+    })
+    done()
+}
+
+fn no(why: str) -> skep.run.Refused { skep.run.Refused { why: why.clone() } }
+
+/// The machine with the most room of those that can do this job.
+pub fn choose(order: skep.orders.Order, seen: std.Map<str, skep.attention.Seen>, now: u64) -> str fails { skep.run.Refused } {
+    let names = seen.keys()
+    names.sort()
+    let best: Option<(str, bool, skep.Bytes)> = .None
+    let refused = std.Vec.new<str>()
+    for name in names {
+        if order.on != "any" && order.on != name { continue }
+        let .Some(one) = seen.lookup(name) else { continue }
+        let (fits, free) = suits(order, one, now) catch { skep.run.Refused { why } => { refused.push("${name} ${why}"); continue } }
+        let is_better = if best is .Some((_, known_fits, known_free)) { if fits == known_fits { free >= known_free } else { fits } } else { true }
+        if is_better { best = .Some((name.clone(), fits, free)) }
+    }
+    if best is .Some((name, _, _)) { return name.clone() }
+    fail no(if refused.is_empty() { "the hub knows no machine named ${order.on}" } else { std.text.join(refused, ", ") })
+}
+
+/// Whether the job would start at once on this machine, and its free memory. It fails for a job that never could.
+fn suits(order: skep.orders.Order, seen: skep.attention.Seen, now: u64) -> (bool, skep.Bytes) fails { skep.run.Refused } {
+    let report = seen.report
+    let project = order.snapshot.project
+    let .Some(takes) = report.takes else { fail no("takes no jobs") }
+    if std.u64.saturating_sub(now, seen.at) > FRESH { fail no("stopped reporting") }
+    if report.error is .Some(error) { fail no("fails to read itself: ${error}") }
+    if !skep.project.accepts(takes.projects, project) { fail no("does not take jobs of ${project}") }
+    let most = std.num.min(report.threads, takes.cpus ?? report.threads)
+    if order.cpus > most { fail no("gives a job ${skep.room.threads(most)} at most") }
+    if takes.ram is .Some(most) { if order.ram > most { fail no("gives a job ${most} of RAM at most") } }
+    let none = skep.Bytes { count: 0 }
+    let total = none
+    let free = none
+    for card in report.cards {
+        total = std.num.max(total, card.total)
+        free = std.num.max(free, card.free)
+    }
+    let wants = skep.room.Amounts { ram: order.ram, vram: order.vram, disk: none }
+    let keep = skep.room.Amounts { ram: report.ram_kept, vram: none, disk: none }
+    let short = skep.room.shortfalls(wants, skep.room.Amounts { ram: report.ram_total, vram: total, disk: none }, keep)
+    if !short.is_empty() { fail no("has ${short[0].free.minus(short[0].kept)} of ${short[0].resource} for jobs") }
+    let fits = skep.room.shortfalls(wants, skep.room.Amounts { ram: report.ram_free, vram: free, disk: none }, keep).is_empty()
+    for job in report.jobs { if job.state == "waiting" { fits = false } }
+    (fits, report.ram_free)
+}

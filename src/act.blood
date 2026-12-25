@@ -15,7 +15,7 @@ pub fn parse(args: std.Vec<str>) -> Action fails { cli.Usage } {
 
 pub fn version() -> str { "0.3.0" }
 
-pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, skep.machine.Disks, skep.storage.Files, std.sys.Tty, std.tasks.Tasks, skep.enter.LibcThreads, skep.sql.Sqlite } fails { Failure } {
+pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys.Net, std.sys.Random, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, skep.machine.Disks, skep.storage.Files, std.sys.Tty, std.tasks.Tasks, skep.enter.LibcThreads, skep.sql.Sqlite } fails { Failure } {
     try {
         match action {
             .Machine(asked) => reply(machine(asked, sources)?),
@@ -54,6 +54,7 @@ pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs,
                 let answer = skep.search.search(sources, std.sys.Fs.resolve(".") ?? "", question)?
                 .Reply { text: if asked.json { std.json.encode(answer) } else { found(answer, sources) }, code: if answer.found.is_empty() { 1 } else { 0 } }
             },
+            .Hub(asked) => reply(hub(asked, sources)?),
             .Join(asked) => {
                 let token = skep.secret.ask("Token of this machine") catch { _ => fail Failure { text: "cannot read the token", code: 2 } }
                 skep.agent.join(sources, asked.url, token)?
@@ -70,6 +71,21 @@ pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs,
         skep.agent.Unlinked { why } => fail Failure { text: why, code: 2 },
         skep.run.Refused { why } => fail Failure { text: why, code: 2 },
         Failure { text, code } => fail Failure { text, code },
+    }
+}
+
+fn hub(asked: Hub, sources: skep.Sources) -> str needs { std.sys.Fs, std.sys.Net, std.sys.Random, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Tty, std.tasks.Tasks, skep.enter.LibcThreads } fails { Failure, skep.run.Refused, skep.store.BadFile } {
+    let folder = skep.hub.folder(sources)?
+    match asked {
+        .Serve(asked) => { skep.hub.serve(sources, asked.listen)?; "" },
+        .Password => {
+            skep.auth.set_password(folder, skep.secret.ask_twice("New password")?)?
+            "the password is set"
+        },
+        .Add(asked) => skep.auth.add_machine(folder, asked.name, asked.only_reports)?,
+        .Notify => { skep.attention.send_test(sources)?; "sent" },
+        .Baseline(asked) => { skep.hub.set_baseline(folder, asked.name)?; "every machine is compared with ${asked.name}" },
+        .Remove(asked) => { skep.auth.remove_machine(folder, asked.name)?; "${asked.name} can no longer report" },
     }
 }
 

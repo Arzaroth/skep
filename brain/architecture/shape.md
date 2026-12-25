@@ -22,9 +22,8 @@ One binary with three roles.
 The binary is written in Rust and is being
 [rewritten in Blood](../decisions/DEC-20261225-a090fc-blood-port.md). Both are in
 `src/`, one `.blood` file next to the `.rs` file it replaces. The Blood one has
-`machine`, `fits`, `run`, `queue`, `reserve`, `release`, `sizes`, `storage`,
-`search`, `join`, `agent` and `drift`, on Linux. It sends jobs to other machines and takes
-theirs, through a hub of the Rust version. It is not released.
+every command, but not `skep --update`, on Linux. Machines and hubs of both versions work
+together. It is not released.
 
 ## Sources
 

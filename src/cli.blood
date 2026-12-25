@@ -131,6 +131,42 @@ pub struct Agent {
 }
 
 @derive(cli.Command)
+pub struct Serve {
+    @cli.Command(help: "Address and port to listen on", default: "127.0.0.1:7077")
+    listen: str,
+}
+
+@derive(cli.Command)
+pub struct Add {
+    @cli.Command(positional: true, help: "Name of the machine")
+    name: str,
+    @cli.Command(help: "Take its reports, but show it nothing of the other machines and none of their jobs")
+    only_reports: bool,
+}
+
+@derive(cli.Command)
+pub struct Named {
+    @cli.Command(positional: true, help: "Name of the machine")
+    name: str,
+}
+
+@derive(cli.Command)
+pub enum Hub {
+    /// Answer machines and browsers, until stopped
+    Serve(Serve),
+    /// Set the password of the page, which logs everyone out
+    Password,
+    /// Let a machine report and print its token
+    Add(Add),
+    /// Send a test notification to `notify_url`
+    Notify,
+    /// Compare the agents of every machine with those of this one
+    Baseline(Named),
+    /// Refuse a machine from now on
+    Remove(Named),
+}
+
+@derive(cli.Command)
 @cli.Command(name: "skep", about: "Share the machines you own between the agents working on them")
 pub enum Action {
     /// Show what this machine has free
@@ -153,6 +189,8 @@ pub enum Action {
     Drift(Drift),
     /// Search what was said to coding agents on this machine
     Search(Search),
+    /// Serve the page that shows every machine
+    Hub(Hub),
     /// Link this machine to a hub with the token `skep hub add` printed
     Join(Join),
     /// Report this machine to its hub, until stopped

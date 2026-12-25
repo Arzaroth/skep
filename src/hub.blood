@@ -1,0 +1,343 @@
+namespace skep.hub
+
+const REPORT_EVERY: u64 = 10;
+const MOST_BYTES: u64 = 4194304;
+const MOST_LOGIN: u64 = 4096;
+const HOUR: u64 = 3600;
+const POINTS: u64 = 240;
+const COOKIE: str = "skep_session";
+const SETTLED_AFTER: u64 = 60;
+
+/// What machines tell and browsers ask. `seen` holds the last reports, `known` what needs attention.
+pub struct Hub {
+    folder: str,
+    tries: std.sync.Mutex<skep.auth.Tries>,
+    seen: std.sync.Mutex<std.Map<str, skep.attention.Seen>>,
+    known: std.sync.Mutex<std.Map<str, skep.attention.Known>>,
+    jobs: skep.hub_jobs.Jobs,
+}
+
+/// Why there is no answer: the request cannot be read, or the hub cannot do its part.
+enum Failed { Unread { status: u64 }, Broken { why: str } }
+
+pub fn folder(sources: skep.Sources) -> str fails { skep.store.BadFile } { "${sources.state_folder()?}/hub" }
+
+pub fn open(sources: skep.Sources) -> Hub needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let folder = folder(sources)?
+    let seen = skep.store.read<std.Map<str, skep.attention.Seen>>(folder, "seen", std.Map.new())?
+    let known = skep.store.read<std.Map<str, skep.attention.Known>>(folder, "attention", std.Map.new())?
+    Hub {
+        folder: folder.clone(),
+        tries: std.sync.Mutex.new(skep.auth.Tries {}),
+        seen: std.sync.Mutex.new(seen),
+        known: std.sync.Mutex.new(known),
+        jobs: skep.hub_jobs.open(folder, sources.poll),
+    }
+}
+
+pub fn Hub.close(move hub: Hub) {
+    let Hub { tries, seen, known, jobs, .. } = move hub
+    skep.hub_jobs.Jobs.close(move jobs)
+    let _ = std.sync.Mutex.into_inner(move tries)
+    let _ = std.sync.Mutex.into_inner(move seen)
+    let _ = std.sync.Mutex.into_inner(move known)
+}
+
+pub fn refused(status: u64, why: str) -> skep.listen.Answer { json(status, Refusal { error: why.clone() }) }
+
+@derive(std.Json)
+struct Refusal { error: str }
+
+@derive(std.Json)
+struct Done {}
+
+pub fn json<S: std.Json>(status: u64, value: S) -> skep.listen.Answer { skep.listen.Answer { status, kind: "application/json", body: std.bytes.Bytes.into_vec(bytes_of(std.json.encode(value))) } }
+
+fn bytes_of(text: str) -> std.bytes.Bytes {
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(text)
+    bytes
+}
+
+fn Hub.known_machines(hub: Hub) -> std.Map<str, skep.attention.Seen> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let machines = skep.auth.machines(hub.folder)?
+    hub.seen.with({ mut seen =>
+        let mine = std.Map.new<str, skep.attention.Seen>()
+        for name in machines { if seen.lookup(name) is .Some(one) { mine.insert(name.clone(), one.clone()) } }
+        mine
+    })
+}
+
+/// What needs attention now, each with the time since when.
+pub fn Hub.attention(hub: Hub, now: u64) -> std.Vec<skep.attention.Alert> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let alerts = skep.attention.alerts(hub.known_machines()?, now)
+    let changed: Option<std.Map<str, skep.attention.Known>> = .None
+    hub.known.with({ mut known =>
+        let before = known.clone()
+        skep.attention.date(mut alerts, mut known, now)
+        if !is_same(before, known) { changed = .Some(known.clone()) }
+    })
+    if changed is .Some(known) { hub.keep(known)? }
+    alerts
+}
+
+fn is_same(one: std.Map<str, skep.attention.Known>, other: std.Map<str, skep.attention.Known>) -> bool {
+    if one.len() != other.len() { return false }
+    for key in one.keys() { if one.lookup(key) != other.lookup(key) { return false } }
+    true
+}
+
+fn Hub.keep(hub: Hub, known: std.Map<str, skep.attention.Known>) needs { std.sys.Fs } fails { skep.store.BadFile } {
+    skep.store.update<std.Map<str, skep.attention.Known>, ()>(hub.folder, "attention", std.Map.new(), { mut kept => kept = known.clone() })?
+}
+
+/// Tells the owner once of what lasts.
+pub fn Hub.notify(hub: Hub, sources: skep.Sources, now: u64) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused, skep.store.BadFile } {
+    let wanted = skep.settings.settings(sources)?
+    let alerts = hub.attention(now)?
+    if wanted.notify_url is .None { return () }
+    for alert in alerts {
+        let is_new = hub.known.with({ mut known => if known.lookup(alert.key) is .Some(one) { !one.told && one.since + SETTLED_AFTER <= now } else { false } })
+        if !is_new { continue }
+        skep.attention.send(sources, alert)?
+        let told = hub.known.with({ mut known =>
+            if known.lookup(alert.key) is .Some(one) { known.insert(alert.key.clone(), skep.attention.Known { since: one.since, told: true }) }
+            known.clone()
+        })
+        hub.keep(told)?
+    }
+}
+
+/// The machine that asks, unless it is unknown or may only report.
+fn Hub.trusted(hub: Hub, ask: skep.listen.Ask) -> std.Result<str, skep.listen.Answer> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let .Some(machine) = skep.auth.machine(hub.folder, token(ask))? else { return .Err(refused(401, "this token is not known")) }
+    if skep.auth.only_reports(hub.folder, machine)? { return .Err(refused(403, "${machine} may only report to this hub")) }
+    .Ok(machine.clone())
+}
+
+fn token(ask: skep.listen.Ask) -> str {
+    let value = ask.header("authorization") ?? ""
+    if value.starts_with("Bearer ") { value[7..value.len].clone() } else { "" }
+}
+
+fn session(ask: skep.listen.Ask) -> str {
+    for cookie in std.text.split(ask.header("cookie") ?? "", "; ") { if cookie.starts_with("${COOKIE}=") { return cookie[COOKIE.len + 1..cookie.len].clone() } }
+    ""
+}
+
+fn cookie(session: str, seconds: u64) -> str { "${COOKIE}=${session}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${seconds}" }
+
+fn Hub.answer(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, std.tasks.Tasks, std.sys.Stdio, skep.enter.LibcThreads } {
+    try { hub.route(ask, mut c)? } catch {
+        skep.listen.Unread { status } => refused(status, "cannot read this request"),
+        skep.store.BadFile.Unusable { path, why } => failed(ask, "${path}: ${why}"),
+        skep.run.Refused { why } => failed(ask, why),
+    }
+}
+
+fn failed(ask: skep.listen.Ask, why: str) -> skep.listen.Answer needs { std.sys.Stdio } {
+    skep.run.say(skep.printable("${ask.method} ${ask.path}: ${why}"))
+    refused(500, "the hub failed, its log says why")
+}
+
+fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, std.tasks.Tasks, skep.enter.LibcThreads } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
+    if skep.hub_jobs.is_about_jobs(ask.path) {
+        return match hub.trusted(ask)? {
+            .Err(refused) => refused.clone(),
+            .Ok(machine) => {
+                let seen = if ask.path == "/api/jobs" { hub.known_machines()? } else { std.Map.new() }
+                hub.jobs.answer(machine, ask, mut c, seen)?
+            },
+        }
+    }
+    let what = "${ask.method} ${ask.path}"
+    match what {
+        "POST /api/report" => return hub.take_report(ask, mut c)?,
+        "POST /api/login" => return hub.log_in(mut c)?,
+        "POST /api/setup" => return hub.take_setup(ask, mut c)?,
+        "GET /api/setup" => return hub.own_setup(ask)?,
+        _ => (),
+    }
+    let session = session(ask)
+    if ask.path.starts_with("/api/") && !skep.auth.is_logged_in(hub.folder, session)? { return refused(401, "log in first") }
+    let now = skep.settings.now()
+    match what {
+        "POST /api/logout" => {
+            skep.auth.log_out(hub.folder, session)?
+            let answer = json(200, Done {})
+            answer.cookie = .Some(cookie("", 0))
+            answer
+        },
+        "GET /api/state" => json(200, hub.state(now)?),
+        "GET /api/history" => json(200, hub.past(ask, now)?),
+        "GET /api/setups" => json(200, hub.setups()?.compared()),
+        _ => {
+            let page: Option<skep.page.File> = if ask.method == "GET" { skep.page.at(ask.path) } else { .None }
+            if page is .Some(file) { skep.listen.Answer { status: 200, kind: file.kind.clone(), body: file.bytes.clone() } } else { refused(404, "there is nothing here") }
+        },
+    }
+}
+
+fn Hub.setups(hub: Hub) -> skep.drift.Kept needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let machines = skep.auth.machines(hub.folder)?
+    let kept = skep.store.read<skep.drift.Kept>(hub.folder, "setups", skep.drift.Kept {})?
+    kept.keep_only(machines)
+    kept
+}
+
+pub fn set_baseline(folder: str, name: str) needs { std.sys.Fs } fails { skep.store.BadFile, skep.run.Refused } {
+    if !skep.auth.machines(folder)?.contains(name) { fail skep.run.Refused { why: "there is no machine named `${name}`" } }
+    skep.store.update<skep.drift.Kept, ()>(folder, "setups", skep.drift.Kept {}, { mut kept => kept.baseline = .Some(name.clone()) })?
+}
+
+fn Hub.take_setup(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock } fails { skep.listen.Unread, skep.store.BadFile } {
+    let .Some(machine) = skep.auth.machine(hub.folder, token(ask))? else { return refused(401, "this token is not known") }
+    let text = c.text(MOST_BYTES)?
+    let setup = std.json.decode<std.Map<str, std.Map<str, skep.setups.Item>>>(text) catch { std.json.Bad { .. } => return refused(400, "this is not a setup") }
+    let machines = skep.auth.machines(hub.folder)?
+    let at = skep.settings.now()
+    skep.store.update<skep.drift.Kept, ()>(hub.folder, "setups", skep.drift.Kept {}, { mut kept =>
+        kept.keep_only(machines)
+        kept.machines.insert(machine.clone(), skep.drift.Read { at, setup: setup.clone() })
+    })?
+    json(200, Done {})
+}
+
+fn Hub.own_setup(hub: Hub, ask: skep.listen.Ask) -> skep.listen.Answer needs { std.sys.Fs } fails { skep.store.BadFile } {
+    match hub.trusted(ask)? {
+        .Err(refused) => refused.clone(),
+        .Ok(machine) => {
+            let compared = hub.setups()?.compared()
+            let mine = compared.machines.lookup(machine)
+            compared.machines = std.Map.new()
+            if mine is .Some(differences) { compared.machines.insert(machine.clone(), differences.clone()) }
+            json(200, compared)
+        },
+    }
+}
+
+@derive(std.Json)
+struct Heard { every: u64 }
+
+fn Hub.take_report(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock } fails { skep.listen.Unread, skep.store.BadFile } {
+    let .Some(machine) = skep.auth.machine(hub.folder, token(ask))? else { return refused(401, "this token is not known") }
+    let text = c.text(MOST_BYTES)?
+    let report = std.json.decode<skep.report.Report>(text) catch { std.json.Bad { .. } => return refused(400, "this is not a report") }
+    let at = skep.settings.now()
+    let last = skep.attention.Seen { at, report }
+    let is_kept = hub.seen.with({ mut seen =>
+        let is_kept = if seen.lookup(machine) is .Some(before) { before.at / 60 == at / 60 } else { false }
+        seen.insert(machine.clone(), last.clone())
+        is_kept
+    })
+    if !is_kept {
+        if last.report.error is .None { skep.history.add("${hub.folder}/history", skep.history.sample(machine, at, last.report))? }
+        skep.store.update<std.Map<str, skep.attention.Seen>, ()>(hub.folder, "seen", std.Map.new(), { mut kept => kept.insert(machine.clone(), last.clone()) })?
+    }
+    json(200, Heard { every: REPORT_EVERY })
+}
+
+@derive(std.Json)
+struct Password { password: str = "" }
+
+fn Hub.log_in(hub: Hub, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, skep.enter.LibcThreads } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
+    let text = c.text(MOST_LOGIN)?
+    let given = std.json.decode<Password>(text) catch { std.json.Bad { .. } => Password {} }
+    match skep.auth.log_in(hub.folder, hub.tries, given.password)? {
+        .Open { session } => {
+            let answer = json(200, Done {})
+            answer.cookie = .Some(cookie(session, 2592000))
+            answer
+        },
+        .Paused { seconds } => refused(429, "too many tries, wait ${seconds} seconds"),
+        _ => refused(403, "wrong password"),
+    }
+}
+
+@derive(std.Json)
+struct Machine { name: str, seen: Option<u64>, report: Option<skep.report.Report>, peak: Option<skep.history.Sample> }
+
+@derive(std.Json)
+struct State { now: u64, machines: std.Vec<Machine>, attention: std.Vec<skep.attention.Alert> }
+
+fn Hub.state(hub: Hub, now: u64) -> State needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let start = std.u64.saturating_sub(now, HOUR)
+    let last_hour = skep.history.since("${hub.folder}/history", start, now)?
+    let seen = hub.known_machines()?
+    let machines = std.Vec.new<Machine>()
+    for name in skep.auth.machines(hub.folder)? {
+        let one = seen.lookup(name)
+        machines.push(Machine {
+            name: name.clone(),
+            seen: if one is .Some(one) { .Some(one.at) } else { .None },
+            report: if one is .Some(one) { .Some(one.report.clone()) } else { .None },
+            peak: skep.history.peaks(of(last_hour, name), start, now, 1)[0].clone(),
+        })
+    }
+    State { now, machines, attention: hub.attention(now)? }
+}
+
+fn of(samples: std.Vec<skep.history.Sample>, machine: str) -> std.Vec<skep.history.Sample> {
+    let mine = std.Vec.new<skep.history.Sample>()
+    for sample in samples { if sample.machine == machine { mine.push(sample.clone()) } }
+    mine
+}
+
+@derive(std.Json)
+struct Past { start: u64, end: u64, points: std.Vec<Option<skep.history.Sample>> }
+
+fn Hub.past(hub: Hub, ask: skep.listen.Ask, now: u64) -> Past needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let hours = std.num.max(std.num.min(ask.number("hours") ?? 1, skep.history.DAYS_KEPT * 24), 1)
+    let start = std.u64.saturating_sub(now, hours * HOUR)
+    let samples = of(skep.history.since("${hub.folder}/history", start, now)?, ask.field("machine") ?? "")
+    Past { start, end: now, points: skep.history.peaks(samples, start, now, std.num.min(POINTS, hours * 60)) }
+}
+
+const HANDLERS: u64 = 64;
+
+/// Answers machines and browsers until it is stopped.
+pub fn serve(sources: skep.Sources, listen: str) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, skep.enter.LibcThreads } fails { skep.run.Refused, skep.store.BadFile } {
+    if !skep.auth.has_password(folder(sources)?)? { fail skep.run.Refused { why: "set a password first with `skep hub password`" } }
+    let address = std.sys.SocketAddr.parse(listen) catch { _ => fail skep.run.Refused { why: "${listen}: this is not an address and a port, like 127.0.0.1:7077" } }
+    let hub = open(sources)?
+    defer skep.hub.Hub.close(move hub)
+    let listener = std.sys.Net.listen(address, std.sys.ListenOptions {}) catch { std.sys.IoError { kind, .. } => fail skep.run.Refused { why: "${listen}: ${kind}" } }
+    defer std.sys.Net.close(move listener) ?? ()
+    let port = std.sys.Net.local_port(listener) catch { std.sys.IoError { kind, .. } => fail skep.run.Refused { why: "${listen}: ${kind}" } }
+    let parts = std.text.split(listen, ":")
+    let host = listen[0..listen.len - parts[parts.len() - 1].len]
+    hub.jobs.forget_all()?
+    skep.run.say("the hub listens on http://${host}${port}")
+    scope {
+        let hands = std.Vec.new<std.tasks.Task<(), std.tasks.NoError>>()
+        for _ in 0..HANDLERS { hands.push(fork { hub.keep_answering(listener) }) }
+        hub.keep_notifying(sources)
+        std.Vec.drain_with(move hands, { move hand => std.tasks.Task.join_ok(move hand) })
+    }
+}
+
+pub fn Hub.keep_answering(hub: Hub, listener: std.os.Fd) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Stdio, std.tasks.Tasks, skep.enter.LibcThreads } {
+    while !std.tasks.scope_cancelled() {
+        let c = skep.listen.accept(listener) catch {
+            std.sys.IoError { .. } => {
+                std.tasks.sleep(std.time.Duration { ns: 100000000 }) catch { std.tasks.Cancelled { .. } => break }
+                continue
+            },
+        }
+        let answer = try { hub.answer(c.ask()?, mut c) } catch { skep.listen.Unread { status } => refused(status, "cannot read this request") }
+        c.answer(answer)
+    }
+}
+
+fn Hub.keep_notifying(hub: Hub, sources: skep.Sources) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    let last: Option<str> = .None
+    loop {
+        let error: Option<str> = try { hub.notify(sources, skep.settings.now())?; .None } catch {
+            skep.run.Refused { why } => .Some(why),
+            skep.store.BadFile.Unusable { path, why } => .Some("${path}: ${why}"),
+        }
+        if error is .Some(why) { if error != last { skep.run.say(why) } }
+        last = error
+        std.tasks.sleep(std.time.Duration { ns: (sources.poll * REPORT_EVERY).to_i64() }) catch { std.tasks.Cancelled { .. } => return () }
+    }
+}
