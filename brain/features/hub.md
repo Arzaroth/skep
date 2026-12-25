@@ -32,9 +32,11 @@ The page is a Svelte app, built into the binary. Each view has its own address:
 
 | Address | Shows |
 |---|---|
-| `/` | what needs attention, then a summary of each machine |
-| `/machines/<name>` | one machine: memory, processor, disks, jobs, storage and highest use |
+| `/` | the totals of all machines, what needs attention and the memory of each |
+| `/machines/<name>` | one machine: memory, processor, disks, load, jobs and what is worth cleaning |
 | `/quotas`, `/models`, `/setups` | the quotas, the local models and the [agent setups](setups.md) of all machines |
+
+Each machine has a colour and a sign, always shown with its name. A machine that cannot be read is left out of the totals and shown as such.
 
 The RAM of a machine is a honeycomb: at most 64 cells of 1 GiB or a larger power of
 two, filled from the bottom by jobs, then by what else holds memory. Outlined cells

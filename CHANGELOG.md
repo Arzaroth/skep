@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The page is a dashboard. The overview adds up all machines, and each machine has its own
+  colour and sign.
+- The page of a machine no longer stays empty when one folder holds two kinds of build output.
+
 ## 0.5.0 - 2026-12-26
 
 - skep is now written in [Blood](https://github.com/anomalyco/blood) instead of Rust. The
