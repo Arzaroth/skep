@@ -3,7 +3,8 @@
 set -euo pipefail
 skep=${1:-target/debug/skep}
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# What records the size of the last job can still be writing there.
+trap 'rm -rf "$work" 2>/dev/null || { sleep 2; rm -rf "$work"; }' EXIT
 export XDG_STATE_HOME=$work
 
 fail() {
