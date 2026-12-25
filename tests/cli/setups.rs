@@ -244,6 +244,9 @@ fn a_machine_learns_from_the_hub_how_it_differs() {
     let value: Value = serde_json::from_str(&drift(&laptop, &["--json"])).unwrap();
     let mine = &value["machines"]["laptop"]["differences"];
     assert_eq!(mine[0]["item"], "CLAUDE.md");
+    let agents = serde_json::json!(["Claude Code", "Shared"]);
+    assert_eq!(value["machines"]["laptop"]["agents"], agents);
+    assert_eq!(value["baseline_agents"], agents);
     assert!(value["machines"]["tower"].is_null());
 
     let settings = laptop.path().join("config.toml");

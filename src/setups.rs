@@ -515,12 +515,16 @@ pub struct Read {
 pub struct Compared {
     pub baseline: Option<String>,
     pub baseline_at: Option<u64>,
+    #[serde(default)]
+    pub baseline_agents: Vec<String>,
     pub machines: BTreeMap<String, Differences>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Differences {
     pub at: u64,
+    #[serde(default)]
+    pub agents: Vec<String>,
     pub differences: Vec<Difference>,
 }
 
@@ -531,6 +535,7 @@ impl Kept {
     }
 
     pub fn compared(&self) -> Compared {
+        let agents = |read: &Read| read.setup.keys().cloned().collect::<Vec<_>>();
         let baseline = self.baseline.as_ref();
         let wanted = baseline.and_then(|name| self.machines.get(name));
         let machines = self.machines.iter();
@@ -538,6 +543,7 @@ impl Kept {
         let compared = others.map(|(name, read)| {
             let differences = Differences {
                 at: read.at,
+                agents: agents(read),
                 differences: wanted
                     .map(|wanted| compare(&wanted.setup, &read.setup))
                     .unwrap_or_default(),
@@ -547,6 +553,7 @@ impl Kept {
         Compared {
             baseline: baseline.cloned(),
             baseline_at: wanted.map(|wanted| wanted.at),
+            baseline_agents: wanted.map(agents).unwrap_or_default(),
             machines: compared.collect(),
         }
     }

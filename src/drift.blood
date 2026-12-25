@@ -140,10 +140,10 @@ pub struct Read { at: u64, setup: std.Map<str, std.Map<str, skep.setups.Item>> }
 pub struct Kept { baseline: Option<str> = .None, machines: std.Map<str, Read> = std.Map.new() }
 
 @derive(std.Json)
-pub struct Differences { at: u64, differences: std.Vec<Difference> }
+pub struct Differences { at: u64, agents: std.Vec<str> = std.Vec.new(), differences: std.Vec<Difference> }
 
 @derive(std.Json)
-pub struct Compared { baseline: Option<str>, baseline_at: Option<u64>, machines: std.Map<str, Differences> }
+pub struct Compared { baseline: Option<str>, baseline_at: Option<u64>, baseline_agents: std.Vec<str> = std.Vec.new(), machines: std.Map<str, Differences> }
 
 pub fn Kept.keep_only(mut kept: Kept, known: std.Vec<str>) {
     for name in kept.machines.keys() { if !known.contains(name) { let _ = kept.machines.remove(name) } }
@@ -151,14 +151,17 @@ pub fn Kept.keep_only(mut kept: Kept, known: std.Vec<str>) {
 }
 
 pub fn Kept.compared(kept: Kept) -> Compared {
-    let compared = Compared { baseline: kept.baseline.clone(), baseline_at: .None, machines: std.Map.new() }
+    let compared = Compared { baseline: kept.baseline.clone(), baseline_at: .None, baseline_agents: std.Vec.new(), machines: std.Map.new() }
     let wanted: Option<Read> = if kept.baseline is .Some(name) { kept.machines.lookup(name) } else { .None }
-    if wanted is .Some(read) { compared.baseline_at = .Some(read.at) }
+    if wanted is .Some(read) {
+        compared.baseline_at = .Some(read.at)
+        compared.baseline_agents = names(read.setup, read.setup)
+    }
     for name in names(kept.machines, kept.machines) {
         if kept.baseline == .Some(name.clone()) { continue }
         let .Some(read) = kept.machines.lookup(name) else { continue }
         let differences = if wanted is .Some(base) { compare(base.setup, read.setup) } else { std.Vec.new<Difference>() }
-        compared.machines.insert(name.clone(), Differences { at: read.at, differences })
+        compared.machines.insert(name.clone(), Differences { at: read.at, agents: names(read.setup, read.setup), differences })
     }
     compared
 }

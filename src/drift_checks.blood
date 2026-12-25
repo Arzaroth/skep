@@ -22,8 +22,9 @@ pub fn machines_are_compared_with_the_baseline() {
     kept.baseline = .Some("tower")
     kept.keep_only(["tower", "laptop"])
     let compared = kept.compared()
+    assert compared.baseline_agents == ["Claude Code"]
     assert compared.baseline_at == .Some(1) && compared.machines.len() == 1
-    let expected = "{\"at\":2,\"differences\":[{\"agent\":\"Claude Code\",\"item\":\"CLAUDE.md\",\"what\":\"differs\",\"parts\":[],\"lines\":[\"- a\",\"+ b\"]}]}"
+    let expected = "{\"at\":2,\"agents\":[\"Claude Code\"],\"differences\":[{\"agent\":\"Claude Code\",\"item\":\"CLAUDE.md\",\"what\":\"differs\",\"parts\":[],\"lines\":[\"- a\",\"+ b\"]}]}"
     assert std.json.encode(compared.machines.lookup("laptop")) == expected
     kept.keep_only(["laptop"])
     assert kept.baseline is .None && kept.compared().machines.len() == 1

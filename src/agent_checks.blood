@@ -96,7 +96,7 @@ pub fn a_machine_says_how_it_differs(tmp: std.r#test.TempDir) needs { std.sys.Ho
     assert skep_says(sources, "drift").starts_with("this machine is the baseline")
     answers(tmp, "{\"baseline\":\"tower\",\"baseline_at\":1,\"machines\":{\"a\":{\"at\":2,\"differences\":[]}}}")?
     assert skep_says(sources, "drift") == "the same as tower"
-    let one = "{\"baseline\":\"tower\",\"baseline_at\":${skep.settings.now() - 120},\"machines\":{\"a\":{\"at\":2,\"differences\":[{\"agent\":\"Codex\",\"item\":\"AGENTS.md\",\"what\":\"differs\",\"parts\":[],\"lines\":[\"- a\"]}]}}}"
+    let one = "{\"baseline\":\"tower\",\"baseline_at\":${skep.settings.now() - 120},\"baseline_agents\":[\"Codex\"],\"machines\":{\"a\":{\"at\":2,\"agents\":[\"Codex\"],\"differences\":[{\"agent\":\"Codex\",\"item\":\"AGENTS.md\",\"what\":\"differs\",\"parts\":[],\"lines\":[\"- a\"]}]}}}"
     answers(tmp, one)?
     assert skep_says(sources, "drift --lines") == "compared with tower, read 2m ago\nCodex\n  AGENTS.md differs\n      - a"
     assert skep_says(sources, "drift --json") == one
