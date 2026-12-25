@@ -1,7 +1,7 @@
 namespace skep
 
 test "the program finds its folders and ends with a code" {
-    provide { std.sys.Host, std.sys.ProcSys, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.ProcSys, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         skep.checks.the_program_finds_its_folders_and_ends_with_a_code(tmp)?
@@ -9,7 +9,7 @@ test "the program finds its folders and ends with a code" {
 }
 
 test "what skep asks of itself is refused when it makes no sense" {
-    provide { std.sys.Host, std.sys.ProcSys, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.ProcSys, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         skep.checks.what_skep_asks_of_itself_is_refused_when_it_makes_no_sense(tmp)?

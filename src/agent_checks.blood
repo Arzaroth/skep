@@ -22,7 +22,7 @@ fn linked(tmp: std.r#test.TempDir) -> skep.Sources needs { std.sys.Host, std.tas
     sources
 }
 
-pub fn a_machine_is_linked_once_the_hub_took_its_report(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked } {
+pub fn a_machine_is_linked_once_the_hub_took_its_report(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked } {
     let sources = host(tmp)?
     hub(tmp)?
     assert skep_says(sources, "agent").ends_with("/link.json is not there, run `skep join <url>` first")
@@ -83,7 +83,7 @@ layer OneBrokenDisk: skep.machine.Disks {
     }
 }
 
-pub fn a_machine_says_how_it_differs(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked } {
+pub fn a_machine_says_how_it_differs(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked } {
     let sources = linked(tmp)?
     let _ = sent(tmp)
     answers(tmp, "{\"baseline\":null,\"baseline_at\":null,\"machines\":{}}")?
@@ -124,7 +124,7 @@ fn waits_for(path: str, wanted: str) -> bool needs { std.sys.Host } {
     false
 }
 
-pub fn an_agent_reports_until_it_is_stopped(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked, std.Malformed } {
+pub fn an_agent_reports_until_it_is_stopped(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked, std.Malformed } {
     let sources = linked(tmp)?
     let _ = sent(tmp)
     let path = "${tmp.path()}/bin/curl.asked"

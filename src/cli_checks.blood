@@ -1,7 +1,7 @@
 namespace skep.checks
 
 /// The answer of one command line and the code it ends with.
-fn skep_says(sources: skep.Sources, line: str) -> str needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } {
+fn skep_says(sources: skep.Sources, line: str) -> str needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } {
     let words = std.text.split(line, " ")
     provide { std.sys.Env.Fixed(std.sys.Env.snapshot().unset("SKEP_JOB")), RoomyDisks, WholeFiles, std.sys.Stdio.Capture } {
         try {
@@ -16,7 +16,7 @@ fn skep_says(sources: skep.Sources, line: str) -> str needs { std.sys.Host, skep
     }
 }
 
-pub fn shows_what_is_free(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError } {
+pub fn shows_what_is_free(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError } {
     let sources = host(tmp)?
     assert skep_says(sources, "machine") == "CPU   8 threads\nRAM   12 GiB free of 64 GiB\nDisk  60 GiB free\nGPU   8 GiB free of 16 GiB (Card)"
     let text = skep_says(sources, "machine --json")
@@ -29,7 +29,7 @@ pub fn shows_what_is_free(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.en
     assert skep_says(sources, "machine").starts_with("2: ") && skep_says(sources, "machine").ends_with("/meminfo: no memory totals")
 }
 
-pub fn a_job_that_does_not_fit_says_why(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError } {
+pub fn a_job_that_does_not_fit_says_why(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError } {
     let sources = host(tmp)?
     assert skep_says(sources, "fits --ram 8G --vram 7G") == "fits"
     assert skep_says(sources, "fits --ram 9G --vram 8G") == "1: RAM: wants 9 GiB, 12 GiB free, 4 GiB kept back\nVRAM: wants 8 GiB, 8 GiB free, 512 MiB kept back"
@@ -37,7 +37,7 @@ pub fn a_job_that_does_not_fit_says_why(tmp: std.r#test.TempDir) needs { std.sys
     for part in ["1: {", "\"fits\":false", "\"resource\":\"RAM\"", "\"wanted\":9663676416", "\"reserved_for\":null"] { assert text.contains(part) }
 }
 
-pub fn the_queue_says_what_runs_and_why_the_rest_waits(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError } {
+pub fn the_queue_says_what_runs_and_why_the_rest_waits(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError } {
     let sources = host(tmp)?
     assert skep_says(sources, "queue") == "nothing runs or waits" && skep_says(sources, "queue --json") == "[]"
     let now = skep.settings.now()
@@ -69,7 +69,7 @@ pub fn every_reason_can_be_read_by_a_program() {
     for (reason, wanted) in cases { assert reason.json() == wanted }
 }
 
-pub fn the_owner_keeps_the_machine_for_a_while(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError } {
+pub fn the_owner_keeps_the_machine_for_a_while(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError } {
     let sources = host(tmp)?
     assert skep_says(sources, "release") == "nothing was reserved"
     assert skep_says(sources, "reserve --for 2h") == "kept the whole machine for its owner, for 2h"
@@ -80,7 +80,7 @@ pub fn the_owner_keeps_the_machine_for_a_while(tmp: std.r#test.TempDir) needs { 
     assert skep_says(sources, "fits --ram 2G") == "fits" && skep_says(sources, "fits --ram 3G").starts_with("1: RAM: ")
 }
 
-pub fn past_jobs_say_what_to_ask_for(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError } {
+pub fn past_jobs_say_what_to_ask_for(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError } {
     let sources = host(tmp)?
     assert skep_says(sources, "sizes") == "no job has ended yet"
     write(tmp, "state/skep/sizes.json", "[{\"program\":\"make\",\"project\":\"/a\",\"command\":1,\"runs\":[{\"peak\":3221225472,\"asked\":8589934592,\"killed\":true,\"seconds\":1,\"ended\":${skep.settings.now() - 60}}]},{\"program\":\"b\",\"project\":\"/b\",\"command\":2,\"runs\":[]}]")?
@@ -93,7 +93,7 @@ pub fn past_jobs_say_what_to_ask_for(tmp: std.r#test.TempDir) needs { std.sys.Ho
     assert skep_says(sources, "sizes").contains("/sizes.json: ")
 }
 
-pub fn a_command_line_that_could_be_misread_is_refused(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError } {
+pub fn a_command_line_that_could_be_misread_is_refused(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError } {
     let sources = host(tmp)?
     for line in ["run --ram 1G make", "run --ram 1G", "run --ram 1G --", "run -- make", "run --ram 1G make -- all", "run --ram lots -- make", "run --ram 1G --max-wait=90 -- make", "run --ram 1G --max-wait=1.5h -- make", "reserve", "fits --ram", "nope"] {
         assert skep_says(sources, line).starts_with("usage: ")
@@ -105,7 +105,7 @@ pub fn a_command_line_that_could_be_misread_is_refused(tmp: std.r#test.TempDir) 
     assert skep_says(sources, command).starts_with("75: gave up waiting for 1 GiB of RAM")
 }
 
-pub fn an_unusual_name_cannot_hide_the_rest(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError } {
+pub fn an_unusual_name_cannot_hide_the_rest(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError } {
     let sources = host(tmp)?
     script(tmp, "nvidia-smi", "case $1 in *gpu=*) printf '16384, 8192, GPU-1, Ca\\033[2Krd\\n' ;; esac")?
     assert skep_says(sources, "machine").ends_with("(Ca?[2Krd)") && skep.printable("\u{7f}\u{85}\u{e9}") == "??\u{e9}"

@@ -4,7 +4,7 @@
   "brain/features/hub.md": ["src/hub/mod.rs", "src/hub/auth.rs", "src/hub/history.rs", "src/hub/attention.rs", "src/hub/notify.rs", "web/src/*.svelte", "web/src/lib/*.ts", "web/src/parts/*.svelte", "web/src/views/*.svelte", "build.rs", "src/agent.rs", "src/report.rs", "src/tools.rs", "src/tools.blood", "src/agent.blood", "src/report.blood", "src/readings.blood", "src/web.blood", "src/secret.blood"],
   "brain/features/remote.md": ["src/remote.rs", "src/project.rs", "src/worker.rs", "src/hub/jobs.rs", "src/remote.blood", "src/project.blood", "src/worker.blood", "src/orders.blood", "src/sandbox.blood"],
   "brain/features/setups.md": ["src/setups.rs", "src/setups.blood", "src/drift.blood", "src/secrets.rs", "src/secrets.blood", "src/agent.blood"],
-  "brain/features/search.md": ["src/search.rs", "src/transcripts.rs", "src/places.rs"],
+  "brain/features/search.md": ["src/search.rs", "src/search.blood", "src/transcripts.rs", "src/transcripts.blood", "src/places.rs", "src/places.blood", "src/sql.blood", "c/sql.c"],
   "brain/features/mac.md": ["src/mac.rs"],
   "brain/features/storage.md": ["src/storage.rs", "src/storage.blood", "src/file_blocks.blood"],
   "brain/architecture/shape.md": ["src/lib.rs", "src/store.rs", "src/store.blood", "src/main.blood", "src/act.blood"]

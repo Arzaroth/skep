@@ -1,14 +1,14 @@
 namespace skep.checks
 
 /// The code of the whole program, and what it said on both outputs.
-fn program(env: [(str, str)], line: str) -> str needs { std.sys.Host, std.sys.ProcSys, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.Malformed } {
+fn program(env: [(str, str)], line: str) -> str needs { std.sys.Host, std.sys.ProcSys, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.Malformed } {
     provide { std.sys.Env.Fixed(std.sys.EnvMap.from(env)?), std.sys.Stdio.Capture, RoomyDisks, WholeFiles } {
         let code = skep.run(if line == "" { std.Vec.new() } else { std.text.split(line, " ") })
         "${code}: ${std.sys.Stdio.CaptureControl.stdout_text()?}${std.sys.Stdio.CaptureControl.stderr_text()?}"
     }
 }
 
-pub fn the_program_finds_its_folders_and_ends_with_a_code(tmp: std.r#test.TempDir) needs { std.sys.Host, std.sys.ProcSys, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+pub fn the_program_finds_its_folders_and_ends_with_a_code(tmp: std.r#test.TempDir) needs { std.sys.Host, std.sys.ProcSys, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let at = tmp.path()
     let told = [("XDG_RUNTIME_DIR", "${at}/run"), ("XDG_STATE_HOME", "${at}/state"), ("XDG_CONFIG_HOME", "${at}/config"), ("PATH", "")]
     assert program(told, "sizes")? == "0: no job has ended yet\n"
@@ -24,7 +24,7 @@ pub fn the_program_finds_its_folders_and_ends_with_a_code(tmp: std.r#test.TempDi
     assert program([("PATH", "")], "sizes")? == "2: skep: XDG_STATE_HOME: neither it nor HOME is set\n"
 }
 
-pub fn what_skep_asks_of_itself_is_refused_when_it_makes_no_sense(tmp: std.r#test.TempDir) needs { std.sys.Host, std.sys.ProcSys, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.Malformed } {
+pub fn what_skep_asks_of_itself_is_refused_when_it_makes_no_sense(tmp: std.r#test.TempDir) needs { std.sys.Host, std.sys.ProcSys, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.Malformed } {
     let env = [("XDG_RUNTIME_DIR", "${tmp.path()}/run"), ("PATH", "")]
     for line in ["__enter", "__enter --", "__enter make", "__enter --threads 1 make", "__enter --threads 1,x -- make", "__watch x", "__other -- make", "__watch", "__follow"] {
         assert program(env, line)?.ends_with(" is only for skep itself\n")

@@ -1,0 +1,284 @@
+namespace skep.search
+
+const READERS: u64 = 4;
+const WAITING: u64 = 32;
+const AT_ONCE: u64 = 200;
+const WORTH_TELLING: u64 = 200;
+const SHOWN: u64 = 2;
+const LAYOUT: u64 = 2;
+pub const OTHER: str = "other";
+
+const TABLES: str = "
+CREATE TABLE rule (text TEXT NOT NULL);
+CREATE TABLE files (
+    id INTEGER PRIMARY KEY,
+    path TEXT UNIQUE NOT NULL,
+    agent TEXT NOT NULL,
+    folder TEXT,
+    session TEXT,
+    size INTEGER NOT NULL,
+    changed INTEGER NOT NULL,
+    read_to INTEGER NOT NULL,
+    place INTEGER NOT NULL,
+    is_unsure INTEGER NOT NULL
+);
+CREATE TABLE messages (
+    id INTEGER PRIMARY KEY,
+    file INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    who TEXT NOT NULL,
+    text TEXT NOT NULL
+);
+CREATE INDEX messages_of_file ON messages (file);
+CREATE VIRTUAL TABLE words USING fts5 (text, content='messages', content_rowid='id');
+CREATE TRIGGER message_added AFTER INSERT ON messages BEGIN
+    INSERT INTO words (rowid, text) VALUES (new.id, new.text);
+END;
+CREATE TRIGGER message_removed AFTER DELETE ON messages BEGIN
+    INSERT INTO words (words, rowid, text) VALUES ('delete', old.id, old.text);
+END;
+";
+
+pub struct Question { words: std.Vec<str>, space: Option<str> = .None, folder: Option<str> = .None, since: u64 = 0, most: u64 = 10 }
+
+@derive(std.Json)
+pub struct Said { who: str = "", text: str = "" }
+
+/// A session where the words were said, and what was said there.
+@derive(std.Json)
+pub struct Found { agent: str = "", folder: str = "", session: str = "", path: str = "", at: u64 = 0, matches: u64 = 0, shown: std.Vec<Said> = std.Vec.new() }
+
+pub fn Found.resume(found: Found) -> str { if found.agent == "Codex" { "codex resume ${found.session}" } else { "claude --resume ${found.session}" } }
+
+@derive(std.Json)
+pub struct Answer { space: Option<str> = .None, found: std.Vec<Found> = std.Vec.new() }
+
+fn refused(why: str) -> skep.run.Refused { skep.run.Refused { why: why.clone() } }
+
+fn failed(error: skep.sql.Failed) -> skep.run.Refused { refused("the search index: ${error.why}") }
+
+fn unusable(error: std.sys.IoError) -> skep.run.Refused { skep.run.Refused { why: "${error}" } }
+
+/// Searches what was said on this machine, after reading what is new since the last search.
+pub fn search(sources: skep.Sources, here: str, question: Question) -> Answer needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, skep.sql.Sqlite } fails { skep.run.Refused, skep.store.BadFile } {
+    let rules = skep.settings.settings(sources)?.search
+    let places = skep.places.places(sources, rules)?
+    let apart = std.Vec.new<skep.settings.Group>()
+    for group in rules.apart {
+        let folders = std.Vec.new<str>()
+        for folder in group.folders { folders.push(skep.settings.at_home(sources, folder)) }
+        apart.push(skep.settings.Group { name: group.name.clone(), folders })
+    }
+    let space: Option<str> = .None
+    if question.space is .Some(name) {
+        let is_known = name == OTHER
+        for group in apart { if group.name == name { is_known = true } }
+        if !is_known { fail refused("no projects are kept apart as `${name}`") }
+        space = .Some(name.clone())
+    } else if !apart.is_empty() { space = .Some(space_of(apart, here)) }
+
+    let folder = "${sources.state_folder()?}/search"
+    let index = up_to_date(sources, places, folder)?
+    defer index.close()
+    try {
+        let unsure = index.ask("SELECT count(DISTINCT coalesce(session, path)) FROM files WHERE is_unsure", std.Vec.new())?[0][0].number()
+        if unsure > 0 {
+            skep.run.say("left out all or part of ${unsure} session${if unsure == 1 { "" } else { "s" }}, since nothing tells which git server their folder uses. `[search] keep` names folders to search anyway")
+        }
+        let folders = std.Vec.new<str>()
+        for row in index.ask("SELECT DISTINCT coalesce(folder, '') FROM files", std.Vec.new())? {
+            let folder = row[0].text()
+            if space is .Some(name) { if space_of(apart, folder) != name { continue } }
+            if question.folder is .Some(own) { if !is_below(folder, own) { continue } }
+            folders.push(folder)
+        }
+        Answer { space, found: look(mut index, question, folders)? }
+    } catch { skep.sql.Failed { code, why } => fail failed(skep.sql.Failed { code, why }) }
+}
+
+fn is_below(folder: str, own: str) -> bool { folder == own || folder.starts_with(if own.ends_with("/") { own } else { "${own}/" }) }
+
+/// The name under which the projects of this folder are kept apart.
+pub fn space_of(apart: std.Vec<skep.settings.Group>, folder: str) -> str {
+    for group in apart { for one in group.folders { if skep.places.matches(one, folder) { return group.name.clone() } } }
+    OTHER
+}
+
+/// Only one search reads what is new at a time, the others wait for it.
+fn up_to_date(sources: skep.Sources, places: skep.places.Places, folder: str) -> skep.sql.Index needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, skep.sql.Sqlite } fails { skep.run.Refused, skep.store.BadFile } {
+    let .Some(home) = sources.home else { fail refused("HOME is not set") }
+    let lock = try {
+        if !std.sys.Fs.exists(folder)? {
+            std.sys.Fs.make_dir_all(sources.state_folder()?)?
+            std.sys.Fs.create_dir_mode(folder, 448) catch { std.sys.IoError { .. } => () }
+        }
+        std.sys.Fs.open("${folder}/lock", .ReadWriteCreate)?
+    } catch {
+        std.sys.IoError { kind, path } => fail unusable(std.sys.io(kind, path)),
+        skep.store.BadFile.Unusable { path, why } => fail skep.store.BadFile.Unusable { path, why },
+    }
+    defer std.sys.Fs.close(move lock) ?? ()
+    std.sys.Fs.lock(lock, .Exclusive) catch { error => fail unusable(error) }
+    let index = open(folder, places.rule()) catch { error => fail failed(error) }
+    update(mut index, home, places) catch {
+        skep.sql.Failed { code, why } => { index.close(); fail failed(skep.sql.Failed { code, why }) },
+        skep.run.Refused { why } => { index.close(); fail refused(why) },
+        skep.store.BadFile.Unusable { path, why } => { index.close(); fail skep.store.BadFile.Unusable { path, why } },
+    }
+    index
+}
+
+/// The index, made anew when it is damaged or was made with other rules.
+fn open(folder: str, rule: str) -> skep.sql.Index needs { std.sys.Fs, skep.sql.Sqlite } fails { skep.sql.Failed } {
+    let path = "${folder}/index.db"
+    let known = known(path, rule) catch { error => { if error.code != 11 && error.code != 26 { fail error }; .None } }
+    if known is .Some(index) { return index.clone() }
+    for name in ["index.db", "index.db-wal", "index.db-shm"] { std.sys.Fs.remove("${folder}/${name}") catch { std.sys.IoError { .. } => () } }
+    let index = skep.sql.open(path)?
+    try {
+        index.run("PRAGMA journal_mode = WAL; BEGIN; ${TABLES}")?
+        let _ = index.ask("INSERT INTO rule VALUES (?)", [skep.sql.text(rule)].to_vec())?
+        index.run("PRAGMA user_version = ${LAYOUT}; COMMIT")?
+    } catch { skep.sql.Failed { code, why } => { index.close(); fail skep.sql.Failed { code, why } } }
+    index
+}
+
+fn known(path: str, rule: str) -> Option<skep.sql.Index> needs { skep.sql.Sqlite } fails { skep.sql.Failed } {
+    let index = skep.sql.open(path)?
+    let is_same = try {
+        let layout = index.ask("PRAGMA user_version", std.Vec.new())?[0][0].number()
+        let rows = if layout == LAYOUT { index.ask("SELECT text = ? FROM rule", [skep.sql.text(rule)].to_vec())? } else { std.Vec.new() }
+        !rows.is_empty() && rows[0][0].number() == 1
+    } catch { skep.sql.Failed { code, why } => { index.close(); fail skep.sql.Failed { code, why } } }
+    if is_same { return .Some(index) }
+    index.close()
+    .None
+}
+
+struct Known { id: i64, size: u64, changed: u64, read_to: u64, place: skep.places.Place }
+
+struct Task { transcript: skep.transcripts.Transcript, known: Option<i64> = .None, from: u64 = 0, place: skep.places.Place }
+
+fn update(mut index: skep.sql.Index, home: str, places: skep.places.Places) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, skep.sql.Sqlite } fails { skep.sql.Failed, skep.run.Refused, skep.store.BadFile } {
+    let known = std.Map.new<str, Known>()
+    for row in index.ask("SELECT path, id, size, changed, read_to, place FROM files", std.Vec.new())? {
+        known.insert(row[0].text(), Known { id: row[1].number().to_i64(), size: row[2].number(), changed: row[3].number(), read_to: row[4].number(), place: skep.places.place_of(row[5].number()) })
+    }
+    let unplaced = if places.servers.is_empty() && places.folders.is_empty() { skep.places.Place.Searched } else { skep.places.Place.Unknown }
+    let tasks = std.Vec.new<Task>()
+    let again = std.Vec.new<i64>()
+    for transcript in skep.transcripts.find(home)? {
+        if known.remove(transcript.path) is .Some(one) {
+            if one.size == transcript.size && one.changed == transcript.changed { continue }
+            if transcript.size >= one.size { tasks.push(Task { transcript: transcript.clone(), known: .Some(one.id), from: one.read_to, place: one.place }); continue }
+            again.push(one.id)
+        }
+        tasks.push(Task { transcript: transcript.clone(), place: unplaced })
+    }
+    for one in known.values() { again.push(one.id) }
+    index.run("BEGIN")?
+    for file in again {
+        let _ = index.ask("DELETE FROM messages WHERE file = ?", [skep.sql.Cell.Number { value: file }].to_vec())?
+        let _ = index.ask("DELETE FROM files WHERE id = ?", [skep.sql.Cell.Number { value: file }].to_vec())?
+    }
+    index.run("COMMIT")?
+    if tasks.is_empty() { return () }
+    if tasks.len() >= WORTH_TELLING { skep.run.say("reading ${tasks.len()} transcripts, the next search only reads what is new") }
+    add(mut index, tasks, places)?
+}
+
+enum Read { Part { task: u64, part: skep.transcripts.Part }, Lost { why: str } }
+
+/// Several read while one writes, a few hundred files at a time.
+fn add(mut index: skep.sql.Index, tasks: std.Vec<Task>, places: skep.places.Places) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, skep.sql.Sqlite } fails { skep.sql.Failed, skep.run.Refused } {
+    let rules = skep.secrets.rules() catch { regex.Refused { .. } => fail refused("the rules that hide secrets cannot be read") }
+    let reader = skep.transcripts.Reader { places: places.clone(), rules: move rules }
+    let judged = std.sync.Mutex.new(std.Map.new<str, skep.places.Place>())
+    let next = std.sync.Atomic.new(0u64)
+    let parts = std.sync.Channel.new<Read>(WAITING)
+    let lost: Option<skep.sql.Failed> = .None
+    scope {
+        let hands = std.Vec.new<std.tasks.Task<(), std.tasks.NoError>>()
+        for _ in 0..std.num.min(READERS, tasks.len()) { hands.push(fork { read_on(reader, judged, tasks, next, parts) }) }
+        write_all(mut index, tasks, parts) catch { error => lost = .Some(error) }
+        std.sync.Channel.close(parts)
+        std.Vec.drain_with(move hands, { move hand => std.tasks.Task.join_ok(move hand) })
+    }
+    std.sync.Channel.release(move parts)
+    let _ = std.sync.Mutex.into_inner(move judged)
+    if lost is .Some(error) { fail error.clone() }
+}
+
+fn read_on(reader: skep.transcripts.Reader, judged: std.sync.Mutex<std.Map<str, skep.places.Place>>, tasks: std.Vec<Task>, next: std.sync.Atomic<u64>, parts: std.sync.Channel<Read>) needs { std.sys.Fs, std.sys.Process } {
+    loop {
+        let index = next.fetch_add(1, .Relaxed)
+        if index >= tasks.len() { return () }
+        let task = tasks[index]
+        let read: Read = try { .Part { task: index, part: reader.read(judged, task.transcript, task.from, task.place)? } } catch { skep.store.BadFile.Unusable { path, why } => .Lost { why: "${path}: ${why}" } }
+        if parts.send(move read) is .Err(_) { return () }
+    }
+}
+
+fn write_all(mut index: skep.sql.Index, tasks: std.Vec<Task>, parts: std.sync.Channel<Read>) needs { std.sys.Stdio, skep.sql.Sqlite } fails { skep.sql.Failed } {
+    let left = tasks.len()
+    while left > 0 {
+        index.run("BEGIN")?
+        for _ in 0..std.num.min(left, AT_ONCE) {
+            left -= 1
+            match parts.recv() catch { std.sync.ChannelClosed { .. } => return () } {
+                .Part { task, part } => keep(mut index, tasks[task], part)?,
+                .Lost { why } => skep.run.say("left out ${why}"),
+            }
+        }
+        index.run("COMMIT")?
+    }
+}
+
+fn keep(mut index: skep.sql.Index, task: Task, part: skep.transcripts.Part) needs { skep.sql.Sqlite } fails { skep.sql.Failed } {
+    let known = task.transcript
+    let values = [
+        skep.sql.number(known.size), skep.sql.number(known.changed), skep.sql.number(part.read_to), skep.sql.some(part.folder), skep.sql.some(part.session),
+        skep.sql.number(part.place.number()), skep.sql.number(if part.is_unsure { 1 } else { 0 }),
+    ].to_vec()
+    let id = 0i64
+    if task.known is .Some(old) {
+        id = old
+        values.push(.Number { value: old })
+        let _ = index.ask("UPDATE files SET size = ?1, changed = ?2, read_to = ?3, folder = coalesce(folder, ?4), session = coalesce(session, ?5), place = ?6, is_unsure = is_unsure OR ?7 WHERE id = ?8", values)?
+    } else {
+        values.push(skep.sql.text(known.path))
+        values.push(skep.sql.text(known.agent))
+        let _ = index.ask("INSERT INTO files (size, changed, read_to, folder, session, place, is_unsure, path, agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", values)?
+        id = index.last()
+    }
+    for message in part.messages {
+        let _ = index.ask("INSERT INTO messages (file, at, who, text) VALUES (?, ?, ?, ?)", [skep.sql.Cell.Number { value: id }, skep.sql.number(message.at), skep.sql.text(message.who.name()), skep.sql.text(message.text)].to_vec())?
+    }
+}
+
+fn look(mut index: skep.sql.Index, question: Question, folders: std.Vec<str>) -> std.Vec<Found> needs { skep.sql.Sqlite } fails { skep.sql.Failed } {
+    let words = std.Vec.new<str>()
+    for word in question.words { words.push("\"${std.text.replace(word, "\"", "\"\"")}\"") }
+    let words = skep.sql.text(std.text.join(words, " "))
+    let since = skep.sql.number(question.since)
+    index.run("CREATE TEMP TABLE shown (folder TEXT PRIMARY KEY)")?
+    for folder in folders { let _ = index.ask("INSERT INTO shown VALUES (?)", [skep.sql.text(folder)].to_vec())? }
+    let sessions = index.ask("SELECT coalesce(session, path) AS one, max(at), count(*), min(files.id)
+         FROM words JOIN messages ON messages.id = words.rowid
+         JOIN files ON files.id = messages.file
+         WHERE words MATCH ?1 AND at >= ?2 AND coalesce(folder, '') IN (SELECT folder FROM shown)
+         GROUP BY one ORDER BY max(at) DESC LIMIT ?3", [words.clone(), since.clone(), skep.sql.number(question.most)].to_vec())?
+    let found = std.Vec.new<Found>()
+    for session in sessions {
+        let file = index.ask("SELECT agent, coalesce(folder, ''), path FROM files WHERE id = ?", [session[3].clone()].to_vec())?
+        let shown = std.Vec.new<Said>()
+        for row in index.ask("SELECT who, snippet(words, 0, '[', ']', '...', 24)
+             FROM words JOIN messages ON messages.id = words.rowid
+             JOIN files ON files.id = messages.file
+             WHERE words MATCH ?1 AND at >= ?2 AND coalesce(session, path) = ?3
+             AND coalesce(folder, '') IN (SELECT folder FROM shown)
+             ORDER BY rank LIMIT ?4", [words.clone(), since.clone(), session[0].clone(), skep.sql.number(SHOWN)].to_vec())? { shown.push(Said { who: row[0].text(), text: row[1].text() }) }
+        found.push(Found { agent: file[0][0].text(), folder: file[0][1].text(), path: file[0][2].text(), session: session[0].text(), at: session[1].number(), matches: session[2].number(), shown })
+    }
+    found
+}

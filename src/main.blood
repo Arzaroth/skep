@@ -34,7 +34,7 @@ fn session_folder() -> Option<str> needs { std.sys.Fs } {
     .None
 }
 
-pub fn run(words: std.Vec<str>) -> u8 needs { std.sys.Host, skep.machine.Disks, skep.storage.Files, skep.enter.LibcThreads, std.sys.ProcSys, std.tasks.Tasks } {
+pub fn run(words: std.Vec<str>) -> u8 needs { std.sys.Host, skep.machine.Disks, skep.storage.Files, skep.enter.LibcThreads, std.sys.ProcSys, std.tasks.Tasks, skep.sql.Sqlite } {
     let sources = here()
     let is_inner = words.len() > 0 && words[0].starts_with("__")
     let outcome = try {
@@ -111,5 +111,5 @@ pub fn main() -> u8 needs { std.sys.Host } {
     let raw = std.Vec.new<std.bytes.Bytes>()
     while std.sys.Env.arg_bytes(raw.len()) is .Some(word) { raw.push(word.clone()) }
     let words = cli.decode_words(raw) catch { _ => { skep.run.say("the command is not UTF-8"); return 2 } }
-    provide { skep.machine.Disks.Live, skep.machine.LibcDisks, skep.storage.Files.Live, std.os.Libc, skep.enter.LibcThreads, std.sys.ProcSys, std.tasks.PoolTasks } { run(words) }
+    provide { skep.machine.Disks.Live, skep.machine.LibcDisks, skep.sql.Sqlite, skep.storage.Files.Live, std.os.Libc, skep.enter.LibcThreads, std.sys.ProcSys, std.tasks.PoolTasks } { run(words) }
 }

@@ -1,7 +1,7 @@
 namespace skep
 
 test "a machine is linked once the hub took its report" {
-    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+    provide { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         skep.checks.a_machine_is_linked_once_the_hub_took_its_report(tmp)?
@@ -9,7 +9,7 @@ test "a machine is linked once the hub took its report" {
 }
 
 test "a report holds the whole machine" {
-    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+    provide { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         skep.checks.a_report_holds_the_whole_machine(tmp)?
@@ -17,7 +17,7 @@ test "a report holds the whole machine" {
 }
 
 test "a machine says how it differs" {
-    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+    provide { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         skep.checks.a_machine_says_how_it_differs(tmp)?
@@ -25,7 +25,7 @@ test "a machine says how it differs" {
 }
 
 test "an agent reports until it is stopped" {
-    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+    provide { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         skep.checks.an_agent_reports_until_it_is_stopped(tmp)?

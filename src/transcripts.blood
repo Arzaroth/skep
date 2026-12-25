@@ -1,0 +1,275 @@
+namespace skep.transcripts
+
+const CLAUDE: str = "Claude Code";
+const CODEX: str = "Codex";
+const MOST_COMMAND: u64 = 1000;
+const AT_ONCE: u64 = 1048576;
+
+@derive(Copy, Eq)
+pub enum Who { User, Agent, Command }
+
+pub fn Who.name(who: Who) -> str { match who { .User => "you", .Agent => "agent", .Command => "command" } }
+
+pub struct Transcript { path: str, agent: str, size: u64, changed: u64 }
+
+pub struct Message { at: u64, who: Who, text: str }
+
+/// What a transcript says from one point on.
+pub struct Part {
+    folder: Option<str> = .None,
+    session: Option<str> = .None,
+    messages: std.Vec<Message> = std.Vec.new(),
+    read_to: u64 = 0,
+    place: skep.places.Place = skep.places.Place.Searched,
+    is_unsure: bool = false,
+    said_in: Option<str> = .None,
+}
+
+/// What reading needs to know: the places to leave out and the rules that hide secrets.
+pub struct Reader { places: skep.places.Places, rules: skep.secrets.Rules }
+
+pub fn find(home: str) -> std.Vec<Transcript> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let found = std.Vec.new<Transcript>()
+    for (agent, place) in [(CLAUDE, ".claude/projects"), (CODEX, ".codex/sessions"), (CODEX, ".codex/archived_sessions")] {
+        let folders = ["${home}/${place}"].to_vec()
+        while folders.len() > 0 {
+            let folder = folders.pop() catch { std.NotFound { .. } => break }
+            let listed = std.sys.Fs.list_lossless(folder) catch {
+                std.sys.IoError { kind: .NotFound, .. } => continue,
+                std.sys.IoError { kind, path } => fail skep.store.BadFile.Unusable { path, why: "${kind}" },
+            }
+            for one in listed.entries {
+                let path = "${folder}/${one.name}"
+                let known = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => continue }
+                if known.kind is .Dir { folders.push(path) } else if known.kind is .File && path.ends_with(".jsonl") {
+                    let seconds = known.modified.ns / 1000000000
+                    found.push(Transcript { path, agent: agent.clone(), size: known.len, changed: if seconds > 0 { seconds.to_u64() } else { 0 } })
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Reads the whole lines after `from`. A line without its end is still being written.
+pub fn Reader.read(reader: Reader, judged: std.sync.Mutex<std.Map<str, skep.places.Place>>, transcript: Transcript, from: u64, place: skep.places.Place) -> Part needs { std.sys.Fs, std.sys.Process } fails { skep.store.BadFile } {
+    let part = Part { read_to: from, place }
+    try {
+        let file = std.sys.Fs.open(transcript.path, .Read)?
+        defer std.sys.Fs.close(move file) ?? ()
+        let waiting = std.bytes.Bytes.new()
+        let next = from
+        loop {
+            let searched = waiting.len()
+            let size = std.sys.Fs.read_at(file, next, AT_ONCE, mut waiting)?
+            if size == 0 { break }
+            next += size
+            let start = 0u64
+            let look_from = searched
+            loop {
+                let end = std.bytes.find_byte(waiting.view_of(), look_from, waiting.len(), '\n')
+                if end == waiting.len() { break }
+                reader.line(judged, transcript.agent, waiting.view_range(start, end), mut part)
+                part.read_to += end + 1 - start
+                start = end + 1
+                look_from = start
+            }
+            if start > 0 {
+                let rest = std.bytes.Bytes.new()
+                rest.push_bytes(waiting.view_range(start, waiting.len()))
+                waiting = rest
+            }
+        }
+    } catch { std.sys.IoError { kind, path } => fail skep.store.BadFile.Unusable { path, why: "${kind}" } }
+    part
+}
+
+fn Reader.line(reader: Reader, judged: std.sync.Mutex<std.Map<str, skep.places.Place>>, agent: str, line: [u8], mut part: Part) needs { std.sys.Fs, std.sys.Process } {
+    let _ = try { if agent == CLAUDE { reader.claude(judged, line, mut part)? } else { reader.codex(judged, line, mut part)? } } catch { std.json.Bad { .. } => () }
+}
+
+@derive(std.Json)
+struct ClaudeLine {
+    @std.Json(rename: "type") kind: str = "",
+    cwd: Option<str> = .None,
+    @std.Json(rename: "sessionId") session: Option<str> = .None,
+    timestamp: Option<str> = .None,
+    @std.Json(rename: "isMeta") is_meta: bool = false,
+    @std.Json(rename: "isCompactSummary") is_summary: bool = false,
+    message: Option<ClaudeMessage> = .None,
+}
+
+@derive(std.Json)
+struct ClaudeMessage { content: Option<Content> = .None }
+
+/// What was said is one text or a list of blocks.
+struct Content { blocks: std.Vec<Block> }
+
+impl std.Json for Content {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.blocks, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        while at < bytes.len() && std.text.is_ascii_space(bytes[at]) { at += 1 }
+        if at < bytes.len() && bytes[at] == '"' {
+            let text: str = std.Json.from_json_at(bytes, mut at, depth)?
+            return Content { blocks: [Block { kind: "text", text: .Some(text) }].to_vec() }
+        }
+        Content { blocks: std.Json.from_json_at(bytes, mut at, depth)? }
+    }
+    fn absent() -> Self fails { std.json.Bad } { Content { blocks: std.Vec.new() } }
+}
+
+@derive(std.Json)
+struct Block { @std.Json(rename: "type") kind: str = "", text: Option<str> = .None, input: Option<std.json.Value> = .None }
+
+fn Reader.claude(reader: Reader, judged: std.sync.Mutex<std.Map<str, skep.places.Place>>, line: [u8], mut part: Part) needs { std.sys.Fs, std.sys.Process } fails { std.json.Bad } {
+    if !has(line, "\"type\":\"user\"") && !has(line, "\"type\":\"assistant\"") { return () }
+    let read = std.json.decode<ClaudeLine>(std.text.from_utf8_lossy(line))?
+    let who: Who = match read.kind { "user" => .User, "assistant" => .Agent, _ => return () }
+    if part.folder is .None { part.folder = read.cwd.clone() }
+    reader.move_to(judged, mut part, read.cwd, .None)
+    if part.session is .None { part.session = read.session.clone() }
+    if read.is_meta || read.is_summary { return () }
+    let at = seconds_of(read.timestamp)
+    let .Some(message) = read.message else { return () }
+    let .Some(content) = message.content else { return () }
+    for block in content.blocks {
+        if block.kind == "text" { if block.text is .Some(text) { reader.say(mut part, at, who, text) } }
+        if block.kind == "tool_use" { if block.input is .Some(input) { reader.run(mut part, at, input) } }
+    }
+}
+
+@derive(std.Json)
+struct CodexLine { timestamp: Option<str> = .None, payload: Option<CodexPayload> = .None }
+
+@derive(std.Json)
+struct CodexPayload {
+    @std.Json(rename: "type") kind: str = "",
+    role: Option<str> = .None,
+    content: Option<std.Vec<Block>> = .None,
+    arguments: Option<str> = .None,
+    input: Option<std.json.Value> = .None,
+    cwd: Option<str> = .None,
+    id: Option<str> = .None,
+    git: Option<CodexGit> = .None,
+}
+
+@derive(std.Json)
+struct CodexGit { repository_url: Option<str> = .None }
+
+fn Reader.codex(reader: Reader, judged: std.sync.Mutex<std.Map<str, skep.places.Place>>, line: [u8], mut part: Part) needs { std.sys.Fs, std.sys.Process } fails { std.json.Bad } {
+    let is_start = has(line, "\"type\":\"session_meta\"")
+    let is_turn = has(line, "\"type\":\"turn_context\"")
+    if !is_start && !is_turn {
+        let is_said = has(line, "\"type\":\"message\"") || has(line, "\"type\":\"function_call\"") || has(line, "\"type\":\"custom_tool_call\"")
+        if !is_said || !has(line, "\"type\":\"response_item\"") { return () }
+    }
+    let read = std.json.decode<CodexLine>(std.text.from_utf8_lossy(line))?
+    let .Some(payload) = read.payload else { return () }
+    if is_start {
+        if part.folder is .None { part.folder = payload.cwd.clone() }
+        if part.session is .None { part.session = payload.id.clone() }
+    }
+    if is_start || is_turn {
+        let remote: Option<str> = if payload.git is .Some(git) { git.repository_url.clone() } else { .None }
+        return reader.move_to(judged, mut part, payload.cwd, remote)
+    }
+    let at = seconds_of(read.timestamp)
+    if payload.kind == "function_call" {
+        let words = payload.arguments ?? ""
+        let input = std.json.decode<std.json.Value>(words) catch { std.json.Bad { .. } => std.json.Value.Str { value: words.clone() } }
+        return reader.run(mut part, at, input)
+    }
+    if payload.kind == "custom_tool_call" {
+        if payload.input is .Some(input) { reader.run(mut part, at, input) }
+        return ()
+    }
+    if payload.kind != "message" { return () }
+    let who: Who = match payload.role ?? "" { "user" => .User, "assistant" => .Agent, _ => return () }
+    if payload.content is .Some(blocks) { for block in blocks { if block.text is .Some(text) { reader.say(mut part, at, who, text) } } }
+}
+
+fn has(line: [u8], wanted: [u8]) -> bool { std.bytes.find(line, 0, line.len(), wanted) < line.len() }
+
+fn Reader.move_to(reader: Reader, judged: std.sync.Mutex<std.Map<str, skep.places.Place>>, mut part: Part, folder: Option<str>, remote: Option<str>) needs { std.sys.Fs, std.sys.Process } {
+    if folder is .None || (folder == part.said_in && remote is .None) { return () }
+    part.place = reader.places.judge(judged, folder, remote)
+    part.said_in = folder.clone()
+}
+
+fn Part.add(mut part: Part, at: u64, who: Who, text: str) {
+    match part.place {
+        .Searched => part.messages.push(Message { at, who, text: text.clone() }),
+        .LeftOut => (),
+        .Unknown => part.is_unsure = true,
+    }
+}
+
+/// Keeps what a person or an agent said, without what the tools around them put in.
+fn Reader.say(reader: Reader, mut part: Part, at: u64, who: Who, text: str) {
+    let said = text.clone()
+    for tag in ["system-reminder", "task-notification", "local-command-stdout", "local-command-caveat", "command-name", "command-message", "environment_context", "INSTRUCTIONS", "user_instructions"] {
+        let (open, close) = ("<${tag}>", "</${tag}>")
+        loop {
+            let start = std.text.find(said, open) catch { std.NotFound { .. } => break }
+            let end = try { std.text.find_from(said, close, start)? + close.len } catch { std.NotFound { .. } => said.len }
+            said = "${said[0..start]}${said[end..said.len]}"
+        }
+    }
+    let said = std.text.trim(said)
+    if said != "" { part.add(at, who, reader.rules.hide(said)) }
+}
+
+fn Reader.run(reader: Reader, mut part: Part, at: u64, input: std.json.Value) {
+    let given = input.clone()
+    for name in ["code", "cmd", "command"] { if field(input, name) is .Some(value) { given = value.clone() } }
+    let command: str = match given {
+        .Str { value } => value.clone(),
+        .List { items } => {
+            let words = std.Vec.new<str>()
+            for index in 0..items.len() { if items[index] is .Str { value } { words.push(value.clone()) } }
+            std.text.join(words, " ")
+        },
+        _ => return (),
+    }
+    if field(input, "description") is .Some(.Str { value }) { command = "${value}\n${command}" }
+    let hidden = reader.rules.hide(command)
+    let most = 0u64
+    let end = 0u64
+    while end < hidden.len && most < MOST_COMMAND {
+        end += 1
+        while end < hidden.len && !std.text.is_char_boundary(hidden, end) { end += 1 }
+        most += 1
+    }
+    let text = hidden[0..end].clone()
+    if std.text.trim(text) != "" { part.add(at, .Command, text) }
+}
+
+fn field(value: std.json.Value, name: str) -> Option<std.json.Value> {
+    if value is .Object { keys, values } { for index in 0..keys.len() { if keys[index] == name { return if values[index] is .Null { .None } else { .Some(values[index].clone()) } } } }
+    .None
+}
+
+fn seconds_of(date: Option<str>) -> u64 { if date is .Some(text) { seconds(text) ?? 0 } else { 0 } }
+
+/// The seconds since 1970 of a date like `2026-12-25T10:00:00Z`.
+pub fn seconds(text: str) -> Option<u64> {
+    let read: Option<(i64, i64, i64, i64, i64, i64)> = try { .Some((number(text, 0, 4)?, number(text, 5, 7)?, number(text, 8, 10)?, number(text, 11, 13)?, number(text, 14, 16)?, number(text, 17, 19)?)) } catch { _ => .None }
+    let .Some((year, month, day, hour, minute, second)) = read else { return .None }
+    let year = if month <= 2 { year - 1 } else { year }
+    let of_year = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1
+    let days = year * 365 + year / 4 - year / 100 + year / 400 + of_year - 719468
+    let all = days * 86400 + hour * 3600 + minute * 60 + second
+    if all < 0 { .None } else { .Some(all.to_u64()) }
+}
+
+fn number(text: str, from: u64, to: u64) -> i64 fails { std.NotFound } {
+    if text.len < to { fail std.NotFound {} }
+    let all = 0i64
+    for at in from..to {
+        let byte = std.text.byte(text, at)
+        if !std.text.is_ascii_digit(byte) { fail std.NotFound {} }
+        all = all * 10 + (byte - '0').to_i64()
+    }
+    all
+}

@@ -103,6 +103,22 @@ pub struct Drift {
 }
 
 @derive(cli.Command)
+pub struct Search {
+    @cli.Command(long: "in", help: "Projects to search, by a name from `[search.apart]`, or `other`")
+    space: Option<str>,
+    @cli.Command(help: "Only projects in this folder")
+    folder: Option<str>,
+    @cli.Command(help: "Only the last while, like 12h or 30d")
+    since: Option<Time>,
+    @cli.Command(help: "Sessions to show, newest first", default: "10")
+    most: u64,
+    @cli.Command(help: "Print it for programs")
+    json: bool,
+    @cli.Command(positional: true, help: "Words that must all be there. Quote words that belong together")
+    words: std.Vec<str>,
+}
+
+@derive(cli.Command)
 pub struct Join {
     @cli.Command(positional: true, help: "Where the hub is, like http://hub.example:7077")
     url: str,
@@ -135,6 +151,8 @@ pub enum Action {
     Storage(Shown),
     /// Compare how agents are set up here with the baseline of the hub, changing nothing
     Drift(Drift),
+    /// Search what was said to coding agents on this machine
+    Search(Search),
     /// Link this machine to a hub with the token `skep hub add` printed
     Join(Join),
     /// Report this machine to its hub, until stopped

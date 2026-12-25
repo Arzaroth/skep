@@ -1,0 +1,134 @@
+namespace skep.places
+
+/// Whether what was said in a folder may be searched. The numbers are those in the index.
+@derive(Copy, Eq)
+pub enum Place { Searched, LeftOut, Unknown }
+
+pub fn Place.number(place: Place) -> u64 { match place { .Searched => 0, .LeftOut => 1, .Unknown => 2 } }
+
+pub fn place_of(number: u64) -> Place { match number { 0 => .Searched, 1 => .LeftOut, _ => .Unknown } }
+
+/// What the owner of the machine keeps out of the search.
+pub struct Places { sources: skep.Sources, servers: std.Vec<str> = std.Vec.new(), folders: std.Vec<str> = std.Vec.new(), keep: std.Vec<str> = std.Vec.new() }
+
+pub fn places(sources: skep.Sources, search: skep.settings.Search) -> Places fails { skep.run.Refused } {
+    let places = Places { sources: sources.clone() }
+    for one in search.exclude {
+        if one.starts_with("/") || one.starts_with("~") { places.folders.push(skep.settings.at_home(sources, one)); continue }
+        let is_name = one != "" && !one.contains("/") && !one.contains(":") && !one.contains("@") && !one.contains("*")
+        if !is_name { fail skep.run.Refused { why: "`${one}` in `[search] exclude` is neither a git server, like git.example.com, nor a folder, like ~/work" } }
+        places.servers.push(std.text.lower(one))
+    }
+    for one in search.keep { places.keep.push(skep.settings.at_home(sources, one)) }
+    places
+}
+
+/// The rules as one text, written as the Rust version does since both use the same index.
+pub fn Places.rule(places: Places) -> str { "(${quoted(places.servers)}, ${quoted(places.folders)}, ${quoted(places.keep)})" }
+
+fn quoted(all: std.Vec<str>) -> str {
+    let parts = std.Vec.new<str>()
+    for one in all { parts.push("\"${std.text.replace(std.text.replace(one, "\\", "\\\\"), "\"", "\\\"")}\"") }
+    "[${std.text.join(parts, ", ")}]"
+}
+
+/// `judged` holds what was found for each folder before.
+pub fn Places.judge(places: Places, judged: std.sync.Mutex<std.Map<str, Place>>, folder: Option<str>, remote: Option<str>) -> Place needs { std.sys.Fs, std.sys.Process } {
+    if places.servers.is_empty() && places.folders.is_empty() { return .Searched }
+    let .Some(folder) = folder else { return .Unknown }
+    let known = judged.with({ mut all => all.get_cloned(folder) })
+    if known is .Some(place) { if remote is .None || place == .LeftOut { return place } }
+    let place = places.look_at(folder, remote)
+    judged.with({ mut all => all.insert(folder.clone(), place) })
+    place
+}
+
+fn Places.look_at(places: Places, folder: str, remote: Option<str>) -> Place needs { std.sys.Fs, std.sys.Process } {
+    if is_in(places.folders, folder) { return .LeftOut }
+    if places.servers.is_empty() { return .Searched }
+    let remotes = remotes(places.sources, folder)
+    let urls = if remotes is .Some(found) { found.clone() } else { std.Vec.new<str>() }
+    if remote is .Some(url) { urls.push(url.clone()) }
+    for url in urls { if server(url) is .Some(name) { if places.servers.contains(name) { return .LeftOut } } }
+    if remotes is .Some(_) || remote is .Some(_) || is_in(places.keep, folder) { .Searched } else { .Unknown }
+}
+
+fn is_in(folders: std.Vec<str>, folder: str) -> bool {
+    for one in folders { if matches(one, folder) { return true } }
+    false
+}
+
+/// Whether this folder is the one of the pattern or below it. `*` stands for any text.
+pub fn matches(pattern: str, folder: str) -> bool {
+    let end = pattern.len
+    while end > 0 && std.text.byte(pattern, end - 1) == '/' { end -= 1 }
+    let parts = std.text.split(pattern[0..end].clone(), "*")
+    if !folder.starts_with(parts[0]) { return false }
+    let at = parts[0].len
+    if parts.len() == 1 { return at == folder.len || std.text.byte(folder, at) == '/' }
+    for index in 1..parts.len() { at = (std.text.find_from(folder, parts[index], at) catch { std.NotFound { .. } => return false }) + parts[index].len }
+    true
+}
+
+/// The name of the machine a git address leads to.
+pub fn server(url: str) -> Option<str> {
+    let host = if skep.project.halves(url, "://") is .Some(halves) { std.text.split(halves.after, "/")[0].clone() } else if skep.project.halves(url, ":") is .Some(halves) { halves.before.clone() } else { return .None }
+    let parts = std.text.split(host, "@")
+    let name = std.text.split(parts[parts.len() - 1], ":")[0].clone()
+    if name == "" || name.contains("/") { return .None }
+    while name.ends_with(".") { name = name[0..name.len - 1].clone() }
+    .Some(std.text.lower(name))
+}
+
+/// The addresses of the git project this folder is or was in, or nothing when nobody can tell.
+fn remotes(sources: skep.Sources, folder: str) -> Option<std.Vec<str>> needs { std.sys.Fs, std.sys.Process } {
+    if !folder.starts_with("/") { return .None }
+    let place = if is_folder(folder) { folder.clone() } else if stood_for(folder) is .Some(found) { found.clone() } else { return .None }
+    loop {
+        let is_project = std.sys.Fs.exists("${place}/.git") catch { std.sys.IoError { .. } => return .None }
+        if is_project {
+            let listed = skep.project.ask(sources, place, ["remote", "-v"]) catch { skep.run.Refused { .. } => return .None }
+            let urls = std.Vec.new<str>()
+            for line in std.text.split(listed, "\n") { if skep.project.halves(line, "\t") is .Some(halves) { urls.push(std.text.split(halves.after, " (")[0].clone()) } }
+            return .Some(urls)
+        }
+        if place == "/" { return .Some(std.Vec.new<str>()) }
+        place = above(place)
+    }
+}
+
+fn is_folder(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.kind is .Dir } catch { std.sys.IoError { .. } => false } }
+
+fn is_project(folder: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists("${folder}/.git") ?? false }
+
+fn above(path: str) -> str {
+    let end = path.len
+    while end > 1 && std.text.byte(path, end - 1) == '/' { end -= 1 }
+    while end > 0 && std.text.byte(path, end - 1) != '/' { end -= 1 }
+    while end > 1 && std.text.byte(path, end - 1) == '/' { end -= 1 }
+    if end == 0 { "/" } else { path[0..end].clone() }
+}
+
+/// The project a worktree that is gone belonged to: `app` for `app.worktrees/fix`, or the one around it.
+fn stood_for(gone: str) -> Option<str> needs { std.sys.Fs } {
+    let there = above(gone)
+    let below = gone.clone()
+    while !is_folder(there) {
+        if there == "/" { return .None }
+        below = there.clone()
+        there = above(there)
+    }
+    let folder = if there == "/" { "" } else { there.clone() }
+    let name = std.text.split(below[folder.len + 1..below.len].clone(), "/")[0].clone()
+    let end = name.len
+    while end > 0 {
+        end -= 1
+        if std.text.byte(name, end) == '.' { if is_project("${folder}/${name[0..end]}") { return .Some("${folder}/${name[0..end]}") } }
+    }
+    let place = there.clone()
+    loop {
+        if is_project(place) { return .Some(there) }
+        if place == "/" { return .None }
+        place = above(place)
+    }
+}

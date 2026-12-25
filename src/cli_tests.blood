@@ -1,7 +1,7 @@
 namespace skep
 
 test "shows what is free" {
-    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+    provide { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         skep.checks.shows_what_is_free(tmp)?
@@ -9,7 +9,7 @@ test "shows what is free" {
 }
 
 test "a job that does not fit says why" {
-    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+    provide { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         skep.checks.a_job_that_does_not_fit_says_why(tmp)?
@@ -17,7 +17,7 @@ test "a job that does not fit says why" {
 }
 
 test "the queue says what runs and why the rest waits" {
-    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+    provide { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         skep.checks.the_queue_says_what_runs_and_why_the_rest_waits(tmp)?
@@ -27,7 +27,7 @@ test "the queue says what runs and why the rest waits" {
 test "every reason can be read by a program" { skep.checks.every_reason_can_be_read_by_a_program() }
 
 test "the owner keeps the machine for a while" {
-    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+    provide { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         skep.checks.the_owner_keeps_the_machine_for_a_while(tmp)?
@@ -35,7 +35,7 @@ test "the owner keeps the machine for a while" {
 }
 
 test "past jobs say what to ask for" {
-    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+    provide { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         skep.checks.past_jobs_say_what_to_ask_for(tmp)?
@@ -43,7 +43,7 @@ test "past jobs say what to ask for" {
 }
 
 test "a command line that could be misread is refused" {
-    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+    provide { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         skep.checks.a_command_line_that_could_be_misread_is_refused(tmp)?
@@ -51,7 +51,7 @@ test "a command line that could be misread is refused" {
 }
 
 test "an unusual name cannot hide the rest" {
-    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+    provide { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         skep.checks.an_unusual_name_cannot_hide_the_rest(tmp)?

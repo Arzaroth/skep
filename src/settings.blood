@@ -158,6 +158,7 @@ fn groups(value: Value) -> std.Vec<Group> fails { BadSetting } {
 }
 
 pub fn at_home(sources: skep.Sources, path: str) -> str {
+    if path == "~" { return at_home(sources, "~/") }
     if path.starts_with("~/") { if sources.home is .Some(home) { return "${home}/${path[2..path.len]}" } }
     path.clone()
 }

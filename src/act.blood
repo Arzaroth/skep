@@ -9,12 +9,13 @@ pub fn parse(args: std.Vec<str>) -> Action fails { cli.Usage } {
         for index in 0..args.len() { if args[index] == "--" { after = args.len() - index - 1; break } }
         if run.command.len() == 0 || run.command.len() != after { fail cli.refuse("the command goes after `--`, like `skep run --ram 2G -- make`") }
     }
+    if action is .Search(search) { if search.words.is_empty() { fail cli.refuse("say which words to search for") } }
     action
 }
 
 pub fn version() -> str { "0.3.0" }
 
-pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, skep.machine.Disks, skep.storage.Files, std.sys.Tty, std.tasks.Tasks, skep.enter.LibcThreads } fails { Failure } {
+pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, skep.machine.Disks, skep.storage.Files, std.sys.Tty, std.tasks.Tasks, skep.enter.LibcThreads, skep.sql.Sqlite } fails { Failure } {
     try {
         match action {
             .Machine(asked) => reply(machine(asked, sources)?),
@@ -41,6 +42,18 @@ pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs,
                 let compared = skep.agent.compared(sources)?
                 reply(if asked.json { std.json.encode(compared) } else { drift(compared, asked.lines) })
             },
+            .Search(asked) => {
+                let question = skep.search.Question { words: asked.words.clone(), space: asked.space.clone(), most: asked.most }
+                if asked.folder is .Some(folder) {
+                    question.folder = try {
+                        let _ = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(folder))?
+                        .Some(std.sys.Fs.resolve(folder)?)
+                    } catch { std.sys.IoError { kind, path } => fail Failure { text: "${path}: ${kind}", code: 2 } }
+                }
+                if asked.since is .Some(time) { question.since = std.u64.saturating_sub(skep.settings.now(), time.seconds) }
+                let answer = skep.search.search(sources, std.sys.Fs.resolve(".") ?? "", question)?
+                .Reply { text: if asked.json { std.json.encode(answer) } else { found(answer, sources) }, code: if answer.found.is_empty() { 1 } else { 0 } }
+            },
             .Join(asked) => {
                 let token = skep.secret.ask("Token of this machine") catch { _ => fail Failure { text: "cannot read the token", code: 2 } }
                 skep.agent.join(sources, asked.url, token)?
@@ -55,6 +68,7 @@ pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs,
     } catch {
         skep.store.BadFile.Unusable { path, why } => fail Failure { text: "${path}: ${why}", code: 2 },
         skep.agent.Unlinked { why } => fail Failure { text: why, code: 2 },
+        skep.run.Refused { why } => fail Failure { text: why, code: 2 },
         Failure { text, code } => fail Failure { text, code },
     }
 }
@@ -67,6 +81,22 @@ fn drift(compared: skep.drift.Compared, with_lines: bool) -> str needs { std.sys
     if machines[0].differences.is_empty() { return "the same as ${baseline}" }
     let read = skep.room.age(std.u64.saturating_sub(skep.settings.now(), at))
     "compared with ${baseline}, read ${read} ago\n${skep.drift.describe(machines[0].differences, with_lines)}"
+}
+
+fn found(answer: skep.search.Answer, sources: skep.Sources) -> str needs { std.sys.Clock } {
+    let within = if answer.space is .Some(name) { if name == skep.search.OTHER { "projects that are not kept apart" } else { "${name} projects" } } else { "" }
+    if answer.found.is_empty() { return if within == "" { "nothing was found" } else { "nothing was found in ${within}" } }
+    let lines = std.Vec.new<str>()
+    if within != "" { lines.push("only ${within}\n") }
+    for one in answer.found {
+        let folder = one.folder.clone()
+        if sources.home is .Some(home) { if folder == home || folder.starts_with("${home}/") { folder = "~${folder[home.len..folder.len]}" } }
+        let age = skep.room.age(std.u64.saturating_sub(skep.settings.now(), one.at))
+        lines.push("${age} ago, ${one.agent} in ${folder}, ${one.matches} match${if one.matches == 1 { "" } else { "es" }}")
+        for said in one.shown { lines.push("  ${said.who}: ${skep.on_one_line(said.text)}") }
+        lines.push("  ${one.resume()}\n")
+    }
+    std.text.trim_end(std.text.join(lines, "\n")).clone()
 }
 
 fn places(all: std.Vec<skep.storage.Place>) -> str needs { std.sys.Clock } {

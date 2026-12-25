@@ -100,7 +100,7 @@ pub fn identity(url: str) -> str fails { skep.run.Refused } {
     project
 }
 
-fn halves(text: str, at: str) -> Option<std.text.Pair> { .Some(std.text.split_once(text, at) catch { std.NotFound { .. } => return .None }) }
+pub fn halves(text: str, at: str) -> Option<std.text.Pair> { .Some(std.text.split_once(text, at) catch { std.NotFound { .. } => return .None }) }
 
 pub fn is_project(name: str) -> bool {
     let parts = std.text.split(name, "/")
@@ -166,7 +166,7 @@ fn mine(sources: skep.Sources, code: str, words: [str]) -> std.sys.Command {
     git(sources, code, all, ["GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"].to_vec())
 }
 
-fn ask(sources: skep.Sources, folder: str, words: [str], with: std.Vec<str> = std.Vec.new()) -> str needs { std.sys.Process } fails { skep.run.Refused } {
+pub fn ask(sources: skep.Sources, folder: str, words: [str], with: std.Vec<str> = std.Vec.new()) -> str needs { std.sys.Process } fails { skep.run.Refused } {
     let output = std.sys.Process.run_status(git(sources, folder, words, with)) catch { error => fail unusable(error) }
     finish(output)?
 }
