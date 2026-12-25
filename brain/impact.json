@@ -1,11 +1,11 @@
 {
-  "brain/features/fits.md": ["src/admission.rs", "src/settings.rs", "src/machine.rs", "src/bytes.rs", "src/cli.rs"],
-  "brain/features/run.md": ["src/queue.rs", "src/room.rs", "src/run.rs", "src/sandbox.rs", "src/enter.rs", "src/sizes.rs", "src/holders.rs", "src/kiln.rs", "src/main.rs", "skills/skep/SKILL.md"],
-  "brain/features/hub.md": ["src/hub/mod.rs", "src/hub/auth.rs", "src/hub/history.rs", "src/hub/attention.rs", "src/hub/notify.rs", "web/src/*.svelte", "web/src/lib/*.ts", "web/src/parts/*.svelte", "web/src/views/*.svelte", "build.rs", "src/agent.rs", "src/report.rs", "src/tools.rs"],
+  "brain/features/fits.md": ["src/admission.rs", "src/settings.rs", "src/settings.blood", "src/machine.rs", "src/machine.blood", "src/bytes.rs", "src/bytes.blood", "src/cli.rs", "src/cli.blood", "src/room.blood", "src/disk_space.blood", "src/act.blood", "src/reservation.blood"],
+  "brain/features/run.md": ["src/queue.rs", "src/queue.blood", "src/room.rs", "src/room.blood", "src/run.rs", "src/run.blood", "src/sandbox.rs", "src/enter.rs", "src/enter.blood", "src/sizes.rs", "src/sizes.blood", "src/holders.rs", "src/holders.blood", "src/kiln.rs", "src/kiln.blood", "src/main.rs", "src/main.blood", "skills/skep/SKILL.md", "src/job.blood", "src/tools.blood"],
+  "brain/features/hub.md": ["src/hub/mod.rs", "src/hub/auth.rs", "src/hub/history.rs", "src/hub/attention.rs", "src/hub/notify.rs", "web/src/*.svelte", "web/src/lib/*.ts", "web/src/parts/*.svelte", "web/src/views/*.svelte", "build.rs", "src/agent.rs", "src/report.rs", "src/tools.rs", "src/tools.blood"],
   "brain/features/remote.md": ["src/remote.rs", "src/project.rs", "src/worker.rs", "src/hub/jobs.rs"],
   "brain/features/setups.md": ["src/setups.rs", "src/secrets.rs"],
   "brain/features/search.md": ["src/search.rs", "src/transcripts.rs", "src/places.rs"],
   "brain/features/mac.md": ["src/mac.rs"],
   "brain/features/storage.md": ["src/storage.rs"],
-  "brain/architecture/shape.md": ["src/lib.rs", "src/store.rs", "src/main.blood", "src/act.blood"]
+  "brain/architecture/shape.md": ["src/lib.rs", "src/store.rs", "src/store.blood", "src/main.blood", "src/act.blood"]
 }
