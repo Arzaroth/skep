@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Builds the page and puts it in the Blood version as src/page_files.blood.
+set -euo pipefail
+built=$(mktemp -d)
+trap 'rm -rf "$built"' EXIT
+npm --prefix web ci --silent --no-fund --no-audit --ignore-scripts
+npm --prefix web run --silent build -- --logLevel warn --emptyOutDir --outDir "$built"
+cp icon.svg "$built"
+python3 -I - "$built" src/page_files.blood <<'WRITE'
+import base64
+import pathlib
+import sys
+
+FILES = {
+    "index": "index.html",
+    "script": "app.js",
+    "style": "app.css",
+    "icon": "icon.svg",
+    "font": "familjen-grotesk.woff2",
+}
+
+built, out = map(pathlib.Path, sys.argv[1:])
+lines = ["// Written by .repo/page, each file in base64.\nnamespace skep.page\n"]
+for name, file in FILES.items():
+    text = base64.b64encode((built / file).read_bytes()).decode()
+    lines.append(f'fn {name}() -> str {{ "{text}" }}\n')
+out.write_text("\n".join(lines))
+WRITE

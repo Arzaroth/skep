@@ -8,3 +8,4 @@ __pycache__/
 /web/dist/
 /.blood/
 /c/sqlite3.*
+/src/page_files.blood

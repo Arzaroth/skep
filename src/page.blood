@@ -1,0 +1,24 @@
+namespace skep.page
+
+pub struct File { kind: str, bytes: std.Vec<u8> }
+
+/// The file of the page at this path. Every view is the same document, which then shows its own part.
+pub fn at(path: str) -> Option<File> {
+    match path {
+        "/app.js" => file("text/javascript", script()),
+        "/app.css" => file("text/css", style()),
+        "/icon.svg" => file("image/svg+xml", icon()),
+        "/familjen-grotesk.woff2" => file("font/woff2", font()),
+        _ => if is_view(path) { file("text/html", index()) } else { .None },
+    }
+}
+
+fn file(kind: str, text: str) -> Option<File> {
+    let bytes = std.enc.base64_decode_vec(text, .Standard) catch { _ => return .None }
+    .Some(File { kind: kind.clone(), bytes })
+}
+
+fn is_view(path: str) -> bool {
+    if path == "/" || path == "/quotas" || path == "/models" || path == "/setups" { return true }
+    path.starts_with("/machines/") && path.len > 10 && !path[10..path.len].contains("/")
+}
