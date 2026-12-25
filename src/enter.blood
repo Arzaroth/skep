@@ -9,6 +9,7 @@ pub struct Mask { words: [u64; 16] }
 pub struct Timeval { seconds: i64, micros: i64 }
 
 pub shareable extern service LibcThreads {
+    @target(os: "linux")
     fn sched_setaffinity(process: i32, size: u64, mask: Mask) -> i32 fails { std.os.Errno } = "sched_setaffinity";
     fn nice(by: i32) -> i32 = "nice";
     fn chmod(path: std.ffi.CStr, mode: u32) -> i32 fails { std.os.Errno } = "chmod";
@@ -16,6 +17,7 @@ pub shareable extern service LibcThreads {
 }
 
 fn pin(threads: std.Vec<u64>) needs { LibcThreads } fails { std.os.Errno } {
+    if std.os.target() is .MacOs { fail std.os.Errno { code: std.os.ENOSYS } }
     let mask = Mask { words: [0; 16] }
     for thread in threads { if thread < 1024 { mask.words[thread / 64] = mask.words[thread / 64] | (1u64 << (thread % 64)) } }
     let _ = LibcThreads.sched_setaffinity(0, 128, mask)?

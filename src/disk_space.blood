@@ -12,7 +12,15 @@ pub shareable service Disks {
 @derive(Copy)
 pub struct Statvfs { block: u64, fragment: u64, blocks: u64, free: u64, available: u64, rest: [u64; 9] }
 
+/// The one of macOS, which counts blocks in 32 bits.
+@repr(C)
+@derive(Copy)
+pub struct MacStatvfs { block: u64, fragment: u64, blocks: u32, free: u32, available: u32, rest: [u32; 9] }
+
 pub shareable extern service LibcDisks {
+    @target(os: "macos")
+    fn mac_statvfs(path: std.ffi.CStr, mut into: MacStatvfs) -> i32 fails { std.os.Errno } = "statvfs";
+    @target(os: "linux")
     fn statvfs(path: std.ffi.CStr, mut into: Statvfs) -> i32 fails { std.os.Errno } = "statvfs";
 }
 
@@ -21,7 +29,15 @@ pub layer Disks.Live: Disks needs { LibcDisks } {
         let found = Statvfs { block: 0, fragment: 0, blocks: 0, free: 0, available: 0, rest: [0; 9] }
         try {
             provide { std.mem.Arena } {
-                let _ = LibcDisks.statvfs(std.ffi.CStr.from_str(folder)?, mut found)?
+                if std.os.target() is .MacOs {
+                    let small = MacStatvfs { block: 0, fragment: 0, blocks: 0, free: 0, available: 0, rest: [0; 9] }
+                    let _ = LibcDisks.mac_statvfs(std.ffi.CStr.from_str(folder)?, mut small)?
+                    found.fragment = small.fragment
+                    found.blocks = small.blocks.to_u64()
+                    found.available = small.available.to_u64()
+                } else {
+                    let _ = LibcDisks.statvfs(std.ffi.CStr.from_str(folder)?, mut found)?
+                }
             }
         } catch {
             std.os.Errno { code } => fail skep.store.BadFile.Unusable { path: folder.clone(), why: "its free space cannot be read (error ${code})" },

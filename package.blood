@@ -4,6 +4,7 @@ Package {
     deps: [Dep { name: "toml", source: .Blood }, Dep { name: "regex", source: .Blood }],
     ffi: .Some { value: Ffi {
         symbols: ["statvfs", "sched_setaffinity", "nice", "execve", "chmod", "setsockopt", "skep_sql_*"],
+        macos: Link { c_sources: ["c/sql.c", "c/sqlite3.c"], include_dirs: ["c"], c_flags: ["-DSQLITE_ENABLE_FTS5", "-DSQLITE_THREADSAFE=1", "-O2"] },
         linux: Link { c_sources: ["c/sql.c", "c/sqlite3.c"], include_dirs: ["c"], c_flags: ["-DSQLITE_ENABLE_FTS5", "-DSQLITE_THREADSAFE=1", "-O2"], libs: ["m"] },
     } },
 }

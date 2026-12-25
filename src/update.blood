@@ -40,7 +40,7 @@ pub fn update(sources: skep.Sources, version: str) needs { std.sys.Fs, std.sys.P
 
 fn replace(sources: skep.Sources, version: str, program: str, next: str) needs { std.sys.Fs, std.sys.Process, skep.enter.LibcThreads } fails { skep.run.Refused } {
     let .Some(cpu) = std.os.host_arch_raw() else { fail no("there is no skep for this processor") }
-    let asset = if cpu == .Aarch64 { "skep-linux-aarch64" } else { "skep-linux-x86_64" }
+    let asset = "skep-${if std.os.target() is .MacOs { "macos" } else { "linux" }}-${if cpu == .Aarch64 { "aarch64" } else { "x86_64" }}"
     let sums = fetch(sources, ["-fsSL", "--max-time", "20", "${FILES}/v${version}/SHA256SUMS"])?
     let wanted: Option<str> = .None
     for line in std.text.lines(sums) {

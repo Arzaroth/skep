@@ -48,7 +48,8 @@ pub fn Ask.number(ask: Ask, name: str) -> Option<u64> {
 
 fn quiet_for(fd: std.os.Fd, seconds: u64) needs { skep.enter.LibcThreads } {
     let time = skep.enter.Timeval { seconds: seconds.to_i64(), micros: 0 }
-    for name in [20i32, 21] { let _ = skep.enter.LibcThreads.setsockopt(fd.borrow().raw_fd(), 1, name, time, 16) ?? 0 }
+    let names = if std.os.target() is .MacOs { [0x1006i32, 0x1005] } else { [20i32, 21] }
+    for name in names { let _ = skep.enter.LibcThreads.setsockopt(fd.borrow().raw_fd(), std.os.SOL_SOCKET, name, time, 16) ?? 0 }
 }
 
 pub fn accept(listener: std.os.Fd) -> Connection needs { std.sys.Net, std.sys.Clock, skep.enter.LibcThreads } fails { std.sys.IoError } {
