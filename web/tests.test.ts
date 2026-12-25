@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { globSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { cellSize, line, parts, places, share, short, size, span } from "./src/lib/comb.ts";
+import { machinePath, read } from "./src/lib/route.ts";
+import { problems, readings } from "./src/lib/tools.ts";
 
 const GIB = 2 ** 30;
 
@@ -70,4 +73,35 @@ test("figures are short", () => {
   assert.equal(span(5400), "1 h");
   assert.equal(short("/home/me/repos/skep: it failed"), "~/repos/skep: it failed");
   assert.equal(short("/srv/data"), "/srv/data");
+});
+
+test("every address opens its own view", () => {
+  assert.deepEqual(read("/"), { view: "overview" });
+  assert.deepEqual(read("/setups"), { view: "setups" });
+  for (const name of ["forge", "a b", "50%", "a/b", "é"]) {
+    assert.deepEqual(read(machinePath(name)), { view: "machine", name });
+  }
+  for (const path of ["/nothing", "/machines", "/machines/", "/machines/a/b", "/machines/%", "/quotas/a"]) {
+    assert.deepEqual(read(path), { view: "nowhere" }, path);
+  }
+});
+
+test("a tool that fails or is absent is told apart from one never read", () => {
+  const machine = (name: string, tools: object) => ({ name, seen: 1, peak: null, report: { tools } as never });
+  const found = readings(
+    [
+      machine("a", { Kiln: { read_at: 5, error: "no answer", value: null } }),
+      machine("b", { Kiln: { read_at: 5, error: null, value: null } }),
+      machine("c", { Kiln: { read_at: 0, error: null, value: null } }),
+      { name: "d", seen: 1, peak: null, report: null },
+    ],
+    "Kiln",
+  );
+  assert.deepEqual(problems("Kiln", found), ["Kiln fails on a: no answer.", "Kiln is not installed on b."]);
+});
+
+test("a reported text is never turned into HTML", () => {
+  const files = globSync("src/**/*.{svelte,ts}");
+  assert.ok(files.length > 10);
+  for (const file of files) assert.doesNotMatch(readFileSync(file, "utf8"), /@html|innerHTML|insertAdjacentHTML/, file);
 });

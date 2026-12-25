@@ -392,7 +392,12 @@ fn the_page_comes_with_all_it_needs() {
         assert!(answer.contains(&format!("Content-Type: {kind}")), "{path}");
         assert!(sources.contains(path), "{path} is not used");
     }
-    assert!(!sources.contains("innerHTML"));
+    for view in ["/quotas", "/models", "/setups", "/machines/a%20b"] {
+        assert_eq!(load(view), load("/"), "{view}");
+    }
+    for nowhere in ["/nothing", "/machines/", "/machines/a/b", "/app.map"] {
+        assert!(load(nowhere).starts_with("HTTP/1.1 404"), "{nowhere}");
+    }
 }
 
 #[test]

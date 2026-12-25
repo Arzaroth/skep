@@ -1,0 +1,38 @@
+<script lang="ts">
+  import { reason } from "../lib/api.ts";
+  import { hub } from "../lib/hub.svelte.ts";
+
+  let password = $state("");
+  let error = $state("");
+  let field: HTMLInputElement;
+
+  $effect(() => field.focus());
+
+  async function enter(event: SubmitEvent) {
+    event.preventDefault();
+    try {
+      await hub.logIn(password);
+    } catch (problem) {
+      error = `${reason(problem)}.`;
+      field.select();
+    }
+  }
+</script>
+
+<main class="login">
+  <img src="/icon.svg" alt="" width="72" height="72" />
+  <h1>skep</h1>
+  <form onsubmit={enter}>
+    <label for="password">Password</label>
+    <input
+      id="password"
+      type="password"
+      autocomplete="current-password"
+      required
+      bind:value={password}
+      bind:this={field}
+    />
+    <button type="submit">Log in</button>
+    <p class="error" role="alert">{error}</p>
+  </form>
+</main>

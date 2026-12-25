@@ -38,32 +38,85 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-header,
-main {
-  max-width: 76rem;
-  margin-inline: auto;
-  padding-inline: clamp(1rem, 4vw, 2.5rem);
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
 }
 
-header {
+.app {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr);
+  max-width: 92rem;
+  margin-inline: auto;
+}
+
+aside {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 1.25rem;
+  height: 100dvh;
+  padding: 1.5rem 1rem;
+  overflow-y: auto;
+}
+
+aside .name {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding-block: 1.25rem;
+  padding-inline: 0.75rem;
+  font-size: 1.25rem;
+  font-weight: 600;
+  text-decoration: none;
 }
 
-header .name {
-  font-size: 1.25rem;
+aside nav {
+  display: grid;
+  gap: 0.15rem;
+  width: 100%;
+}
+
+aside nav a {
+  border-radius: 0.5rem;
+  padding: 0.4rem 0.75rem;
+  overflow: hidden;
+  color: var(--soft);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+aside nav a:hover {
+  color: var(--ink);
+}
+
+aside nav a[aria-current="page"] {
+  background: var(--raised);
+  color: var(--ink);
   font-weight: 600;
 }
 
-header .read {
-  margin-left: auto;
+aside button {
+  padding-inline: calc(0.75rem - 1px);
+}
+
+aside .read {
+  margin-top: auto;
+  padding-inline: 0.75rem;
   color: var(--soft);
 }
 
 main {
-  padding-bottom: 5rem;
+  min-width: 0;
+  padding: 1.5rem clamp(1rem, 4vw, 2.5rem) 5rem;
+}
+
+.alone,
+.login {
+  max-width: 76rem;
+  margin-inline: auto;
 }
 
 h1 {
@@ -80,9 +133,11 @@ h2 {
   line-height: 1.2;
 }
 
-h3 {
+.machine :is(.jobs, .storage, .past) h2,
+.quotas h2,
+.setup h2 {
   font-size: 1.0625rem;
-  font-weight: 600;
+  letter-spacing: 0;
 }
 
 ul,
@@ -156,7 +211,7 @@ code {
 }
 
 .attention {
-  padding-block: 1.5rem 2.5rem;
+  padding-bottom: 2.5rem;
 }
 
 .attention ul {
@@ -245,7 +300,6 @@ code {
 .machine {
   display: grid;
   gap: 1.75rem;
-  margin-bottom: 4.5rem;
 }
 
 .machine.old .now,
@@ -253,7 +307,7 @@ code {
   opacity: 0.55;
 }
 
-.machine .title {
+.title {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -261,16 +315,37 @@ code {
   color: var(--soft);
 }
 
-.machine h2 {
+.title :is(h1, h2),
+.title a {
   color: var(--ink);
 }
 
-.machine.old .seen {
+.title a:not(:hover) {
+  text-decoration: none;
+}
+
+.old .seen {
   color: var(--alarm);
 }
 
 .reserved {
   color: var(--honey-ink);
+}
+
+.overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+  gap: 3rem 3.5rem;
+}
+
+.brief {
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+}
+
+.brief.old .comb {
+  opacity: 0.55;
 }
 
 .now {
@@ -505,7 +580,6 @@ tr.killed .state {
 .tools {
   display: grid;
   gap: 1rem;
-  margin-bottom: 4rem;
 }
 
 .quotas {
@@ -524,7 +598,7 @@ tr.killed .state {
   opacity: 0.55;
 }
 
-.quotas h3 small {
+.quotas h2 small {
   color: var(--soft);
   font-size: 1rem;
   font-weight: 400;
@@ -540,8 +614,8 @@ tr.killed .state {
   overflow-wrap: anywhere;
 }
 
-.setups {
-  margin-top: 4rem;
+.setups h1 {
+  margin-bottom: 1rem;
 }
 
 .setup {
@@ -690,6 +764,33 @@ summary {
 }
 
 @media (max-width: 52rem) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  aside {
+    position: static;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 0.5rem;
+    height: auto;
+    padding-block: 1rem 0;
+  }
+
+  aside .read {
+    margin: 0 0 0 auto;
+  }
+
+  aside nav {
+    display: flex;
+    order: 1;
+    overflow-x: auto;
+  }
+
+  aside nav a {
+    flex: none;
+  }
+
   .now {
     grid-template-columns: minmax(0, 1fr);
   }

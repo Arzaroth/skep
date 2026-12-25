@@ -409,13 +409,19 @@ macro_rules! built {
 
 fn page(path: &str) -> Answer {
     match path {
-        "/" => Answer::file("text/html", built!("index.html")),
         "/app.js" => Answer::file("text/javascript", built!("app.js")),
         "/app.css" => Answer::file("text/css", built!("app.css")),
         "/icon.svg" => Answer::file("image/svg+xml", include_bytes!("../../icon.svg")),
         "/familjen-grotesk.woff2" => Answer::file("font/woff2", built!("familjen-grotesk.woff2")),
+        _ if is_view(path) => Answer::file("text/html", built!("index.html")),
         _ => Answer::refused(404, "there is nothing here"),
     }
+}
+
+fn is_view(path: &str) -> bool {
+    let machine = path.strip_prefix("/machines/");
+    matches!(path, "/" | "/quotas" | "/models" | "/setups")
+        || machine.is_some_and(|name| !name.is_empty() && !name.contains('/'))
 }
 
 fn cookie(session: &str, seconds: u64) -> String {
