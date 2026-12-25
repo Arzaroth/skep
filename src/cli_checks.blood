@@ -109,4 +109,5 @@ pub fn an_unusual_name_cannot_hide_the_rest(tmp: std.r#test.TempDir) needs { std
     let sources = host(tmp)?
     script(tmp, "nvidia-smi", "case $1 in *gpu=*) printf '16384, 8192, GPU-1, Ca\\033[2Krd\\n' ;; esac")?
     assert skep_says(sources, "machine").ends_with("(Ca?[2Krd)") && skep.printable("\u{7f}\u{85}\u{e9}") == "??\u{e9}"
+    assert skep.in_short(" a \t\n\u{a0}\u{3000}b\u{1b}c ") == "a b?c" && skep.in_short(" ") == ""
 }

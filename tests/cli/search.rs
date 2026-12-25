@@ -494,10 +494,20 @@ work = ["/work"]
     let found = search(&["parser", "--in", "work", "--json"]);
     assert_eq!(found.status.code(), Some(1), "{found:?}");
     let project = talks.project("app", None);
-    talks.claude("three", &project, &[("user", json!("one more parser"))]);
+    talks.claude(
+        "three",
+        &project,
+        &[("user", json!("one  more\n\tparser\u{1b}[2J"))],
+    );
     let found = search(&["parser", "--json"]);
     assert_eq!(found.status.code(), Some(0), "{found:?}");
     let answer: Value = serde_json::from_slice(&found.stdout).unwrap();
+
+    let shown = search(&["parser"]);
+    let shown = String::from_utf8(shown.stdout).unwrap();
+    let (text, _) = talks.search(&["parser"]).unwrap();
+    assert_eq!(shown.trim_end(), text);
+    assert!(text.contains(": one more [parser]?[2J\n"), "{text}");
 
     let index = own("state/skep/search/index.db");
     let made = fs::metadata(&index).unwrap().ino();
