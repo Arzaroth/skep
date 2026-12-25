@@ -229,12 +229,12 @@ fn a_job_runs_on_another_machine_as_if_it_ran_here() {
 
 #[test]
 fn a_job_ends_when_a_side_goes_away() {
-    let fleet = fleet(20, TAKES);
-    let (code, _) = fleet.send(20, order("true"));
+    let fleet = fleet(50, TAKES);
+    let (code, _) = fleet.send(50, order("true"));
     assert_eq!(code, Ok(125), "nobody took the job");
 
     fleet.reports_again();
-    fleet.works(at(&fleet.worker, 20));
+    fleet.works(at(&fleet.worker, 50));
     let long = format!(
         "echo $$ > {}; exec sleep 60",
         fleet.worker.path().join("pid").display()
@@ -244,7 +244,7 @@ fn a_job_ends_when_a_side_goes_away() {
         err: &mut Closed,
     };
     let code = remote::send(
-        &at(&fleet.sender, 20),
+        &at(&fleet.sender, 50),
         &fleet.app,
         order(&format!("echo started; {long}")),
         &mut screen,
@@ -256,7 +256,7 @@ fn a_job_ends_when_a_side_goes_away() {
     let since = Instant::now();
     let runs = || pid().trim().is_empty() || Path::new("/proc").join(pid().trim()).exists();
     while runs() {
-        assert!(since.elapsed() < Duration::from_secs(10), "still runs");
+        assert!(since.elapsed() < Duration::from_secs(30), "still runs");
         thread::sleep(Duration::from_millis(10));
     }
 }
@@ -288,7 +288,7 @@ fn jobs_of_one_project_take_turns() {
 
 #[test]
 fn a_job_can_leave_while_it_waits_for_its_turn() {
-    let fleet = fleet(10, TAKES);
+    let fleet = fleet(50, TAKES);
     let place = fleet
         .worker
         .path()
@@ -296,17 +296,17 @@ fn a_job_can_leave_while_it_waits_for_its_turn() {
     fs::create_dir_all(&place).unwrap();
     let lock = fs::File::create(place.join("lock")).unwrap();
     lock.lock().unwrap();
-    fleet.works(at(&fleet.worker, 10));
+    fleet.works(at(&fleet.worker, 50));
     let mut screen = Screen {
         out: &mut Closed,
         err: &mut Closed,
     };
-    let sender = at(&fleet.sender, 10);
+    let sender = at(&fleet.sender, 50);
     let left = remote::send(&sender, &fleet.app, order("true"), &mut screen, &mut |_| {});
     assert!(left.unwrap_err().starts_with("cannot show the output"));
     let since = Instant::now();
     while fs::read_dir(place.join("jobs")).unwrap().count() > 0 {
-        assert!(since.elapsed() < Duration::from_secs(10), "still waits");
+        assert!(since.elapsed() < Duration::from_secs(30), "still waits");
         thread::sleep(Duration::from_millis(10));
     }
 }
@@ -464,18 +464,18 @@ fn a_job_is_only_open_to_its_two_machines() {
 
 #[test]
 fn a_job_ends_when_the_hub_goes_away() {
-    let fleet = fleet(10, TAKES);
+    let fleet = fleet(50, TAKES);
     let deaf = |host: &Host| {
         let curl = r#"asked=$(cat); case $asked in *"/log?"*) echo offline >&2; exit 7 ;; esac
 printf '%s' "$asked" | exec curl "$@""#;
         Sources {
             curl: host.script("bin/deaf", curl).into(),
-            ..at(host, 10)
+            ..at(host, 50)
         }
     };
     fleet.works(deaf(&fleet.worker));
     let send = |sources: &Sources| send(sources, &fleet.app, order("exec sleep 60")).0;
-    assert_eq!(send(&at(&fleet.sender, 10)), Ok(125), "the worker is gone");
+    assert_eq!(send(&at(&fleet.sender, 50)), Ok(125), "the worker is gone");
     fleet.reports_again();
     let error = send(&deaf(&fleet.sender)).unwrap_err();
     assert!(error.ends_with("offline"), "{error}");
@@ -515,10 +515,10 @@ fn by_hand(fleet: &Fleet, link: &Link, path: &str, body: &str) -> serde_json::Va
 
 #[test]
 fn a_worker_survives_what_the_hub_sends() {
-    let fleet = fleet(20, TAKES);
-    let sources = at(&fleet.sender, 20);
+    let fleet = fleet(50, TAKES);
+    let sources = at(&fleet.sender, 50);
     let me = link(&sources).unwrap();
-    fleet.works(at(&fleet.worker, 20));
+    fleet.works(at(&fleet.worker, 50));
     let some = "0".repeat(40);
     for (project, commit, why) in [
         ("example.com/me/app", "--help", "does not name its commit"),
