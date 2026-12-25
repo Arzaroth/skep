@@ -5,7 +5,7 @@ struct Count { n: u64 = 0 }
 
 fn why(folder: str) -> str needs { std.sys.Fs } {
     try {
-        update<Count>(folder, "count", Count {}, { state => state.n += 1 })?
+        update(folder, "count", Count {}, { state => state.n += 1 })?
         ""
     } catch { BadFile.Unusable { path, why } => "${path}: ${why}" }
 }
