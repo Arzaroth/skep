@@ -55,3 +55,11 @@ test "only a contained job takes what it left with it" {
         skep.checks.only_a_contained_job_takes_what_it_left_with_it(tmp)?
     }
 }
+
+test "a job on a mac finds its tools in its own home" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_job_on_a_mac_finds_its_tools_in_its_own_home(tmp)?
+    }
+}

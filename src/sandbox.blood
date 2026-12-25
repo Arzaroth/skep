@@ -14,6 +14,12 @@ pub struct Sandbox {
 /// The command inside a sandbox that shows it `home` as its home.
 pub fn Sandbox.hold(sandbox: Sandbox, sources: skep.Sources, command: std.Vec<str>) -> std.Vec<str> needs { std.sys.Fs } fails { skep.run.Refused } {
     let .Some(home) = sources.home else { fail skep.run.Refused { why: "HOME is not set" } }
+    if sources.mac is .Some(_) {
+        return sandbox.hold_on_mac(sources, home, command) catch {
+            std.sys.IoError { kind, path } => fail skep.run.Refused { why: "${path}: ${kind}" },
+            skep.run.Refused { why } => fail skep.run.Refused { why },
+        }
+    }
     let parts = std.text.split(sandbox.code, "/")
     let work = "/work/${parts[parts.len() - 1]}"
     let words = [sources.bwrap.clone(), "--unshare-all", "--die-with-parent", "--new-session"].to_vec()
@@ -37,16 +43,86 @@ pub fn Sandbox.hold(sandbox: Sandbox, sources: skep.Sources, command: std.Vec<st
     bind(mut words, "--ro-bind", "${sandbox.code}/.git", "${work}/.git")
     words.push("--chdir")
     words.push(if sandbox.folder == "" { work } else { "${work}/${sandbox.folder}" })
-    for name in sources.variables {
-        if name.contains("\u{fffd}") { fail skep.run.Refused { why: "a variable has a name that is not UTF-8, and it cannot be kept from the job" } }
-        if !is_passed_on(name, sandbox.gpu) {
-            words.push("--unsetenv")
-            words.push(name.clone())
-        }
-    }
+    for name in kept_from(sources, sandbox.gpu)? { for word in ["--unsetenv", name.clone()] { words.push(word.clone()) } }
     words.push("--")
     for word in command { words.push(word.clone()) }
     words
+}
+
+/// The variables that a job must not see.
+fn kept_from(sources: skep.Sources, has_card: bool) -> std.Vec<str> fails { skep.run.Refused } {
+    let found = std.Vec.new<str>()
+    for name in sources.variables {
+        if name.contains("\u{fffd}") { fail skep.run.Refused { why: "a variable has a name that is not UTF-8, and it cannot be kept from the job" } }
+        if !is_passed_on(name, has_card) { found.push(name.clone()) }
+    }
+    found
+}
+
+const MAC_RULES: str = "(version 1)
+(deny default)
+(import \"system.sb\")
+(allow process-fork process-exec sysctl-read)
+(allow signal process-info* (target same-sandbox))
+(allow file-read-metadata)
+(allow file-ioctl (literal \"/dev/dtracehelper\"))
+(allow file-read* (literal \"/\")
+  (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/opt\")
+  (subpath \"/System\") (subpath \"/Library/Apple\") (subpath \"/Library/Developer\")
+  (subpath \"/Library/Java\") (literal \"/Library/Preferences/com.apple.dt.Xcode.plist\")
+  (regex #\"^/Applications/Xcode[^/]*\\.app(/|$)\")
+  (subpath \"/private/etc\") (subpath \"/private/var/select\")
+  (subpath \"/private/var/db/xcode_select_link\") (subpath \"/private/var/db/timezone\"))
+(allow file-read* file-write* (subpath (param \"HOME\")) (subpath (param \"CODE\")))
+(deny file-write* (subpath (param \"GIT\")))
+";
+const MAC_NETWORK: str = "(system-network)
+(allow network* system-socket)
+(allow mach-lookup (global-name \"com.apple.SystemConfiguration.configd\")
+  (global-name \"com.apple.trustd.agent\") (global-name \"com.apple.trustd\"))
+";
+
+fn Sandbox.hold_on_mac(sandbox: Sandbox, sources: skep.Sources, home: str, command: std.Vec<str>) -> std.Vec<str> needs { std.sys.Fs } fails { skep.run.Refused, std.sys.IoError } {
+    let code = real(sandbox.code)?
+    let own = real(sandbox.home)?
+    std.sys.Fs.make_dir_all("${own}/tmp")?
+    let rules = if sandbox.network { "${MAC_RULES}${MAC_NETWORK}" } else { MAC_RULES.clone() }
+    let words = ["/usr/bin/sandbox-exec", "-D", "HOME=${own}", "-D", "CODE=${code}", "-D", "GIT=${code}/.git"].to_vec()
+    for at in 0..sandbox.read.len() {
+        let folder = real(sandbox.read[at]) catch { std.sys.IoError { .. } => continue }
+        for word in ["-D", "READ${at}=${folder}"] { words.push(word.clone()) }
+        rules = "${rules}(allow file-read* (subpath (param \"READ${at}\")))\n"
+    }
+    for folder in sandbox.read { if folder.starts_with("${home}/") { show_in(own, folder[home.len + 1..folder.len], folder)? } }
+    for word in ["-p", rules, "/usr/bin/env"] { words.push(word.clone()) }
+    for name in kept_from(sources, false)? { for word in ["-u", name.clone()] { words.push(word.clone()) } }
+    for word in ["HOME=${own}", "TMPDIR=${own}/tmp"] { words.push(word.clone()) }
+    for word in command { words.push(word.clone()) }
+    words
+}
+
+fn real(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let found = std.sys.Fs.resolve(path)?
+    let _ = std.sys.Fs.stat(found)?
+    found
+}
+
+fn is_link(path: str) -> bool needs { std.sys.Fs } {
+    let _ = std.sys.Fs.read_link(path) catch { std.sys.IoError { .. } => return false }
+    true
+}
+
+/// Links a folder of the user into the home of a job, at the same place.
+fn show_in(home: str, below: str, folder: str) needs { std.sys.Fs } fails { skep.run.Refused, std.sys.IoError } {
+    let parts = std.text.split(below, "/")
+    let place = home.clone()
+    for at in 0..parts.len() - 1 {
+        place = "${place}/${parts[at]}"
+        if is_link(place) { fail skep.run.Refused { why: "${place}: a job made it a link" } }
+        std.sys.Fs.make_dir_all(place)?
+    }
+    let link = "${home}/${below}"
+    if !is_link(link) && !(std.sys.Fs.exists(link)?) { std.sys.Fs.symlink(folder, link)? }
 }
 
 fn bind(mut words: std.Vec<str>, how: str, from: str, to: str) { for word in [how.clone(), from.clone(), to.clone()] { words.push(word.clone()) } }

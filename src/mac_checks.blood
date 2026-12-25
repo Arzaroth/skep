@@ -161,3 +161,27 @@ pub fn only_a_contained_job_takes_what_it_left_with_it(tmp: std.r#test.TempDir) 
         assert queue(tmp).contains("\"left\":[[")
     }
 }
+
+pub fn a_job_on_a_mac_finds_its_tools_in_its_own_home(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.run.Refused } {
+    for name in ["me/.tools/bin/x", "me/.keys/x", "own/x", "app/.git/x"] { write(tmp, name, "")? }
+    let at = std.sys.Fs.resolve(tmp.path())?
+    let sources = skep.Sources { mac: .Some("/nonexistent"), home: .Some("${at}/me"), variables: ["PATH", "SECRET"].to_vec() }
+    let sandbox = skep.sandbox.Sandbox { code: "${at}/app", folder: "", home: "${at}/own", read: ["${at}/me/.tools/bin", "${at}/me/missing"].to_vec() }
+    let command = ["make"].to_vec()
+    let text = std.text.join(sandbox.hold(sources, command)?, " ")
+    assert text.starts_with("/usr/bin/sandbox-exec -D HOME=${at}/own -D CODE=${at}/app -D GIT=${at}/app/.git -D READ0=${at}/me/.tools/bin -p (version 1)\n(deny default)\n")
+    assert text.contains("(regex #\"^/Applications/Xcode[^/]*\\.app(/|$$)\")\n") && text.contains("(allow file-read* (subpath (param \"READ0\")))\n")
+    assert !text.contains("READ1") && !text.contains("(allow network*")
+    assert text.ends_with(" /usr/bin/env -u SECRET HOME=${at}/own TMPDIR=${at}/own/tmp make")
+    assert std.sys.Fs.read_link("${at}/own/.tools/bin")? == "${at}/me/.tools/bin"
+    let open = skep.sandbox.Sandbox { network: true, ..sandbox.clone() }
+    assert std.text.join(open.hold(sources, command)?, " ").contains("(allow network* system-socket)\n")
+
+    std.sys.Fs.remove_tree("${at}/own/.tools")?
+    std.sys.Fs.symlink("${at}/me/.keys", "${at}/own/.tools")?
+    let said = try { let _ = sandbox.hold(sources, command)?; "" } catch { skep.run.Refused { why } => why }
+    assert said == "${at}/own/.tools: a job made it a link" && !(std.sys.Fs.exists("${at}/me/.keys/bin")?)
+    let gone = skep.sandbox.Sandbox { code: "${at}/gone", ..sandbox.clone() }
+    let said = try { let _ = gone.hold(sources, command)?; "" } catch { skep.run.Refused { why } => why }
+    assert said.starts_with("${at}/gone: ")
+}
