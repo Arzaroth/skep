@@ -4,6 +4,7 @@
 
 - The overview explains the colours of the hexagons and how much RAM one stands for. Pointing
   at some shows what they are and their size.
+- The filled part of a bar no longer sits above its track in Chromium browsers.
 
 ## 0.4.0 - 2026-12-25
 
