@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Tests the Blood version and holds its line coverage at 98%. It needs kcov,
-# bubblewrap, a user session and 5 GiB of free RAM.
+# Tests the Blood version, as the static program a release would hold, and keeps its
+# line coverage at 98%. It needs kcov, bubblewrap, musl or BLOOD_MUSL_SYSROOT, a user
+# session and 5 GiB of free RAM.
 set -euo pipefail
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -10,7 +11,11 @@ mkdir "$work/runs"
 .repo/page
 blood pkg fetch
 blood test
-blood build skep.main -o "$work/skep"
+blood build skep.main --target "$(uname -m)-unknown-linux-musl" -o "$work/skep"
+if readelf -d "$work/skep" | grep NEEDED; then
+  echo "blood: the program is not static" >&2
+  exit 1
+fi
 blood build skep.main --dev --symbols -o "$work/measured"
 blood build skep.covered.main --dev --symbols -o "$work/checks"
 

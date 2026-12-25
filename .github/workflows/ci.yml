@@ -47,7 +47,7 @@ jobs:
           cache: false
       - run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q kcov bubblewrap
+          sudo apt-get install -y -q kcov bubblewrap musl-dev
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo loginctl enable-linger "$USER"
           export XDG_RUNTIME_DIR=/run/user/$(id -u)
