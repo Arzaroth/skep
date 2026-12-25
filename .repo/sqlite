@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Puts the SQLite that Cargo.lock pins beside the C code of the Blood version.
+set -euo pipefail
+found=$(cargo metadata --locked --format-version 1 | python3 -I -c '
+import json, pathlib, sys
+packages = json.load(sys.stdin)["packages"]
+print(*(pathlib.Path(one["manifest_path"]).parent / "sqlite3" for one in packages if one["name"] == "libsqlite3-sys"))')
+cp "$found/sqlite3.c" "$found/sqlite3.h" c/

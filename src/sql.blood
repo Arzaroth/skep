@@ -1,0 +1,114 @@
+namespace skep.sql
+
+pub extern service Sqlite {
+    fn open(path: [u8]) -> u64 = "skep_sql_open";
+    fn close(db: u64) -> i32 = "skep_sql_close";
+    fn code(db: u64) -> i32 = "skep_sql_code";
+    fn why(db: u64, mut out: [u8]) -> u64 = "skep_sql_why";
+    fn run(db: u64, text: [u8]) -> i32 = "skep_sql_run";
+    fn prepare(db: u64, text: [u8]) -> u64 = "skep_sql_prepare";
+    fn give_text(asked: u64, at: i32, text: [u8]) -> i32 = "skep_sql_give_text";
+    fn give_number(asked: u64, at: i32, value: i64) -> i32 = "skep_sql_give_number";
+    fn give_nothing(asked: u64, at: i32) -> i32 = "skep_sql_give_nothing";
+    fn step(asked: u64) -> i32 = "skep_sql_step";
+    fn columns(asked: u64) -> i32 = "skep_sql_columns";
+    fn kind(asked: u64, column: i32) -> i32 = "skep_sql_kind";
+    fn number(asked: u64, column: i32) -> i64 = "skep_sql_number";
+    fn text(asked: u64, column: i32, mut out: [u8]) -> u64 = "skep_sql_text";
+    fn reset(asked: u64) -> i32 = "skep_sql_reset";
+    fn drop(asked: u64) -> i32 = "skep_sql_drop";
+    fn last(db: u64) -> i64 = "skep_sql_last";
+}
+
+pub enum Cell { Nothing, Number { value: i64 }, Text { value: str } }
+
+pub struct Failed { code: i32, why: str }
+
+/// An open database, with every question it was asked before.
+pub struct Index { db: u64, asked: std.Map<str, u64> }
+
+const A_ROW: i32 = 100;
+const DONE: i32 = 101;
+
+pub fn open(path: str) -> Index needs { Sqlite } fails { Failed } {
+    let index = Index { db: Sqlite.open(path), asked: std.Map.new() }
+    if Sqlite.code(index.db) != 0 {
+        let failed = index.failed()
+        index.close()
+        fail failed
+    }
+    index
+}
+
+fn Index.failed(index: Index) -> Failed needs { Sqlite } {
+    let code = Sqlite.code(index.db)
+    Failed { code, why: copied({ mut out => Sqlite.why(index.db, mut out) }) }
+}
+
+fn copied(fill: |mut [u8]| -> u64) -> str {
+    let none = std.bytes.Bytes.zeroed(0)
+    let out = std.bytes.Bytes.zeroed(fill(mut none))
+    let _ = fill(mut out)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn Index.close(index: Index) needs { Sqlite } {
+    for asked in index.asked.values() { let _ = Sqlite.drop(asked) }
+    let _ = Sqlite.close(index.db)
+}
+
+/// Runs every statement of this text.
+pub fn Index.run(index: Index, text: str) needs { Sqlite } fails { Failed } {
+    if Sqlite.run(index.db, text) != 0 { fail index.failed() }
+}
+
+pub fn Index.last(index: Index) -> i64 needs { Sqlite } { Sqlite.last(index.db) }
+
+/// Every row that answers this.
+pub fn Index.ask(mut index: Index, text: str, values: std.Vec<Cell>) -> std.Vec<std.Vec<Cell>> needs { Sqlite } fails { Failed } {
+    let asked = index.asked.get_cloned(text) ?? 0
+    if asked == 0 {
+        asked = Sqlite.prepare(index.db, text)
+        if asked == 0 { fail index.failed() }
+        index.asked.insert(text.clone(), asked)
+    }
+    for at in 0..values.len() {
+        let place = at.to_i32() + 1
+        let _ = match values[at] {
+            .Nothing => Sqlite.give_nothing(asked, place),
+            .Number { value } => Sqlite.give_number(asked, place, value),
+            .Text { value } => Sqlite.give_text(asked, place, value),
+        }
+    }
+    let rows = std.Vec.new<std.Vec<Cell>>()
+    let code = Sqlite.step(asked)
+    while code == A_ROW {
+        let row = std.Vec.new<Cell>()
+        for column in 0..Sqlite.columns(asked) {
+            row.push(match Sqlite.kind(asked, column) {
+                1 => .Number { value: Sqlite.number(asked, column) },
+                5 => .Nothing,
+                _ => .Text { value: copied({ mut out => Sqlite.text(asked, column, mut out) }) },
+            })
+        }
+        rows.push(row)
+        code = Sqlite.step(asked)
+    }
+    if code != DONE {
+        let failed = index.failed()
+        let _ = Sqlite.reset(asked)
+        fail failed
+    }
+    let _ = Sqlite.reset(asked)
+    rows
+}
+
+pub fn Cell.number(cell: Cell) -> u64 { if cell is .Number { value } { if value > 0 { value.to_u64() } else { 0 } } else { 0 } }
+
+pub fn Cell.text(cell: Cell) -> str { if cell is .Text { value } { value.clone() } else { "" } }
+
+pub fn some(text: Option<str>) -> Cell { if text is .Some(value) { .Text { value: value.clone() } } else { .Nothing } }
+
+pub fn number(value: u64) -> Cell { .Number { value: std.num.min(value, 9223372036854775807).to_i64() } }
+
+pub fn text(value: str) -> Cell { .Text { value: value.clone() } }

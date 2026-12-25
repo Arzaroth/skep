@@ -6,6 +6,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/runs"
 
+.repo/sqlite
 blood pkg fetch
 blood test
 blood build skep.main -o "$work/skep"
