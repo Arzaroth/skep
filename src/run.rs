@@ -118,7 +118,7 @@ fn refuse_the_impossible(request: &Request, sources: &Sources) -> Result<(), Str
 
 fn admit(job: &Job, jobs: &mut [Job], sources: &Sources) -> Result<Vec<Shortfall>, String> {
     let free = free(jobs, sources)?;
-    let short = short_for(job, jobs, free, |other| ram_used(sources, other));
+    let short = short_for(job, jobs, free, now(), |other| ram_used(sources, other));
     if short.is_empty() {
         for mine in jobs.iter_mut().filter(|other| other.is(job)) {
             mine.running = true;
@@ -147,7 +147,7 @@ pub fn list(sources: &Sources) -> Result<Vec<Listed>, String> {
                 short: if job.running {
                     Vec::new()
                 } else {
-                    short_for(job, jobs, free, used)
+                    short_for(job, jobs, free, now(), used)
                 },
             }
         });

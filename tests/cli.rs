@@ -36,6 +36,19 @@ impl Host {
         host
     }
 
+    fn uses(&self, pid: u32, bytes: u64) {
+        let unit = format!("skep-{pid}-7.scope");
+        let group = self.path().join("cgroup").join(&unit);
+        fs::create_dir_all(&group).unwrap();
+        fs::write(
+            group.join("memory.stat"),
+            format!("anon {bytes}\nshmem 0\n"),
+        )
+        .unwrap();
+        let groups = self.path().join(format!("proc/{pid}/cgroup"));
+        fs::write(groups, format!("0::/{unit}\n")).unwrap();
+    }
+
     fn process(&self, pid: u32) {
         let folder = self.path().join("proc").join(pid.to_string());
         fs::create_dir_all(&folder).unwrap();
@@ -273,6 +286,32 @@ fn an_earlier_job_waiting_for_the_gpu_is_not_overtaken_when_it_can_start() {
 }
 
 #[test]
+fn a_small_command_passes_a_stuck_job_for_ten_minutes() {
+    let host = one_card();
+    let waiting_for = |minutes: u64| {
+        serde_json::json!([
+            {"pid": 42, "started": 7, "ram": 4u64 << 30, "vram": 0, "running": true},
+            {"pid": 43, "started": 7, "ram": 10u64 << 30, "vram": 0, "running": false,
+             "since": now() - minutes * 60},
+        ])
+        .to_string()
+    };
+    host.process(42);
+    host.process(43);
+    host.uses(42, 4 << 30);
+    let args = ["--ram", "1G", "--max-wait", "0s", "--", "make"];
+
+    host.queued(&waiting_for(11));
+    assert_eq!(host.run(&args, &mut |_| {}).unwrap_err().0, 75);
+    host.queued(&waiting_for(5));
+    assert!(host.run(&args, &mut |_| {}).is_ok());
+
+    host.queued(&waiting_for(11));
+    host.uses(42, 1 << 30);
+    assert!(host.run(&args, &mut |_| {}).is_ok());
+}
+
+#[test]
 fn the_queue_says_what_runs_and_why_the_rest_waits() {
     let host = one_card();
     assert_eq!(host.skep(&["queue"]).unwrap().text, "nothing runs or waits");
@@ -289,10 +328,7 @@ fn the_queue_says_what_runs_and_why_the_rest_waits() {
     for pid in 42..45 {
         host.process(pid);
     }
-    let group = host.path().join("cgroup/skep-42-7.scope");
-    fs::create_dir_all(&group).unwrap();
-    fs::write(group.join("memory.stat"), "anon 2147483648\nshmem 0\n").unwrap();
-    fs::write(host.path().join("proc/42/cgroup"), "0::/skep-42-7.scope\n").unwrap();
+    host.uses(42, 2 << 30);
     host.queued(&jobs.to_string());
 
     let text = host.skep(&["queue"]).unwrap().text;

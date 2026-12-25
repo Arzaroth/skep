@@ -12,6 +12,8 @@ use crate::{
     machine::{Sources, named},
 };
 
+pub const PASSABLE_SECONDS: u64 = 10 * 60;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Job {
     pub pid: u32,
@@ -47,21 +49,34 @@ impl Job {
             disk: Bytes(0),
         }
     }
+
+    fn holds_its_place(&self, now: u64, once_jobs_end: Amounts) -> bool {
+        now.saturating_sub(self.since.unwrap_or(0)) >= PASSABLE_SECONDS
+            && shortfalls(self.wants(), once_jobs_end, KEEP_FREE).is_empty()
+    }
 }
 
 pub fn short_for(
     job: &Job,
     jobs: &[Job],
     mut free: Amounts,
+    now: u64,
     used: impl Fn(&Job) -> Bytes,
 ) -> Vec<Shortfall> {
+    let mut once_jobs_end = free;
     for running in jobs.iter().filter(|other| other.running) {
-        free.ram = free.ram.minus(running.ram.minus(used(running)));
+        let used = used(running);
+        once_jobs_end.ram = once_jobs_end.ram.plus(used);
+        once_jobs_end.vram = once_jobs_end.vram.plus(running.vram);
+        free.ram = free.ram.minus(running.ram.minus(used));
         free.vram = free.vram.minus(running.vram);
     }
     let earlier = jobs.iter().take_while(|other| !other.is(job));
     for waiting in earlier.filter(|other| !other.running) {
         let short = shortfalls(waiting.wants(), free, KEEP_FREE);
+        if !short.is_empty() && !waiting.holds_its_place(now, once_jobs_end) {
+            continue;
+        }
         let holds = |resource| short.is_empty() || short.iter().any(|s| s.resource == resource);
         if holds("RAM") {
             free.ram = free.ram.minus(waiting.ram);
@@ -148,7 +163,7 @@ mod tests {
             ram: Bytes::gib(ram),
             vram: Bytes::gib(vram),
             running: false,
-            since: None,
+            since: Some(0),
             program: "make".into(),
             folder: "/work".into(),
         }
@@ -162,8 +177,12 @@ mod tests {
     }
 
     fn short(jobs: &[Job], used: u64) -> Vec<&'static str> {
+        short_at(PASSABLE_SECONDS, jobs, used)
+    }
+
+    fn short_at(now: u64, jobs: &[Job], used: u64) -> Vec<&'static str> {
         let job = jobs.last().unwrap();
-        short_for(job, jobs, FREE, |_| Bytes::gib(used))
+        short_for(job, jobs, FREE, now, |_| Bytes::gib(used))
             .iter()
             .map(|short| short.resource)
             .collect()
@@ -182,14 +201,45 @@ mod tests {
     }
 
     #[test]
-    fn a_small_job_does_not_overtake_one_waiting_for_the_same_memory() {
-        assert_eq!(short(&[job(1, 30, 0), job(2, 1, 0)], 0), ["RAM"]);
+    fn a_small_job_passes_a_stuck_one_until_that_one_has_waited_long() {
+        let jobs = [running(1, 10, 0), job(2, 20, 0), job(3, 1, 0)];
+        assert!(short_at(PASSABLE_SECONDS - 1, &jobs, 10).is_empty());
+        assert_eq!(short_at(PASSABLE_SECONDS, &jobs, 10), ["RAM"]);
+    }
+
+    #[test]
+    fn a_job_of_unknown_age_holds_its_place() {
+        let old = Job {
+            since: None,
+            ..job(2, 20, 0)
+        };
+        let now = 1_800_000_000;
+        assert_eq!(
+            short_at(now, &[running(1, 10, 0), old, job(3, 1, 0)], 10),
+            ["RAM"]
+        );
+    }
+
+    #[test]
+    fn a_job_that_no_ending_job_would_help_never_holds_the_others() {
+        assert!(short(&[job(1, 30, 0), job(2, 1, 0)], 0).is_empty());
+        let jobs = [running(1, 10, 0), job(2, 27, 0), job(3, 1, 0)];
+        assert!(short(&jobs, 10).is_empty());
+        let jobs = [running(1, 10, 0), job(2, 20, 14), job(3, 1, 0)];
+        assert!(short(&jobs, 10).is_empty());
+    }
+
+    #[test]
+    fn passing_never_takes_what_a_running_job_was_promised() {
+        let jobs = [running(1, 15, 0), job(2, 14, 0), job(3, 2, 0)];
+        assert_eq!(short_at(0, &jobs, 0), ["RAM"]);
     }
 
     #[test]
     fn a_job_waiting_for_the_gpu_does_not_hold_up_the_others() {
-        assert!(short(&[job(1, 12, 14), job(2, 10, 0)], 0).is_empty());
-        assert_eq!(short(&[job(1, 12, 14), job(2, 10, 1)], 0), ["VRAM"]);
+        let jobs = |vram| [running(1, 0, 6), job(2, 12, 8), job(3, 10, vram)];
+        assert!(short(&jobs(0), 0).is_empty());
+        assert_eq!(short(&jobs(1), 0), ["VRAM"]);
     }
 
     #[test]
@@ -200,7 +250,7 @@ mod tests {
     #[test]
     fn a_later_job_never_holds_up_an_earlier_one() {
         let jobs = [job(1, 10, 0), job(2, 30, 0)];
-        assert!(short_for(&jobs[0], &jobs, FREE, |_| Bytes(0)).is_empty());
+        assert!(short_for(&jobs[0], &jobs, FREE, 0, |_| Bytes(0)).is_empty());
     }
 
     struct Host(tempfile::TempDir);
