@@ -1,4 +1,5 @@
 import { ask, reason, Refused } from "./api.ts";
+import { looks } from "./look.ts";
 import type { History, Setups, State } from "./types.ts";
 
 const REFRESH = 5000;
@@ -16,6 +17,7 @@ class Hub {
   now = $state(Date.now() / 1000);
   histories = $state.raw<Record<string, Past>>({});
   setupsLost = $state<string | null>(null);
+  looks = $derived(looks((this.state?.machines ?? []).map(({ name }) => name)));
 
   #ahead = 0;
   #timer = 0;

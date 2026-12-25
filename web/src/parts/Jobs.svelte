@@ -7,8 +7,8 @@
   let { report }: { report: Report } = $props();
 </script>
 
-<div class="jobs">
-  <h2>Jobs</h2>
+<div class="block jobs">
+  <div class="over"><h2>Jobs</h2></div>
   {#if report.jobs.length}
     <table>
       <tbody>

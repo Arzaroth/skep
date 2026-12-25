@@ -1,22 +1,29 @@
 <script lang="ts">
+  import { stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
   import type { Machine } from "../lib/types.ts";
+  import Ago from "../parts/Ago.svelte";
   import Comb from "../parts/Comb.svelte";
   import Facts from "../parts/Facts.svelte";
+  import Head from "../parts/Head.svelte";
   import Jobs from "../parts/Jobs.svelte";
   import Past from "../parts/Past.svelte";
-  import StoragePart from "../parts/Storage.svelte";
-  import Title from "../parts/Title.svelte";
-
-  const LATE = 60;
+  import Reserved from "../parts/Reserved.svelte";
+  import StateDot from "../parts/StateDot.svelte";
+  import Storage from "../parts/Storage.svelte";
 
   let { machine }: { machine: Machine } = $props();
 
   const report = $derived(machine.report);
+  const state = $derived(stateOf(machine, hub.now));
 </script>
 
-<section class={["machine", { old: report !== null && hub.now - machine.seen > LATE }]}>
-  <Title {machine} />
+<section class={["machine", { old: state === "silent" }]}>
+  <Head title={machine.name} badge={machine.name}>
+    <StateDot {state} />
+    {#if report}<span class="none">read <Ago at={machine.seen} /></span>{/if}
+    <Reserved {machine} />
+  </Head>
   {#if !report}
     <p>It has not reported yet.</p>
   {:else if report.error}
@@ -26,8 +33,8 @@
       <Comb name={machine.name} {report} />
       <Facts {report} peak={machine.peak} />
     </div>
-    <Jobs {report} />
-    {#if report.storage}<StoragePart found={report.storage} />{/if}
     <Past name={machine.name} />
+    <Jobs {report} />
+    {#if report.storage}<Storage found={report.storage} />{/if}
   {/if}
 </section>

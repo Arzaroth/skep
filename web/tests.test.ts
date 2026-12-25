@@ -5,8 +5,11 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { compileModule } from "svelte/compiler";
 
-import { cellSize, KEY, line, parts, places, share, short, size, span } from "./src/lib/comb.ts";
-import { machinePath, read } from "./src/lib/route.ts";
+import { highest, trace } from "./src/lib/chart.ts";
+import { cellSize, KEY, parts, places, share, short, size, span } from "./src/lib/comb.ts";
+import * as fleet from "./src/lib/fleet.ts";
+import { GLYPHS, looks, TINTS } from "./src/lib/look.ts";
+import { machinePath, PAGES, read } from "./src/lib/route.ts";
 import { problems, quotas, readings } from "./src/lib/tools.ts";
 
 const GIB = 2 ** 30;
@@ -73,8 +76,10 @@ test("a comb fills from the bottom", () => {
 });
 
 test("a gap in the history stays a gap", () => {
-  const points = [{ ram: 0 }, { ram: 1 }, null, { ram: 0.5 }, null];
-  assert.equal(line(points, "ram", 100, 10), "M0.0 10.0h0L25.0 0.0M75.0 5.0h0");
+  assert.equal(trace([0.5, 1, null, 0.75, null]), "M0.0 60.0h0L150.0 0.0M450.0 30.0h0");
+  assert.equal(trace([5], 10), "M0.0 60.0h0");
+  assert.equal(highest([null, 0.2, 0.7]), 0.7);
+  assert.equal(highest([null]), null);
 });
 
 test("figures are short", () => {
@@ -89,13 +94,69 @@ test("figures are short", () => {
 
 test("every address opens its own view", () => {
   assert.deepEqual(read("/"), { view: "overview" });
-  assert.deepEqual(read("/setups"), { view: "setups" });
+  for (const page of Object.keys(PAGES)) assert.deepEqual(read(`/${page}`), { view: page });
   for (const name of ["forge", "a b", "50%", "a/b", "é"]) {
     assert.deepEqual(read(machinePath(name)), { view: "machine", name });
   }
-  for (const path of ["/nothing", "/machines", "/machines/", "/machines/a/b", "/machines/%", "/quotas/a"]) {
+  for (const path of ["/nothing", "/toString", "/machines/", "/machines/a/b", "/machines/%", "/quotas/a"]) {
     assert.deepEqual(read(path), { view: "nowhere" }, path);
   }
+});
+
+const built = (own: object = {}) => ({
+  error: null, threads: 8, processor: 0.5, ram_total: 32 * GIB, ram_free: 8 * GIB, ram_kept: 2 * GIB, disk_kept: 10 * GIB,
+  cards: [], disks: [], held: [], reserved: null, jobs: [], ended: [], tools: {}, storage: null, ...own,
+});
+const machine = (name: string, own: object | null = {}, seen = 100) =>
+  ({ name, seen, peak: null, report: own && built(own) }) as never;
+
+test("a machine is only ready when it was just read", () => {
+  const running = { jobs: [{ state: "running" }] };
+  const states = [
+    machine("a", null),
+    machine("b", {}, 39),
+    machine("c", { error: "no /proc" }),
+    machine("d", { reserved: { until: 101 }, ...running }),
+    machine("e", { reserved: { until: 99 }, ...running }),
+    machine("f", { jobs: [{ state: "waiting" }] }),
+  ].map((one) => fleet.stateOf(one, 100));
+  assert.deepEqual(states, ["new", "silent", "broken", "reserved", "busy", "ready"]);
+});
+
+test("a machine that cannot be read adds nothing to the totals", () => {
+  const machines = [machine("a"), machine("b", { error: "no /proc" }), machine("c", null)];
+  assert.deepEqual(fleet.memory(machines), { total: 32 * GIB, free: 8 * GIB });
+});
+
+test("the jobs of a worktree are listed with their project", () => {
+  const folders = ["/r/skep", "/r/skep.worktrees/feat/a", "/r/other", "/r/skep.worktrees"];
+  const groups = fleet.byProject(folders, (folder) => folder);
+  assert.deepEqual(groups.map(([project, rows]) => [project, rows.length]), [["/r/skep", 3], ["/r/other", 1]]);
+});
+
+test("the fullest disk comes first and memory disks are left out", () => {
+  const disk = (folder: string, free: number, own = {}) => ({ folder, total: 100 * GIB, free: free * GIB, kept: null, error: null, ...own });
+  const found = fleet.disks([
+    machine("a", { disks: [disk("/", 50), disk("/dev/shm", 1), disk("/gone", 0, { error: "no answer" })] }),
+    machine("b", { disks: [disk("/", 9), disk("/usr", 9, { kept: GIB })] }),
+  ]);
+  assert.deepEqual(found.map(({ machine, folder, isLow }) => [machine, folder, isLow]), [["b", "/", true], ["b", "/usr", false], ["a", "/", false]]);
+  assert.equal(fleet.systemDisk([disk("/data", 1), disk("/", 2)] as never)?.folder, "/");
+  assert.equal(fleet.systemDisk([disk("/data", 1)] as never)?.folder, "/data");
+});
+
+test("what can be cleaned is added up by kind", () => {
+  const kinds = fleet.byKind([{ what: "Cache", size: 1 }, { what: "Node packages", size: 5 }, { what: "Cache", size: 2 }]);
+  assert.deepEqual(kinds, [["Node packages", 5], ["Cache", 3]]);
+});
+
+test("each machine keeps a look of its own", () => {
+  const names = ["sunkeeper", "oddjob", "zemmour", "plain", "other", "sixth"];
+  const found = looks(names);
+  assert.equal(new Set([...found.values()].map(({ tint }) => tint)).size, names.length);
+  assert.equal(new Set([...found.values()].map(({ glyph }) => glyph)).size, names.length);
+  assert.deepEqual(looks(names.toReversed()), found);
+  for (const { tint, glyph } of found.values()) assert.ok(tint >= 1 && tint <= TINTS && GLYPHS[glyph]);
 });
 
 test("a tool that fails or is absent is told apart from one never read", () => {

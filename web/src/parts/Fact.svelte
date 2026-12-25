@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Meter from "./Meter.svelte";
+
   interface Props {
     name: string;
     value: string;
@@ -14,16 +16,5 @@
   <dt>{name}</dt>
   <dd>{value}</dd>
   {#if note}<dd class="note">{note}</dd>{/if}
-  {#if share !== null}
-    <svg
-      class={["meter", { low: isLow }]}
-      role="meter"
-      aria-label={name}
-      aria-valuemin="0"
-      aria-valuemax="100"
-      aria-valuenow={Math.round(share * 100)}
-    >
-      <rect width="{Math.min(1, Math.max(0, share)) * 100}%" height="100%" />
-    </svg>
-  {/if}
+  {#if share !== null}<Meter {name} {share} {isLow} />{/if}
 </div>

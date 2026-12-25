@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { dollars } from "../lib/money.ts";
   import { problems, quotas, readings } from "../lib/tools.ts";
   import type { Machine } from "../lib/types.ts";
   import Ago from "../parts/Ago.svelte";
   import Fact from "../parts/Fact.svelte";
+  import Head from "../parts/Head.svelte";
 
   let { machines }: { machines: Machine[] } = $props();
 
@@ -23,14 +25,13 @@
       .filter((login) => login.provider.toLowerCase() === label.toLowerCase())
       .map((login) => `${login.label ?? login.name} on ${login.machine}`)
       .join(", ");
-  const dollars = (value: number | null) =>
-    `US$${(value ?? 0).toLocaleString("en-US", { maximumFractionDigits: (value ?? 0) < 10 ? 2 : 0 })}`;
   const pace = (marker: number | null) =>
     marker === null ? "" : `, an even pace is ${Math.round(marker * 100)}%`;
 </script>
 
-<section class="tools">
-  <h1>Quotas</h1>
+<Head title="Quotas" />
+
+<section>
   {#if gauges.length + logins.length === 0}<p class="none">No machine has read TokenGauge or Remuda yet.</p>{/if}
   <div class="quotas">
     {#each rows as row (row.label)}

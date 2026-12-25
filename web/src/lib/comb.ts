@@ -1,4 +1,4 @@
-import type { Point, Report } from "./types.ts";
+import type { Report } from "./types.ts";
 
 export interface Part {
   kind: "job" | "promised" | "held" | "other" | "free" | "kept";
@@ -27,8 +27,6 @@ export const KEY: { looks: string[]; name: string }[] = [
   { looks: ["free"], name: NAMES.free },
   { looks: ["kept"], name: NAMES.kept },
 ];
-
-export type Series = "ram" | "processor" | "vram";
 
 const GIB = 2 ** 30;
 const MOST_CELLS = 64;
@@ -133,20 +131,4 @@ export function span(seconds: number): string {
   ];
   const [unit, name] = units.find(([unit]) => seconds >= unit) ?? [1, "s"];
   return `${Math.floor(Math.max(0, seconds) / unit)} ${name}`;
-}
-
-export function line(points: (Partial<Point> | null)[], key: Series, width: number, height: number): string {
-  let path = "";
-  let isOpen = false;
-  points.forEach((point, index) => {
-    if (!point) {
-      isOpen = false;
-      return;
-    }
-    const x = ((index / Math.max(1, points.length - 1)) * width).toFixed(1);
-    const y = ((1 - (point[key] ?? 0)) * height).toFixed(1);
-    path += isOpen ? `L${x} ${y}` : `M${x} ${y}h0`;
-    isOpen = true;
-  });
-  return path;
 }

@@ -14,7 +14,7 @@
 {#snippet table(places: Place[])}
   <table>
     <tbody>
-      {#each places as place (place.folder)}
+      {#each places as place (`${place.what} ${place.folder}`)}
         <tr>
           <td class="size">{size(place.size)}</td>
           <td><strong>{short(place.folder)}</strong></td>
@@ -27,8 +27,8 @@
 {/snippet}
 
 {#if found.places.length || found.error}
-  <div class="storage">
-    <h2>Worth cleaning</h2>
+  <div class="block">
+    <div class="over"><h2>Worth cleaning</h2></div>
     {#if found.error}
       <p class="error">{found.error}</p>
     {:else}

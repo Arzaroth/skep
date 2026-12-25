@@ -1,71 +1,123 @@
 <script lang="ts">
-  import { KEY, short, size } from "../lib/comb.ts";
+  import { KEY, size } from "../lib/comb.ts";
+  import { count, disks, ended, jobs, memory, percent, readable, space, stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
+  import { dollars } from "../lib/money.ts";
+  import { quotas, readings } from "../lib/tools.ts";
   import type { State } from "../lib/types.ts";
-  import Ago from "../parts/Ago.svelte";
+  import Attention from "../parts/Attention.svelte";
+  import Cells from "../parts/Cells.svelte";
   import Comb from "../parts/Comb.svelte";
-  import Title from "../parts/Title.svelte";
-
-  const LATE = 60;
+  import Head from "../parts/Head.svelte";
+  import Name from "../parts/Name.svelte";
+  import Ring from "../parts/Ring.svelte";
+  import Stat from "../parts/Stat.svelte";
+  import StateDot from "../parts/StateDot.svelte";
 
   let { state }: { state: State } = $props();
 
-  const count = $derived(state.attention.length);
-  const title = $derived(
-    ["Nothing needs you", "One thing needs a look"][count] ?? `${count} things need a look`,
+  const machines = $derived(state.machines);
+  const states = $derived(machines.map((machine) => ({ name: machine.name, state: stateOf(machine, hub.now) })));
+  const isOn = (name: string) => ["ready", "busy", "reserved"].includes(name);
+  const reporting = $derived(states.filter(({ state }) => isOn(state)).length);
+  const cells = $derived(
+    states.map(({ name, state }) => ({ look: `tint-${hub.looks.get(name)?.tint ?? 1}`, isOn: isOn(state) })),
   );
-  const jobs = (report: NonNullable<State["machines"][number]["report"]>, isWaiting: boolean) =>
-    report.jobs.filter((job) => (job.state === "waiting") === isWaiting).length;
+  const queue = $derived(jobs(machines));
+  const waiting = $derived(queue.filter((job) => job.state === "waiting").length);
+  const ram = $derived(memory(machines));
+  const disk = $derived(space(disks(machines)));
+  const low = $derived(disks(machines).filter(({ isLow }) => isLow).length);
+  const rows = $derived(quotas(readings(machines, "TokenGauge")));
+  const spent = (key: "today_usd" | "monthly_usd") => rows.reduce((sum, { cost }) => sum + (cost?.[key] ?? 0), 0);
+  const split = (bytes: number) => size(bytes).split(" ") as [string, string];
 </script>
 
-<section class="attention">
-  {#if state.machines.length === 0}
-    <h1>No machine is linked yet</h1>
-    <ol class="steps">
-      <li>Here, run <code>skep hub add &lt;name></code> to get a token.</li>
-      <li>On that machine, run <code>skep join {location.origin}</code> and give it the token.</li>
-      <li>Then keep <code>skep agent</code> running there.</li>
-    </ol>
-  {:else}
-    <h1>{title}</h1>
-    {#if count}
-      <ul>
-        {#each state.attention as alert}
-          <li class={{ urgent: alert.is_urgent }}>
-            <strong>{alert.title}</strong>
-            <span>{short(alert.detail)}</span>
-            <Ago at={alert.since} />
-          </li>
+<Head title="Overview" />
+
+{#if machines.length === 0}
+  <h2>No machine is linked yet</h2>
+  <ol class="steps">
+    <li>Here, run <code>skep hub add &lt;name></code> to get a token.</li>
+    <li>On that machine, run <code>skep join {location.origin}</code> and give it the token.</li>
+    <li>Then keep <code>skep agent</code> running there.</li>
+  </ol>
+{:else}
+  <div class="strip">
+    <Stat
+      label="Machines"
+      icon="machines"
+      value={String(reporting)}
+      of="/ {machines.length}"
+      note="reporting now"
+      isBad={reporting < machines.length}
+    >
+      <Cells {cells} />
+    </Stat>
+    <Stat
+      label="Jobs"
+      icon="jobs"
+      value={String(queue.length - waiting)}
+      of="running"
+      note="{waiting} waiting, {ended(machines).length} ended in a day"
+    />
+    {#if ram.total}
+      {const [value, unit] = $derived(split(ram.free))}
+      <Stat label="RAM free" icon="models" {value} of={unit} note="of {size(ram.total)}">
+        <Ring name="RAM used" share={1 - ram.free / ram.total} />
+      </Stat>
+    {/if}
+    {#if disk.total}
+      {const [value, unit] = $derived(split(disk.free))}
+      <Stat
+        label="Disk free"
+        icon="storage"
+          {value}
+        of={unit}
+        note={low ? `${count(low, "disk")} low` : `of ${size(disk.total)}`}
+        isBad={low > 0}
+      >
+        <Ring name="Disk used" share={1 - disk.free / disk.total} />
+      </Stat>
+    {/if}
+    {#if rows.length}
+      <Stat
+        label="Usage this month"
+        icon="quotas"
+        href="/quotas"
+        value={dollars(spent("monthly_usd"))}
+        note="{dollars(spent('today_usd'))} today, at API prices"
+      />
+    {/if}
+  </div>
+
+  <Attention alerts={state.attention} />
+
+  <section class="block">
+    <div class="over"><h2>Memory</h2></div>
+    <div class="combs">
+      {#each machines as machine, index (machine.name)}
+        {const report = $derived(machine.report)}
+        {const own = $derived(states[index]?.state ?? "new")}
+        <article class={["brief", { old: own === "silent" }]}>
+          <div class="over"><h2><Name name={machine.name} /></h2><StateDot state={own} /></div>
+          {#if !report}
+            <p class="none">It has not reported yet.</p>
+          {:else if report.error}
+            <p class="error">{report.error}</p>
+          {:else}
+            <Comb name={machine.name} {report} isBrief />
+            <p>{size(report.ram_free)} free of {size(report.ram_total)}, {percent(report.processor)} of the processor</p>
+          {/if}
+        </article>
+      {/each}
+    </div>
+    {#if readable(machines).length}
+      <ul class="key" aria-label="What the hexagons show">
+        {#each KEY as { looks, name } (name)}
+          <li>{#each looks as look}<i class={look}></i>{/each}<span>{name}</span></li>
         {/each}
       </ul>
     {/if}
-  {/if}
-</section>
-
-<div class="overview">
-  {#each state.machines as machine (machine.name)}
-    {const report = $derived(machine.report)}
-    <section class={["brief", { old: report !== null && hub.now - machine.seen > LATE }]}>
-      <Title {machine} isLink />
-      {#if !report}
-        <p class="none">It has not reported yet.</p>
-      {:else if report.error}
-        <p class="error">{report.error}</p>
-      {:else}
-        <Comb name={machine.name} {report} isBrief />
-        <p>
-          {size(report.ram_free)} free of {size(report.ram_total)}, {Math.round(report.processor * 100)}% of the processor
-        </p>
-        <p class="none">{jobs(report, false)} running, {jobs(report, true)} waiting</p>
-      {/if}
-    </section>
-  {/each}
-</div>
-
-{#if state.machines.some(({ report }) => report && !report.error)}
-  <ul class="key" aria-label="What the hexagons show">
-    {#each KEY as { looks, name } (name)}
-      <li>{#each looks as look}<i class={look}></i>{/each}<span>{name}</span></li>
-    {/each}
-  </ul>
+  </section>
 {/if}

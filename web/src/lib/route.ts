@@ -1,6 +1,13 @@
-export type Route =
-  | { view: "overview" | "quotas" | "models" | "setups" | "nowhere" }
-  | { view: "machine"; name: string };
+export const PAGES = {
+  quotas: "Quotas",
+  models: "Models",
+  setups: "Agents",
+} as const;
+export type Page = keyof typeof PAGES;
+
+export type Route = { view: "overview" | "nowhere" | Page } | { view: "machine"; name: string };
+
+const isPage = (text: string): text is Page => Object.hasOwn(PAGES, text);
 
 export function read(path: string): Route {
   const [first = "", second, ...rest] = path.split("/").slice(1);
@@ -12,8 +19,8 @@ export function read(path: string): Route {
       return { view: "nowhere" };
     }
   }
-  if (second === undefined && (first === "quotas" || first === "models" || first === "setups")) return { view: first };
-  return { view: "nowhere" };
+  if (second !== undefined) return { view: "nowhere" };
+  return { view: isPage(first) ? first : "nowhere" };
 }
 
 export const machinePath = (name: string) => `/machines/${encodeURIComponent(name)}`;
