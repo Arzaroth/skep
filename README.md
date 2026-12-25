@@ -89,7 +89,7 @@ under `[storage]` in `~/.config/skep/config.toml` to change that.
 One machine serves the hub, the others report to it. It keeps 30 days of figures and
 shows them on a page that opens on what needs attention.
 
-![The page: what needs attention, then a machine with its memory drawn as a honeycomb](.github/page.png)
+![The page: what needs attention, then each machine with its memory drawn as a honeycomb](.github/page.png)
 
 ```sh
 skep hub password                      # on the hub, once
@@ -215,7 +215,8 @@ npx skills add Arzaroth/skep -s skep -g
 ## Develop
 
 `mise install`, then `mise run check` and `mise x -- .repo/test`. Read
-[AGENTS.md](AGENTS.md) before changing anything.
+[AGENTS.md](AGENTS.md) before changing anything. To work on the page with live reload, run
+`npm run dev` in `web/` with `SKEP_HUB` set to the address of a hub.
 
 [MIT](LICENSE). The page uses Familjen Grotesk under the
 [SIL Open Font License](web/public/familjen-grotesk-license.txt).

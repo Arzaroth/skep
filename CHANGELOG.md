@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Building skep from source needs npm.
+- The page is now an app: every machine, the quotas, the models and the agent setups have
+  their own view and address, and what is open or pointed at stays so while figures change.
+  Building skep from source needs npm.
 
 ## 0.3.0 - 2026-12-25
 

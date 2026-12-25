@@ -28,11 +28,18 @@ baseline and all jobs, to send or to take. Its figures are only as honest as its
 
 ## Page
 
-`/` opens on what needs attention, then shows each machine. Its RAM is a honeycomb:
-at most 64 cells of 1 GiB or a larger power of two, filled from the bottom by jobs,
-then by what else holds memory. Outlined cells were asked for by jobs but not used
-yet, or stay free. The page reads the hub every 5 seconds, waits while a chart is
-pointed at, and fades a machine whose figures are over a minute old.
+The page is a Svelte app, built into the binary. Each view has its own address:
+
+| Address | Shows |
+|---|---|
+| `/` | what needs attention, then a summary of each machine |
+| `/machines/<name>` | one machine: memory, processor, disks, jobs, storage and highest use |
+| `/quotas`, `/models`, `/setups` | the quotas, the local models and the [agent setups](setups.md) of all machines |
+
+The RAM of a machine is a honeycomb: at most 64 cells of 1 GiB or a larger power of
+two, filled from the bottom by jobs, then by what else holds memory. Outlined cells
+were asked for by jobs but not used yet, or stay free. The page reads the hub every
+5 seconds while it is visible and fades a machine whose figures are over a minute old.
 
 Figures and machine names need a session, which lasts 30 days. Setting the
 password again ends them all. After five wrong passwords in a row the next try has
@@ -73,7 +80,8 @@ tokens and the sessions), `seen.json` (last reports, to start again with),
 - [src/hub/auth.rs](../../src/hub/auth.rs) `Auth`
 - [src/hub/history.rs](../../src/hub/history.rs) `History`, `peaks`
 - [src/hub/attention.rs](../../src/hub/attention.rs) `alerts`
-- [web/src/app.js](../../web/src/app.js) `render`
+- [web/src/App.svelte](../../web/src/App.svelte)
+- [web/src/lib/hub.svelte.ts](../../web/src/lib/hub.svelte.ts) `hub`
 - [web/src/lib/comb.ts](../../web/src/lib/comb.ts) `parts`, `share`
 - [build.rs](../../build.rs), which builds the page
 - [src/hub/notify.rs](../../src/hub/notify.rs) `notify`
