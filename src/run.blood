@@ -192,6 +192,24 @@ pub fn used(sources: skep.Sources, job: skep.queue.Job, seen: Seen) -> skep.room
     skep.room.Used { ram: skep.queue.ram_used(sources, job), vram: skep.queue.vram_used(sources, job, seen.on_cards) }
 }
 
+pub struct Listed { entry: skep.queue.Entry, ram_used: skep.Bytes, waits_for: std.Vec<skep.room.Reason> }
+
+/// Every job in the order of the queue, with why it does not run yet.
+pub fn list(sources: skep.Sources) -> std.Vec<Listed> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { skep.store.BadFile } {
+    skep.queue.update(sources, { mut entries =>
+        let jobs = jobs_of(entries)
+        let seen = look(jobs, sources)?
+        let found = std.Vec.new<Listed>()
+        for entry in entries {
+            let waits_for = if entry.job.running { std.Vec.new<skep.room.Reason>() } else {
+                skep.room.verdict(entry.job, jobs, seen.room, skep.settings.now(), { other => used(sources, other, seen) }).reasons.clone()
+            }
+            found.push(Listed { entry: entry.clone(), ram_used: skep.queue.ram_used(sources, entry.job), waits_for })
+        }
+        found
+    })?
+}
+
 fn held(job: skep.queue.Job, command: std.Vec<str>, sources: skep.Sources) -> Next {
     let words = [
         sources.systemd_run.clone(), "--user", "--scope", "--quiet", "--collect", "--expand-environment=no", "--slice=skep.slice",

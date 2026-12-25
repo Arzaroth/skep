@@ -8,3 +8,12 @@ pub fn printable(text: str) -> str {
     }
     shown
 }
+
+/// The text with a space for every control character.
+pub fn on_one_line(text: str) -> str {
+    let line = ""
+    for letter in text.chars() {
+        if letter < 32 || (letter >= 127 && letter < 160) { line.push(" ") } else { std.text.push_char(mut line, letter) }
+    }
+    line
+}

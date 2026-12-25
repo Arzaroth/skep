@@ -129,29 +129,15 @@ fn run(asked: Run, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys
     }
 }
 
-struct Listed { entry: skep.queue.Entry, ram_used: skep.Bytes, waits_for: std.Vec<skep.room.Reason> }
-
 fn queue(is_json: bool, sources: skep.Sources) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { skep.store.BadFile } {
-    let all = skep.queue.update(sources, { mut entries =>
-        let jobs = std.Vec.new<skep.queue.Job>()
-        for entry in entries { jobs.push(entry.job.clone()) }
-        let seen = skep.run.look(jobs, sources)?
-        let found = std.Vec.new<Listed>()
-        for entry in entries {
-            let waits_for = if entry.job.running { std.Vec.new<skep.room.Reason>() } else {
-                skep.room.verdict(entry.job, jobs, seen.room, skep.settings.now(), { other => skep.run.used(sources, other, seen) }).reasons.clone()
-            }
-            found.push(Listed { entry: entry.clone(), ram_used: skep.queue.ram_used(sources, entry.job), waits_for })
-        }
-        found
-    })?
+    let all = skep.run.list(sources)?
     let texts = std.Vec.new<str>()
     for one in all { texts.push(if is_json { one.json() } else { one.line() }) }
     if is_json { return "[${std.text.join(texts, ",")}]" }
     if texts.len() == 0 { "nothing runs or waits" } else { std.text.join(texts, "\n") }
 }
 
-fn Listed.json(one: Listed) -> str {
+fn skep.run.Listed.json(one: skep.run.Listed) -> str {
     let reasons = std.Vec.new<str>()
     for reason in one.waits_for { reasons.push(reason.json()) }
     let job = std.json.encode(one.entry)
@@ -173,14 +159,14 @@ fn skep.room.Reason.json(reason: skep.room.Reason) -> str {
     }
 }
 
-fn Listed.line(one: Listed) -> str needs { std.sys.Clock } {
+fn skep.run.Listed.line(one: skep.run.Listed) -> str needs { std.sys.Clock } {
     let job = one.entry.job
     let detail = if job.ended { "${one.ram_used} still used by what it left running" } else if job.running { using(one) } else if one.waits_for.len() == 0 { "about to start" } else { "needs ${skep.room.explain(one.waits_for)}" }
     let age = if job.since is .Some(since) { skep.room.age(std.u64.saturating_sub(skep.settings.now(), since)) } else { "?" }
     "${left_of("${job.pid}", 8)} ${left_of(job.state(), 7)}  ${right_of(age, 4)}  ${skep.printable("${job.program} in ${job.folder}")}: ${detail}"
 }
 
-fn using(one: Listed) -> str {
+fn using(one: skep.run.Listed) -> str {
     let job = one.entry.job
     let text = "${one.ram_used} used of ${job.ram} of RAM"
     if job.vram.count > 0 { text = "${text}, ${job.vram} of VRAM" }

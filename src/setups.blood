@@ -256,17 +256,9 @@ fn zeros(count: i64) -> str {
 fn skep.secrets.Rules.shown(rules: skep.secrets.Rules, value: std.json.Value, is_secret: bool) -> str {
     if value is .Number { value: number } { return as_rust_writes(number.text) }
     let .Str { value: text } = value else { return value.encode() }
-    if !is_secret && text.len <= MOST_SHOWN && rules.hide(text) == text { return on_one_line(text) }
+    if !is_secret && text.len <= MOST_SHOWN && rules.hide(text) == text { return skep.on_one_line(text) }
     let hash = digest(text)
     "hidden${hash[7..hash.len]}"
-}
-
-fn on_one_line(text: str) -> str {
-    let line = ""
-    for letter in text.chars() {
-        if letter < 32 || (letter >= 127 && letter < 160) { line.push(" ") } else { std.text.push_char(mut line, letter) }
-    }
-    line
 }
 
 fn Reader.folder(reader: Reader, folder: str, kind: str, mut items: std.Map<str, Item>) needs { std.sys.Fs } {
