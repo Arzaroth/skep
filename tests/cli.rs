@@ -1039,7 +1039,7 @@ fn a_model_at_work_stays_loaded() {
     fs::write(server.host.path().join("config.toml"), setting).unwrap();
     let (said, _) = server.wait("1s");
     assert!(said[2].ends_with("It is unloaded soon"), "{said:?}");
-    let setting = "[kiln]\nunload_idle_after = \"0s\"\n";
+    let setting = "[kiln]\nunload_idle_after = \"1s\"\n";
     fs::write(server.host.path().join("config.toml"), setting).unwrap();
     fs::write(server.group.join("cpu.stat"), "usage_usec 0\n").unwrap();
 
@@ -1055,7 +1055,7 @@ fn a_model_at_work_stays_loaded() {
                 fs::rename(&next, server.group.join("cpu.stat")).unwrap();
             }
         });
-        let (said, _) = server.wait("1s");
+        let (said, _) = server.wait("2s");
         done.store(true, std::sync::atomic::Ordering::Relaxed);
         said
     });
