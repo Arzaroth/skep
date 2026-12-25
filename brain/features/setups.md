@@ -5,7 +5,7 @@ differently: instructions, settings, skills, subagents and commands. It changes 
 
 `skep hub baseline <machine>` chooses it, on the hub. `skep drift` lists the differences
 of the machine it runs on, `--lines` what differs inside each file, and the page shows
-every machine.
+every agent on every machine: the same, different, not set up, or only there.
 
 ## What is compared
 

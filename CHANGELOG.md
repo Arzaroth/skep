@@ -2,8 +2,11 @@
 
 ## Unreleased
 
-- The page is a dashboard. The overview adds up all machines, and each machine has its own
-  colour and sign.
+- The page is a dashboard. The overview adds up all machines and shows their load and services,
+  and there are new pages for the machines side by side, one queue for all of them, their
+  storage and their agents. Each machine has its own colour and sign.
+- The agents page shows each agent on each machine, and `skep drift --json` lists the agents
+  a machine has. `/setups` now opens `/agents`.
 - The page of a machine no longer stays empty when one folder holds two kinds of build output.
 
 ## 0.5.0 - 2026-12-26
