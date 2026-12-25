@@ -22,6 +22,26 @@ pub struct Alert {
     pub is_urgent: bool,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Known {
+    pub since: u64,
+    pub told: bool,
+}
+
+pub fn date(alerts: &mut [Alert], known: &mut BTreeMap<String, Known>, now: u64) {
+    known.retain(|key, _| alerts.iter().any(|alert| alert.key == *key));
+    for alert in alerts.iter_mut() {
+        let known = known.entry(alert.key.clone()).or_insert(Known {
+            since: now,
+            told: false,
+        });
+        if alert.since == 0 {
+            alert.since = known.since;
+        }
+    }
+    alerts.sort_by_key(|alert| (!alert.is_urgent, std::cmp::Reverse(alert.since)));
+}
+
 pub fn alerts(seen: &BTreeMap<String, Seen>, now: u64) -> Vec<Alert> {
     let mut alerts = Vec::new();
     for (machine, seen) in seen {
@@ -44,7 +64,7 @@ pub fn alerts(seen: &BTreeMap<String, Seen>, now: u64) -> Vec<Alert> {
         let report = &seen.report;
         if let Some(error) = &report.error {
             let title = format!("{machine} cannot be read");
-            add("error", true, seen.at, title, error.clone());
+            add("error", true, 0, title, error.clone());
             continue;
         }
         if report.ram_free < report.ram_kept {
@@ -53,7 +73,7 @@ pub fn alerts(seen: &BTreeMap<String, Seen>, now: u64) -> Vec<Alert> {
                 "{} free, {} should stay free",
                 report.ram_free, report.ram_kept
             );
-            add("ram", true, seen.at, title, detail);
+            add("ram", true, 0, title, detail);
         }
         for disk in &report.disks {
             if let Some(error) = &disk.error {
@@ -61,7 +81,7 @@ pub fn alerts(seen: &BTreeMap<String, Seen>, now: u64) -> Vec<Alert> {
                 add(
                     &format!("disk {}", disk.device),
                     true,
-                    seen.at,
+                    0,
                     title,
                     error.clone(),
                 );
@@ -72,13 +92,7 @@ pub fn alerts(seen: &BTreeMap<String, Seen>, now: u64) -> Vec<Alert> {
             }
             let title = format!("{} is almost full on {machine}", disk.folder);
             let detail = format!("{} free of {}", disk.free, disk.total);
-            add(
-                &format!("disk {}", disk.device),
-                true,
-                seen.at,
-                title,
-                detail,
-            );
+            add(&format!("disk {}", disk.device), true, 0, title, detail);
         }
         for job in report.jobs.iter().filter(|job| job.state == "waiting") {
             let since = job.since.unwrap_or(now);
@@ -109,18 +123,11 @@ pub fn alerts(seen: &BTreeMap<String, Seen>, now: u64) -> Vec<Alert> {
         for (name, tool) in &report.tools {
             if let Some(error) = &tool.error {
                 let title = format!("{name} fails on {machine}");
-                add(
-                    &format!("tool {name}"),
-                    false,
-                    tool.read_at,
-                    title,
-                    error.clone(),
-                );
+                add(&format!("tool {name}"), false, 0, title, error.clone());
             }
         }
     }
     alerts.extend(used_up(seen));
-    alerts.sort_by_key(|alert| (!alert.is_urgent, std::cmp::Reverse(alert.since)));
     alerts
 }
 
@@ -146,7 +153,6 @@ fn used_up(seen: &BTreeMap<String, Seen>) -> Vec<Alert> {
                 key: format!("quota {provider} {label}"),
                 title: format!("{provider} has no quota left"),
                 detail: format!("{label}, resets in {}", text(&window["reset"])),
-                since: newest.read_at,
                 ..Alert::default()
             });
         }
@@ -177,10 +183,9 @@ mod tests {
 
     fn titles(report: Report, now: u64) -> Vec<String> {
         let seen = BTreeMap::from([("tower".to_owned(), Seen { at: 10_000, report })]);
-        alerts(&seen, now)
-            .into_iter()
-            .map(|alert| alert.title)
-            .collect()
+        let mut found = alerts(&seen, now);
+        date(&mut found, &mut BTreeMap::new(), now);
+        found.into_iter().map(|alert| alert.title).collect()
     }
 
     fn run(at: u64, killed: bool) -> Ended {
@@ -240,9 +245,9 @@ mod tests {
             [
                 "tower is short of memory",
                 "/ is almost full on tower",
+                "Kiln fails on tower",
                 "make has waited 2h on tower",
                 "cargo was killed on tower",
-                "Kiln fails on tower",
             ]
         );
     }

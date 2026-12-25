@@ -1,6 +1,7 @@
 pub mod attention;
 pub mod auth;
 pub mod history;
+pub mod notify;
 
 use std::{
     borrow::Cow,
@@ -16,7 +17,7 @@ use serde_json::{Value, json};
 use tiny_http::{Header, Method, Request, Response, Server};
 
 use crate::{machine::Sources, report::Report, run::now, store};
-use attention::alerts;
+use attention::{Alert, Known, alerts, date};
 use auth::Auth;
 use history::{History, Sample, peaks};
 
@@ -39,6 +40,7 @@ pub struct Hub {
     pub auth: Auth,
     history: History,
     seen: Mutex<BTreeMap<String, Seen>>,
+    known: Mutex<BTreeMap<String, Known>>,
 }
 
 #[derive(Debug, Default)]
@@ -96,11 +98,58 @@ impl Hub {
             auth: Auth::new(folder),
             history: History::new(folder),
             seen: Mutex::new(store::read(folder, "seen")?),
+            known: Mutex::new(store::read(folder, "attention")?),
         })
     }
 
     fn seen(&self) -> MutexGuard<'_, BTreeMap<String, Seen>> {
         self.seen.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn known(&self) -> MutexGuard<'_, BTreeMap<String, Known>> {
+        self.known.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn attention(&self, now: u64) -> Result<Vec<Alert>, String> {
+        let machines = self.auth.machines()?;
+        let mut seen = self.seen().clone();
+        seen.retain(|name, _| machines.contains(name));
+        let mut alerts = alerts(&seen, now);
+        self.change_known(|known| date(&mut alerts, known, now))?;
+        Ok(alerts)
+    }
+
+    pub fn untold<'a>(&self, alerts: &'a [Alert], before: u64) -> Vec<&'a Alert> {
+        let known = self.known();
+        let is_new = |alert: &&Alert| {
+            let known = known.get(&alert.key);
+            known.is_some_and(|known| !known.told && known.since <= before)
+        };
+        alerts.iter().filter(is_new).collect()
+    }
+
+    pub fn told(&self, alert: &Alert) -> Result<(), String> {
+        self.change_known(|known| {
+            if let Some(known) = known.get_mut(&alert.key) {
+                known.told = true;
+            }
+        })
+    }
+
+    fn change_known(
+        &self,
+        change: impl FnOnce(&mut BTreeMap<String, Known>),
+    ) -> Result<(), String> {
+        let mut known = self.known();
+        let before = known.clone();
+        change(&mut known);
+        if *known == before {
+            return Ok(());
+        }
+        store::update(&self.folder, "attention", |kept: &mut BTreeMap<_, _>| {
+            kept.clone_from(&known);
+            Ok(())
+        })
     }
 
     pub fn answer(&self, ask: &Ask) -> Answer {
@@ -208,13 +257,10 @@ impl Hub {
             })
         });
         let machines: Vec<_> = machines.collect();
-        let known: BTreeMap<_, _> = seen
-            .into_iter()
-            .filter(|(name, _)| known.contains(name))
-            .collect();
+        let attention = self.attention(now)?;
         Ok(Answer::json(
             200,
-            &json!({ "now": now, "machines": machines, "attention": alerts(&known, now) }),
+            &json!({ "now": now, "machines": machines, "attention": attention }),
         ))
     }
 
@@ -256,20 +302,37 @@ fn cookie(session: &str, seconds: u64) -> String {
     format!("{COOKIE}={session}; Path=/; HttpOnly; SameSite=Strict; Max-Age={seconds}")
 }
 
-pub fn serve(hub: &Hub, listen: &str, tell: &mut dyn FnMut(&str)) -> Result<(), String> {
+pub fn serve(
+    hub: &Hub,
+    sources: &Sources,
+    listen: &str,
+    tell: &mut dyn FnMut(&str),
+) -> Result<(), String> {
     let server = Server::http(listen).map_err(|e| format!("{listen}: {e}"))?;
     tell(&format!(
         "the hub listens on http://{}",
         server.server_addr()
     ));
     thread::scope(|scope| {
-        for _ in 0..HANDLERS {
-            scope.spawn(|| {
-                while let Ok(request) = server.recv() {
-                    respond(hub, request);
-                }
-            });
+        let handlers: Vec<_> = (0..HANDLERS)
+            .map(|_| {
+                scope.spawn(|| {
+                    while let Ok(request) = server.recv() {
+                        respond(hub, request);
+                    }
+                })
+            })
+            .collect();
+        let mut last = None;
+        while !handlers.iter().any(|handler| handler.is_finished()) {
+            let error = notify::notify(hub, sources, now()).err();
+            if let Some(error) = error.as_ref().filter(|_| error != last) {
+                tell(error);
+            }
+            last = error;
+            thread::sleep(sources.poll * REPORT_EVERY as u32);
         }
+        (0..HANDLERS).for_each(|_| server.unblock());
     });
     Err("the hub stopped listening".into())
 }

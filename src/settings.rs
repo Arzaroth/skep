@@ -16,6 +16,14 @@ use crate::{
 pub struct Settings {
     pub keep_free: KeepFree,
     pub kiln: Kiln,
+    pub hub: Hub,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Hub {
+    pub notify_url: Option<String>,
+    pub page_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]

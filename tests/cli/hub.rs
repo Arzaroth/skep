@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use skep::{
     agent::join,
     cli::{Cli, Outcome, run},
+    hub::{Hub, notify::notify},
     machine::{Sources, Space},
 };
 
@@ -240,6 +241,73 @@ fn the_tools_of_a_machine_are_reported_without_what_is_private() {
     let error = tools["Remuda"]["error"].as_str().unwrap();
     assert!(error.starts_with("cannot read it"), "{error}");
     assert_eq!(tools["Kiln"]["error"], Value::Null);
+}
+
+#[test]
+fn what_lasts_is_notified_once() {
+    let host = one_card();
+    assert!(
+        host.skep(&["hub", "notify"])
+            .unwrap_err()
+            .contains("notify_url")
+    );
+    host.script("bin/curl", "cat >> \"$0.sent\"");
+    let settings = "[hub]\nnotify_url = \"https://example.com/topic\"\n\
+                    page_url = \"https://hub.example.com\"\n";
+    fs::write(host.path().join("config.toml"), settings).unwrap();
+    let sent = || fs::read_to_string(host.path().join("bin/curl.sent")).unwrap_or_default();
+    assert_eq!(host.skep(&["hub", "notify"]).unwrap().text, "sent");
+    assert!(sent().contains("header = \"Click: https://hub.example.com\""));
+    fs::remove_file(host.path().join("bin/curl.sent")).unwrap();
+
+    host.skep(&["hub", "add", "tower"]).unwrap();
+    let folder = host.path().join("state/skep/hub");
+    let short = json!({"tower": {"at": 1000, "report": {"ram_free": 1, "ram_kept": 2}}});
+    fs::write(folder.join("seen.json"), short.to_string()).unwrap();
+    let sources = host.sources();
+    let hub = Hub::open(&folder).unwrap();
+    notify(&hub, &sources, 1000).unwrap();
+    assert_eq!(hub.attention(1050).unwrap()[0].since, 1000);
+    assert_eq!(sent(), "");
+
+    host.script("bin/curl", "echo offline >&2; exit 6");
+    let error = notify(&hub, &sources, 1060).unwrap_err();
+    assert_eq!(error, "cannot send a notification: offline");
+    host.script("bin/curl", "cat >> \"$0.sent\"");
+    notify(&hub, &sources, 1070).unwrap();
+    assert!(
+        sent().contains("Title: tower is short of memory"),
+        "{}",
+        sent()
+    );
+    assert!(sent().contains("Priority: high"));
+    let hub = Hub::open(&folder).unwrap();
+    notify(&hub, &sources, 1080).unwrap();
+    assert_eq!(sent().matches("Title").count(), 1);
+
+    notify(&hub, &sources, 1200).unwrap();
+    assert_eq!(
+        hub.attention(1200).unwrap()[0].title,
+        "tower stopped reporting"
+    );
+    notify(&hub, &sources, 1270).unwrap();
+    assert_eq!(sent().matches("Title").count(), 2);
+}
+
+#[test]
+fn a_mistake_in_the_settings_does_not_stop_the_hub() {
+    let host = one_card();
+    host.skep(&["hub", "password"]).unwrap();
+    fs::write(host.path().join("config.toml"), "[hub]\nnotify = 1\n").unwrap();
+    let (hears, _) = start(host.sources(), &["hub", "serve", "--listen", "127.0.0.1:0"]);
+    let wait = Duration::from_secs(10);
+    let told = hears.recv_timeout(wait).unwrap();
+    assert!(hears.recv_timeout(wait).unwrap().contains("config.toml"));
+    let hub = told.rsplit_once("//").unwrap().1;
+    assert_eq!(
+        ask(hub, "POST /api/login", "", &login("correct horse battery")).status,
+        200
+    );
 }
 
 #[test]

@@ -9,7 +9,7 @@ use crate::{
     bytes::Bytes,
     enter::{enter, follow, watch},
     holders::{self, holders},
-    hub::{Hub, folder, serve},
+    hub::{Hub, folder, notify::test, serve},
     machine::{Asked, Machine, Sources},
     room::{age, explain, left, threads},
     run::{Listed, Request, Start, list, now, start},
@@ -155,6 +155,8 @@ pub enum HubAction {
     Password,
     /// Let a machine report and print its token
     Add { name: String },
+    /// Send a test notification to `notify_url`
+    Notify,
     /// Refuse a machine from now on
     Remove { name: String },
 }
@@ -377,13 +379,17 @@ fn hub(
             if !hub.auth.has_password()? {
                 return Err("set a password first with `skep hub password`".into());
             }
-            serve(&hub, listen, tell)?;
+            serve(&hub, sources, listen, tell)?;
             Ok(silent(()))
         }
         HubAction::Password => {
             hub.auth
                 .set_password(&(sources.secret)("New password", Asked::Twice)?)?;
             Ok(said("the password is set".into()))
+        }
+        HubAction::Notify => {
+            test(sources)?;
+            Ok(said("sent".into()))
         }
         HubAction::Add { name } => Ok(said(hub.auth.add_machine(name)?)),
         HubAction::Remove { name } => {
