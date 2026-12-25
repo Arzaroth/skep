@@ -136,6 +136,23 @@ notify_url = "https://ntfy.example.com/skep"
 page_url = "https://skep.example.com"
 ```
 
+### Find what was said to an agent
+
+```console
+$ skep search parser "last row" --since 30d
+4d ago, Claude Code in ~/repos/app, 3 matches
+  you: Why does the [parser] drop the [last row]?
+  claude --resume 0f3c
+```
+
+It searches Claude Code and Codex sessions on this machine, with secrets hidden. The first
+search reads them all. To keep work and personal projects apart, name one side:
+
+```toml
+[search.apart]
+work = ["~/work"]
+```
+
 ### Compare how agents are set up
 
 ```console

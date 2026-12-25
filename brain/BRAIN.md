@@ -7,6 +7,7 @@
 - [How does a job run on another machine?](features/remote.md)
 - [What differs on a Mac?](features/mac.md)
 - [How do the agents of two machines differ?](features/setups.md)
+- [What was said to an agent before?](features/search.md)
 - [Which folders are worth cleaning?](features/storage.md)
 - [Which words do we use?](glossary.md)
 - [Why these rules?](decisions/README.md)

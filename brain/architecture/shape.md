@@ -14,7 +14,7 @@ One binary with three roles.
 | Subject | Owner | Read through |
 |---|---|---|
 | Queue, machines, storage, [agent setups](../features/setups.md) | skep | |
-| Transcripts (planned) | skep | |
+| [Search in transcripts](../features/search.md) | skep | what Claude Code and Codex write |
 | Accounts and routing | Remuda | `remuda list --json` |
 | Tokens and quota forecast | TokenGauge | `tokengauge --json` |
 | Local models | Kiln | `kiln list --json` |

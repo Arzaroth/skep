@@ -9,6 +9,8 @@
   without network by default.
 - `skep drift` and the page show how the instructions, settings and skills of the coding
   agents differ between machines. `skep hub baseline` chooses the machine to compare with.
+- `skep search` finds what was said to Claude Code and Codex on this machine, with secrets
+  hidden. Work and personal projects can be kept apart.
 - skep runs on Macs with Apple silicon, for local jobs and jobs from other machines. A
   job is killed when it goes over its RAM.
 - `skep storage` finds build output, packages and merged worktrees that take disk space.
