@@ -93,6 +93,7 @@ impl Host {
             meminfo: self.path().join("meminfo"),
             nvidia_smi: self.path().join("nvidia-smi"),
             systemd_run: "systemd-run".into(),
+            kiln: self.path().join("bin/kiln"),
             processes: self.path().join("proc"),
             cgroups: self.path().join("cgroup"),
             runtime: Some(self.path().join("run")),
@@ -904,4 +905,128 @@ fn the_binary_finds_its_folders_without_a_session() {
     let said = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2));
     assert!(said.contains(".config/skep/config.toml"), "{said}");
+}
+
+struct ModelServer {
+    host: Host,
+    group: std::path::PathBuf,
+}
+
+impl ModelServer {
+    fn new() -> Self {
+        let host = one_card();
+        host.ram_free(5);
+        let group = host.path().join("cgroup/user.slice/docker-ab12.scope");
+        fs::create_dir_all(&group).unwrap();
+        fs::write(group.join("memory.stat"), "anon 8589934592\nshmem 1024\n").unwrap();
+        fs::write(group.join("cgroup.procs"), "69\n70\n").unwrap();
+        fs::write(group.join("cpu.stat"), "usage_usec 5\n").unwrap();
+        for (pid, name, pages) in [(69, "tini", 1), (70, "strata-server", 900)] {
+            host.process(pid);
+            let folder = host.path().join(format!("proc/{pid}"));
+            fs::write(folder.join("comm"), format!("{name}\n")).unwrap();
+            fs::write(folder.join("statm"), format!("999 {pages} 0")).unwrap();
+        }
+        let models = r#"{"models":[
+            {"id":"ollama/small","runtime":"ollama","loaded":false},
+            {"id":"strata/big","runtime":"strata","loaded":true,"new":1}]}"#;
+        let free = "MemTotal: 67108864 kB\\nMemAvailable: 14680064 kB\\n";
+        host.script(
+            "bin/kiln",
+            &format!(
+                "cd {}\n[ \"$1\" = list ] && echo '{models}' && exit\n\
+                 echo \"$@\" >> asked; printf '{free}' > meminfo",
+                host.path().display()
+            ),
+        );
+        Self { host, group }
+    }
+
+    fn wait(&self, most: &str) -> (Vec<String>, bool) {
+        let mut said = Vec::new();
+        let args = ["--ram", "2G", "--max-wait", most, "--", "make"];
+        let ran = self.host.run(&args, &mut |line| said.push(line.to_owned()));
+        (said, ran.is_ok())
+    }
+}
+
+#[test]
+fn a_waiting_job_says_what_holds_the_memory_and_leaves_it_alone() {
+    let server = ModelServer::new();
+    let (said, ran) = server.wait("1s");
+    assert!(!ran);
+    assert_eq!(
+        said[1],
+        "RAM held outside skep: strata-server in a container 8 GiB"
+    );
+    assert_eq!(
+        said[2],
+        "strata/big is idle, holding 8 GiB of RAM. \
+         Its owner can free it with `kiln unload strata/big`"
+    );
+    assert_eq!(said.len(), 3, "{said:?}");
+    assert!(!server.host.path().join("asked").exists());
+
+    let text = server.host.skep(&["machine"]).unwrap().text;
+    assert!(
+        text.ends_with("\nHeld  strata-server in a container 8 GiB"),
+        "{text}"
+    );
+    let text = server.host.skep(&["machine", "--json"]).unwrap().text;
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(value["held"][0]["ram"], 8_589_935_616u64);
+}
+
+#[test]
+fn an_idle_model_is_unloaded_only_when_the_settings_allow_it() {
+    let server = ModelServer::new();
+    let setting = "[kiln]\nunload_idle_after = \"0s\"\n";
+    fs::write(server.host.path().join("config.toml"), setting).unwrap();
+    let (said, ran) = server.wait("1m");
+    assert!(ran, "{said:?}");
+    assert!(said.contains(&"unloading strata/big, which was idle".to_owned()));
+    let asked = fs::read_to_string(server.host.path().join("asked")).unwrap();
+    assert_eq!(asked, "unload strata/big\n");
+}
+
+#[test]
+fn a_model_at_work_stays_loaded() {
+    let server = ModelServer::new();
+    let setting = "[kiln]\nunload_idle_after = \"1h\"\n";
+    fs::write(server.host.path().join("config.toml"), setting).unwrap();
+    let (said, _) = server.wait("1s");
+    assert!(said[2].ends_with("It is unloaded soon"), "{said:?}");
+
+    server.host.queued("[]");
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let said = thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut usage: u64 = 0;
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                usage += 10_000_000;
+                let next = server.group.join("cpu.next");
+                fs::write(&next, format!("usage_usec {usage}\n")).unwrap();
+                fs::rename(&next, server.group.join("cpu.stat")).unwrap();
+            }
+        });
+        let (said, _) = server.wait("1s");
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        said
+    });
+    assert!(said.contains(&"strata/big is at work, holding 8 GiB of RAM".to_owned()));
+}
+
+#[test]
+fn a_failing_kiln_never_stops_a_job() {
+    let server = ModelServer::new();
+    server.host.script("bin/kiln", "echo broken >&2; exit 3");
+    let (said, _) = server.wait("1s");
+    assert_eq!(
+        said[2],
+        "cannot ask Kiln about its models: exit status: 3 broken"
+    );
+    assert_eq!(said.len(), 3);
+    server.host.script("bin/kiln", "echo '{'");
+    let (said, _) = server.wait("1s");
+    assert!(said[2].starts_with("cannot ask Kiln about its models: "));
 }

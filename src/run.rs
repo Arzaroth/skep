@@ -13,6 +13,7 @@ use serde::Serialize;
 use crate::{
     admission::{Amounts, shortfalls},
     bytes::Bytes,
+    kiln::Relief,
     machine::{CARD, INSIDE_JOB, Sources, disk_of, gpus, largest, memory, vram_by_process},
     queue::{Job, ram_used, started, update, vram_used},
     room::{Reason, Room, Used, explain, threads, verdict},
@@ -85,6 +86,8 @@ pub fn start(
         Ok(())
     })?;
 
+    let settings = settings(sources)?;
+    let mut relief = Relief::new(sources, &settings);
     let since = Instant::now();
     let mut told = Vec::new();
     loop {
@@ -110,6 +113,7 @@ pub fn start(
             tell(&format!("waiting for {reason}"));
             told = kinds;
         }
+        relief.look(&reasons, tell);
         thread::sleep(sources.poll);
     }
     tell(&format!(

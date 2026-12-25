@@ -1,4 +1,7 @@
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -109,11 +112,15 @@ pub fn group(sources: &Sources, job: &Job) -> Option<PathBuf> {
 }
 
 pub fn ram_used(sources: &Sources, job: &Job) -> Bytes {
-    let read = || {
-        let stat = fs::read_to_string(group(sources, job)?.join("memory.stat")).ok()?;
-        Some(Bytes(field(&stat, "anon ")?).plus(Bytes(field(&stat, "shmem ")?)))
-    };
-    read().unwrap_or_default()
+    let group = group(sources, job);
+    group
+        .and_then(|group| memory_of(&group))
+        .unwrap_or_default()
+}
+
+pub fn memory_of(group: &Path) -> Option<Bytes> {
+    let stat = fs::read_to_string(group.join("memory.stat")).ok()?;
+    Some(Bytes(field(&stat, "anon ")?).plus(Bytes(field(&stat, "shmem ")?)))
 }
 
 pub fn vram_used(sources: &Sources, job: &Job, processes: &[(u32, Bytes)]) -> Bytes {

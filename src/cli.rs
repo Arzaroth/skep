@@ -7,10 +7,11 @@ use crate::{
     admission::{Amounts, shortfalls},
     bytes::Bytes,
     enter::{enter, follow, watch},
+    holders::{self, holders},
     machine::{Machine, Sources},
     room::{age, explain, left, threads},
     run::{Listed, Request, Start, list, now, start},
-    settings::{Reservation, kept, reservation, reserve},
+    settings::{Reservation, duration, kept, reservation, reserve},
     sizes::{Size, known, runs},
 };
 
@@ -138,10 +139,14 @@ pub fn run(cli: &Cli, sources: &Sources, tell: &mut dyn FnMut(&str)) -> Result<O
             let text = if *json {
                 let mut value = json!(machine);
                 value["reserved"] = json!(reserved);
+                value["held"] = json!(holders(sources));
                 value.to_string()
             } else {
                 let reserved = reserved.map(|kept| format!("\nKept  {}", owned(&kept)));
-                describe(&machine) + &reserved.unwrap_or_default()
+                let holders = holders(sources);
+                let held = (!holders.is_empty())
+                    .then(|| format!("\nHeld  {}", holders::describe(&holders)));
+                describe(&machine) + &reserved.unwrap_or_default() + &held.unwrap_or_default()
             };
             Ok(Outcome::Reply { text, code: 0 })
         }
@@ -315,17 +320,6 @@ fn usual(size: &Size, now: u64) -> String {
         runs(size.runs.len()),
         size.suggestion().as_option()
     )
-}
-
-fn duration(text: &str) -> Result<Duration, String> {
-    let units = [('s', 1), ('m', 60), ('h', 3600)];
-    units
-        .iter()
-        .find_map(|(unit, seconds)| {
-            let count: u64 = text.strip_suffix(*unit)?.parse().ok()?;
-            count.checked_mul(*seconds).map(Duration::from_secs)
-        })
-        .ok_or_else(|| format!("`{text}` is not a duration, write it like 90s, 30m or 2h"))
 }
 
 fn line(listed: &Listed, now: u64) -> String {

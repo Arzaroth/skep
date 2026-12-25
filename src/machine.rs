@@ -38,6 +38,7 @@ pub struct Sources {
     pub meminfo: PathBuf,
     pub nvidia_smi: PathBuf,
     pub systemd_run: PathBuf,
+    pub kiln: PathBuf,
     pub processes: PathBuf,
     pub cgroups: PathBuf,
     pub runtime: Option<PathBuf>,
@@ -65,6 +66,7 @@ impl Default for Sources {
             meminfo: "/proc/meminfo".into(),
             nvidia_smi: "nvidia-smi".into(),
             systemd_run: "systemd-run".into(),
+            kiln: "kiln".into(),
             processes: "/proc".into(),
             cgroups: "/sys/fs/cgroup".into(),
             runtime: env::var_os("XDG_RUNTIME_DIR")
@@ -136,6 +138,18 @@ pub fn disk_of(sources: &Sources, folder: &Path) -> Result<Disk, String> {
         .filter(|mount| folder.starts_with(&mount.folder))
         .max_by_key(|mount| mount.folder.components().count())
         .ok_or_else(|| format!("{}: no disk holds it", folder.display()))
+}
+
+pub fn ram_folders(sources: &Sources) -> Vec<(PathBuf, Bytes)> {
+    let text = fs::read_to_string(&sources.mounts).unwrap_or_default();
+    let in_ram = text.lines().filter(|line| line.contains(" - tmpfs "));
+    in_ram
+        .filter_map(parse_mount)
+        .filter_map(|mount| {
+            let space = (sources.space)(&mount.folder).ok()?;
+            Some((mount.folder, space.total.minus(space.free)))
+        })
+        .collect()
 }
 
 fn parse_mount(line: &str) -> Option<Disk> {

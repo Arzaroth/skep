@@ -2,6 +2,8 @@ pub mod admission;
 pub mod bytes;
 pub mod cli;
 pub mod enter;
+pub mod holders;
+pub mod kiln;
 pub mod machine;
 pub mod queue;
 pub mod room;

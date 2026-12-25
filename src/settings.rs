@@ -1,4 +1,4 @@
-use std::{fs, io::ErrorKind, str::FromStr};
+use std::{fs, io::ErrorKind, str::FromStr, time::Duration};
 
 use serde::{Deserialize, Deserializer, Serialize, de::Error};
 
@@ -15,6 +15,14 @@ use crate::{
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     pub keep_free: KeepFree,
+    pub kiln: Kiln,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Kiln {
+    #[serde(deserialize_with = "time")]
+    pub unload_idle_after: Option<Duration>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -40,6 +48,22 @@ impl Default for KeepFree {
 
 fn size<'de, D: Deserializer<'de>>(from: D) -> Result<Bytes, D::Error> {
     Bytes::from_str(&String::deserialize(from)?).map_err(D::Error::custom)
+}
+
+fn time<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Duration>, D::Error> {
+    let time = duration(&String::deserialize(from)?);
+    time.map(Some).map_err(D::Error::custom)
+}
+
+pub fn duration(text: &str) -> Result<Duration, String> {
+    let units = [('s', 1), ('m', 60), ('h', 3600)];
+    units
+        .iter()
+        .find_map(|(unit, seconds)| {
+            let count: u64 = text.strip_suffix(*unit)?.parse().ok()?;
+            count.checked_mul(*seconds).map(Duration::from_secs)
+        })
+        .ok_or_else(|| format!("`{text}` is not a duration, write it like 90s, 30m or 2h"))
 }
 
 pub fn settings(sources: &Sources) -> Result<Settings, String> {
