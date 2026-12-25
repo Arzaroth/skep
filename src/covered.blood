@@ -41,7 +41,7 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.o
     skep.checks.a_folder_is_told_from_its_neighbours_and_a_server_from_its_url()
     skep.checks.a_date_is_read_as_seconds()
     skep.checks.the_machine_with_the_most_room_is_chosen()
-    for number in 0..82 {
+    for number in 0..83 {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         match number {
@@ -127,6 +127,7 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.o
             79 => skep.checks.a_job_goes_from_one_machine_to_another(tmp)?,
             80 => skep.checks.a_job_ends_when_a_side_goes_silent(tmp)?,
             81 => skep.checks.a_hub_that_cannot_keep_a_job_says_so(tmp)?,
+            82 => skep.checks.an_update_replaces_the_program_only_with_what_was_published(tmp)?,
             _ => assert false,
         }
     }

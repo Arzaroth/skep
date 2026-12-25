@@ -1,0 +1,80 @@
+namespace skep.update
+
+const LATEST: str = "https://api.github.com/repos/Arzaroth/skep/releases/latest";
+const FILES: str = "https://github.com/Arzaroth/skep/releases/download";
+
+@derive(std.Json)
+struct Release { tag_name: str }
+
+fn no(why: str) -> skep.run.Refused { skep.run.Refused { why: why.clone() } }
+
+/// The newest version, when it is newer than this one.
+pub fn newer(sources: skep.Sources) -> Option<str> needs { std.sys.Process } fails { skep.run.Refused } {
+    let text = fetch(sources, ["-fsSL", "--max-time", "20", LATEST])?
+    let release = std.json.decode<Release>(text) catch { std.json.Bad { .. } => fail no("${LATEST}: this names no release") }
+    let version = release.tag_name
+    while version.starts_with("v") { version = version[1..version.len].clone() }
+    let .Some(offered) = number(version) else { fail no("cannot read version `${version}`") }
+    let .Some(own) = number(skep.cli.version()) else { fail no("cannot read version `${skep.cli.version()}`") }
+    for index in 0u64..3 { if offered[index] != own[index] { return if offered[index] > own[index] { .Some(version) } else { .None } } }
+    .None
+}
+
+fn number(version: str) -> Option<std.Vec<u64>> {
+    let parts = std.Vec.new<u64>()
+    for part in std.text.split(version, ".") { parts.push(std.num.parse_u64(part) catch { _ => return .None }) }
+    if parts.len() == 3 { .Some(parts) } else { .None }
+}
+
+/// Replaces this program, once what came matches the checksum that was published with it.
+pub fn update(sources: skep.Sources, version: str) needs { std.sys.Fs, std.sys.Process, skep.enter.LibcThreads } fails { skep.run.Refused } {
+    let program = std.sys.Fs.resolve(sources.program) catch { std.sys.IoError { kind, path } => fail no("${path}: ${kind}") }
+    let next = "${program}.next"
+    replace(sources, version, program, next) catch {
+        skep.run.Refused { why } => {
+            std.sys.Fs.remove(next) ?? ()
+            fail no(why)
+        },
+    }
+}
+
+fn replace(sources: skep.Sources, version: str, program: str, next: str) needs { std.sys.Fs, std.sys.Process, skep.enter.LibcThreads } fails { skep.run.Refused } {
+    let .Some(cpu) = std.os.host_arch_raw() else { fail no("there is no skep for this processor") }
+    let asset = if cpu == .Aarch64 { "skep-linux-aarch64" } else { "skep-linux-x86_64" }
+    let sums = fetch(sources, ["-fsSL", "--max-time", "20", "${FILES}/v${version}/SHA256SUMS"])?
+    let wanted: Option<str> = .None
+    for line in std.text.lines(sums) {
+        if skep.project.halves(line, "  ") is .Some(two) { if two.after == asset && wanted is .None { wanted = .Some(two.before.clone()) } }
+    }
+    let .Some(wanted) = wanted else { fail no("version ${version} has no ${asset}") }
+    let _ = fetch(sources, ["-fsSL", "--max-time", "300", "${FILES}/v${version}/${asset}", "-o", next.clone()])?
+    try {
+        let bytes = std.bytes.Bytes.new()
+        std.sys.Fs.read_into(next, mut bytes)?
+        let hash = std.crypto.Sha256.new()
+        hash.update(bytes.view_of())
+        if std.enc.hex_str(hash.finish()) != wanted { fail no("${asset} does not match its checksum, nothing was changed") }
+        provide { std.mem.Arena } { let _ = skep.enter.LibcThreads.chmod(std.ffi.CStr.from_str(next)?, 493)? }
+        std.sys.Fs.rename(next, program)?
+    } catch {
+        skep.run.Refused { why } => fail no(why),
+        std.sys.IoError { kind, path } => fail no("${path}: ${kind}"),
+        std.os.Errno { code } => fail no("${next}: it cannot be made a program (error ${code})"),
+        std.Malformed { .. } => fail no("${next}: it is not a path"),
+    }
+}
+
+fn fetch(sources: skep.Sources, words: [str]) -> str needs { std.sys.Process } fails { skep.run.Refused } {
+    let answer = skep.tools.ask(sources.curl, words, 310000000000) catch { skep.tools.NoAnswer { why } => fail no("${sources.curl}: ${why}") }
+    let .Some(text) = answer else { fail no("${sources.curl}: it cannot be found") }
+    text
+}
+
+/// What `skep --update` and `skep --check-update` answer.
+pub fn renew(sources: skep.Sources, is_wanted: bool) -> str needs { std.sys.Fs, std.sys.Process, skep.enter.LibcThreads } fails { skep.run.Refused } {
+    let own = skep.cli.version()
+    let .Some(version) = newer(sources)? else { return "skep ${own} is the newest version" }
+    if !is_wanted { return "skep ${version} is available, `skep --update` installs it over ${own}" }
+    update(sources, version)?
+    "updated from ${own} to ${version}"
+}

@@ -1,0 +1,37 @@
+namespace skep.checks
+
+const NEW: str = "7aa7a5359173d05b63cfd682e3c38487f3cb4f7f1d60659fe59fab1505977d4c";
+
+/// A made-up place of releases that offers this version, with this checksum.
+fn publishes(tmp: std.r#test.TempDir, version: str, sum: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    script(tmp, "bin/curl", "case $$* in *latest) echo '{\"tag_name\":\"v${version}\"}' ;; */v${version}/SHA256SUMS) printf '%s\\n' '${sum}  skep-linux-x86_64' '${sum}  skep-linux-aarch64' ;;\n*/v${version}/skep-linux-*) for file; do :; done; echo new > \"$$file\" ;; *) exit 22 ;; esac")?
+}
+
+fn renewed(sources: skep.Sources, is_wanted: bool) -> str needs { std.sys.Host, skep.enter.LibcThreads } {
+    try { skep.update.renew(sources, is_wanted)? } catch { skep.run.Refused { why } => why }
+}
+
+pub fn an_update_replaces_the_program_only_with_what_was_published(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads } fails { std.sys.IoError } {
+    let own = skep.cli.version()
+    script(tmp, "skep", "echo old")?
+    let sources = skep.Sources { program: "${tmp.path()}/skep", ..host(tmp)? }
+    for version in [own.clone(), "0.0.9"] {
+        publishes(tmp, version, NEW)?
+        assert renewed(sources, true) == "skep ${own} is the newest version"
+    }
+    publishes(tmp, "99.10.0", "0000")?
+    assert renewed(sources, false) == "skep 99.10.0 is available, `skep --update` installs it over ${own}"
+    assert renewed(sources, true).contains("does not match its checksum")
+    assert text_of(tmp, "skep").contains("old") && !std.sys.Fs.exists("${tmp.path()}/skep.next")?
+    publishes(tmp, "99.10.0", NEW)?
+    assert renewed(sources, true) == "updated from ${own} to 99.10.0" && text_of(tmp, "skep") == "new\n"
+    assert std.sys.Fs.stat("${tmp.path()}/skep")?.mode % 512 == 493
+    publishes(tmp, "next", NEW)?
+    assert renewed(sources, true) == "cannot read version `next`"
+    script(tmp, "bin/curl", "echo '{\"tag_name\":\"v99.0.0\"}'")?
+    assert renewed(sources, true).starts_with("version 99.0.0 has no skep-linux-")
+    script(tmp, "bin/curl", "echo offline >&2; exit 6")?
+    assert renewed(sources, true).ends_with("exit status: 6 offline")
+    std.sys.Fs.remove("${tmp.path()}/bin/curl")?
+    assert renewed(sources, true).ends_with("it cannot be found")
+}

@@ -38,7 +38,10 @@ pub fn run(words: std.Vec<str>) -> u8 needs { std.sys.Host, skep.machine.Disks, 
     let sources = here()
     let is_inner = words.len() > 0 && words[0].starts_with("__")
     let outcome = try {
-        if is_inner { inner(words, sources)? } else {
+        if is_inner { inner(words, sources)? } else if words.len() == 1 && (words[0] == "--update" || words[0] == "--check-update") {
+            let text = skep.update.renew(sources, words[0] == "--update") catch { skep.run.Refused { why } => fail skep.cli.Failure { text: why, code: 2 } }
+            skep.cli.Outcome.Reply { text, code: 0 }
+        } else {
             let action = skep.cli.parse(words) catch { usage => return cli.report(usage) }
             skep.cli.act(action, sources)?
         }

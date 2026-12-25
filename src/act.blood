@@ -3,7 +3,7 @@ namespace skep.cli
 /// What a command line asks for. A command to run has to come after `--`, so that an option meant
 /// for it is never taken by skep.
 pub fn parse(args: std.Vec<str>) -> Action fails { cli.Usage } {
-    let action = cli.parse_versioned<Action>("skep", version(), args)?
+    let action = cli.parse_versioned<Action>("skep", "skep ${version()}", args)?
     if action is .Run(run) {
         let after = 0u64
         for index in 0..args.len() { if args[index] == "--" { after = args.len() - index - 1; break } }
