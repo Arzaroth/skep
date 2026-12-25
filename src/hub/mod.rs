@@ -3,6 +3,7 @@ pub mod auth;
 pub mod history;
 
 use std::{
+    borrow::Cow,
     collections::BTreeMap,
     io::Read,
     path::{Path, PathBuf},
@@ -54,16 +55,25 @@ pub struct Ask {
 pub struct Answer {
     pub status: u16,
     pub kind: &'static str,
-    pub body: String,
+    pub body: Cow<'static, [u8]>,
     pub cookie: Option<String>,
 }
 
 impl Answer {
+    fn file(kind: &'static str, body: &'static [u8]) -> Self {
+        Self {
+            status: 200,
+            kind,
+            body: Cow::Borrowed(body),
+            cookie: None,
+        }
+    }
+
     fn json(status: u16, value: &Value) -> Self {
         Self {
             status,
             kind: "application/json",
-            body: value.to_string(),
+            body: Cow::Owned(value.to_string().into_bytes()),
             cookie: None,
         }
     }
@@ -119,6 +129,7 @@ impl Hub {
             }
             ("GET", "/api/state") => self.state(now()),
             ("GET", "/api/history") => self.past(&ask.query, now()),
+            ("GET", path) => Ok(page(path)),
             _ => Ok(Answer::refused(404, "there is nothing here")),
         }
     }
@@ -227,6 +238,20 @@ impl Hub {
     }
 }
 
+fn page(path: &str) -> Answer {
+    match path {
+        "/" => Answer::file("text/html", include_bytes!("page/index.html")),
+        "/app.js" => Answer::file("text/javascript", include_bytes!("page/app.js")),
+        "/comb.js" => Answer::file("text/javascript", include_bytes!("page/comb.js")),
+        "/app.css" => Answer::file("text/css", include_bytes!("page/app.css")),
+        "/icon.svg" => Answer::file("image/svg+xml", include_bytes!("../../icon.svg")),
+        "/familjen-grotesk.woff2" => {
+            Answer::file("font/woff2", include_bytes!("page/familjen-grotesk.woff2"))
+        }
+        _ => Answer::refused(404, "there is nothing here"),
+    }
+}
+
 fn cookie(session: &str, seconds: u64) -> String {
     format!("{COOKIE}={session}; Path=/; HttpOnly; SameSite=Strict; Max-Age={seconds}")
 }
@@ -255,7 +280,7 @@ pub fn respond(hub: &Hub, mut request: Request) {
         |status| Answer::refused(status, "cannot read this request"),
         |ask| hub.answer(&ask),
     );
-    let mut response = Response::from_string(answer.body).with_status_code(answer.status);
+    let mut response = Response::from_data(answer.body).with_status_code(answer.status);
     let headers = [
         ("Content-Type", answer.kind),
         ("Cache-Control", "no-store"),

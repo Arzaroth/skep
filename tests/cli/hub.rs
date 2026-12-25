@@ -246,6 +246,37 @@ fn a_machine_that_cannot_be_read_says_so() {
 }
 
 #[test]
+fn the_page_comes_with_all_it_needs() {
+    let hub = hub(&one_card());
+    let load = |path: &str| {
+        let mut stream = TcpStream::connect(&hub).unwrap();
+        let request = format!("GET {path} HTTP/1.1\r\nHost: hub\r\nConnection: close\r\n\r\n");
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).unwrap();
+        String::from_utf8_lossy(&answer).into_owned()
+    };
+    let kinds = [
+        ("/app.js", "text/javascript"),
+        ("/comb.js", "text/javascript"),
+        ("/app.css", "text/css"),
+        ("/icon.svg", "image/svg+xml"),
+        ("/familjen-grotesk.woff2", "font/woff2"),
+    ];
+    let sources = ["/", "/app.js", "/app.css"].map(load).concat();
+    for (path, kind) in kinds {
+        let answer = load(path);
+        assert!(answer.starts_with("HTTP/1.1 200"), "{path}");
+        assert!(answer.contains(&format!("Content-Type: {kind}")), "{path}");
+        assert!(
+            sources.contains(&format!("\"{path}\"")),
+            "{path} is not used"
+        );
+    }
+    assert!(!sources.contains("innerHTML"));
+}
+
+#[test]
 fn nothing_is_shown_before_a_login() {
     let server = one_card();
     let error = server.skep(&["hub", "serve"]).unwrap_err();
