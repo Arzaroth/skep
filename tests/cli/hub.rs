@@ -393,7 +393,16 @@ fn the_page_comes_with_all_it_needs() {
         assert!(answer.contains(&format!("Content-Type: {kind}")), "{path}");
         assert!(sources.contains(path), "{path} is not used");
     }
-    for view in ["/quotas", "/models", "/setups", "/machines/a%20b"] {
+    for view in [
+        "/machines",
+        "/jobs",
+        "/storage",
+        "/quotas",
+        "/models",
+        "/agents",
+        "/setups",
+        "/machines/a%20b",
+    ] {
         assert_eq!(load(view), load("/"), "{view}");
     }
     for nowhere in ["/nothing", "/machines/", "/machines/a/b", "/app.map"] {

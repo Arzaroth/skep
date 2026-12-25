@@ -418,9 +418,20 @@ fn page(path: &str) -> Answer {
     }
 }
 
+const VIEWS: [&str; 7] = [
+    "/machines",
+    "/jobs",
+    "/storage",
+    "/quotas",
+    "/models",
+    "/agents",
+    "/setups",
+];
+
 fn is_view(path: &str) -> bool {
     let machine = path.strip_prefix("/machines/");
-    matches!(path, "/" | "/quotas" | "/models" | "/setups")
+    path == "/"
+        || VIEWS.contains(&path)
         || machine.is_some_and(|name| !name.is_empty() && !name.contains('/'))
 }
 
