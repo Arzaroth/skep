@@ -22,6 +22,10 @@ projects the machine takes jobs of. How its [agents are set up](setups.md) is se
 when it changes. A machine that cannot be read
 reports why instead.
 
+A token made with `skep hub add <name> --only-reports` suits a machine that others
+control. It sends reports and its own setup. The hub refuses it the comparison with the
+baseline and all jobs, to send or to take. Its figures are only as honest as its owner.
+
 ## Page
 
 `/` opens on what needs attention, then shows each machine. Its RAM is a honeycomb:

@@ -103,7 +103,10 @@ skep agent                             # reports every 10 seconds
 ```
 
 The hub speaks plain HTTP, so keep it on a private network or put a proxy with TLS in
-front. To keep either one running, save this as `~/.config/systemd/user/skep-agent.service`
+front. Add a machine that somebody else controls with `--only-reports`: its token can
+neither read about the others nor send them jobs.
+
+To keep either one running, save this as `~/.config/systemd/user/skep-agent.service`
 and run `systemctl --user enable --now skep-agent`. For the hub, change the command.
 
 ```ini
