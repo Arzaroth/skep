@@ -36,9 +36,34 @@ project is searched.
 
 A project is the folder its session started in.
 
+## Projects left out
+
+```toml
+[search]
+exclude = ["git.example.com", "~/clients"]
+keep = ["~/repos/old"]
+```
+
+`exclude` takes git servers and folders. Nothing said in a project of such a server is
+written to the index. This goes by the folder of each message, so a session that moves
+between projects is there in part.
+
+- The server is the host name in any remote of the repository around the folder, as
+  `git remote -v` prints it. An alias from the SSH settings has to be named too. A folder
+  that is in no repository is searched, even when it holds repositories of that server:
+  name it as a folder.
+- The remote that Codex writes in a session counts as well.
+- For a folder that is gone, the project it was a worktree of answers: `app` for
+  `app.worktrees/fix` and `app.fix`, or the repository around it.
+- When nothing tells the server, the messages are left out and every search says how many
+  sessions that touches. `keep` names folders to search in that case.
+
+A change of these settings makes the next search read every transcript again.
+
 ## Sources
 
 - [src/transcripts.rs](../../src/transcripts.rs) `find`, `read`, `NOT_SAID`
+- [src/places.rs](../../src/places.rs) `Places`, `remotes`, `stood_for`
 - [src/search.rs](../../src/search.rs) `search`, `update`, `space_of`
 - [src/settings.rs](../../src/settings.rs) `Search`
 - [tests/cli/search.rs](../../tests/cli/search.rs)

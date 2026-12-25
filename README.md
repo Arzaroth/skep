@@ -153,6 +153,13 @@ search reads them all. To keep work and personal projects apart, name one side:
 work = ["~/work"]
 ```
 
+To leave projects out of the index altogether, name their git server or a folder:
+
+```toml
+[search]
+exclude = ["git.example.com", "~/clients"]
+```
+
 ### Compare how agents are set up
 
 ```console

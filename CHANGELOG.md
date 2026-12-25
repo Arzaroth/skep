@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `[search] exclude` leaves projects out of the search by the git server they use, like
+  `git.example.com`, or by folder. Nothing said there is written to the index.
+
 ## 0.2.0 - 2026-12-25
 
 - `skep run --on <machine>` runs a job on another machine of the hub, with the project as
