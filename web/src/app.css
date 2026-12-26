@@ -133,6 +133,10 @@ p a {
   scrollbar-width: none;
 }
 
+.bar nav div {
+  display: contents;
+}
+
 .bar nav a {
   display: flex;
   flex: none;
@@ -1283,7 +1287,106 @@ summary {
   font-size: 0.93rem;
 }
 
-@media (max-width: 62rem) {
+.picks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.events {
+  margin-top: 0.6rem;
+}
+
+.events li {
+  display: grid;
+  grid-template-columns: 3rem 1.15rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.15rem 0.85rem;
+  padding-block: 0.8rem;
+  border-top: 1px solid var(--edge);
+}
+
+.events :is(time, p span, .icon) {
+  color: var(--soft);
+}
+
+.events p {
+  overflow-wrap: anywhere;
+}
+
+.events strong {
+  font-weight: 550;
+}
+
+.events p span {
+  margin-inline-start: 0.55rem;
+}
+
+.events .killed .icon {
+  color: var(--alarm);
+}
+
+.events .alert .icon {
+  color: var(--honey-ink);
+}
+
+@media (width >= 70rem) {
+  #app:has(> .bar) {
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr);
+    align-items: start;
+  }
+
+  main {
+    width: 100%;
+  }
+
+  .bar {
+    height: 100vh;
+    overflow-y: auto;
+    border-right: 1px solid var(--edge);
+    border-bottom: 0;
+  }
+
+  .bar > div {
+    flex-direction: column;
+    gap: 1.6rem;
+    min-height: 100%;
+    padding: 1.6rem 0.8rem 1.2rem;
+  }
+
+  .bar .name {
+    padding-left: 0.7rem;
+  }
+
+  .bar nav,
+  .bar nav div {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .bar nav {
+    gap: 1.4rem;
+  }
+
+  .bar nav a {
+    gap: 0.75rem;
+    border-radius: 0.5rem;
+    padding: 0.42rem 0.7rem;
+  }
+
+  .bar nav a[aria-current="page"] {
+    background: var(--raised);
+    box-shadow: inset 2px 0 var(--honey);
+  }
+
+  .bar button {
+    align-self: flex-start;
+  }
+}
+
+@media (width < 70rem) {
   .bar > div {
     flex-wrap: wrap;
     gap: 0 1rem;
@@ -1303,7 +1406,9 @@ summary {
   .bar nav a {
     padding-block: 0.6rem;
   }
+}
 
+@media (max-width: 62rem) {
   .pair,
   .trio,
   .machine .now {
@@ -1312,6 +1417,22 @@ summary {
 }
 
 @media (max-width: 44rem) {
+  .events li {
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: 0.25rem 0.5rem;
+    align-items: baseline;
+  }
+
+  .events .who {
+    grid-column: 3;
+    font-size: 0.9rem;
+  }
+
+  .events p span {
+    display: block;
+    margin-inline-start: 0;
+  }
+
   .head {
     min-height: 0;
     padding-block: 1.5rem;

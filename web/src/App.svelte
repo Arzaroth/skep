@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { past } from "./lib/activity.svelte.ts";
   import { hub } from "./lib/hub.svelte.ts";
-  import { PAGES, type Page } from "./lib/route.ts";
+  import { GROUPS, PAGES, type Page } from "./lib/route.ts";
   import { router } from "./lib/router.svelte.ts";
   import { finder } from "./lib/search.svelte.ts";
   import Icon from "./parts/Icon.svelte";
+  import Activity from "./views/Activity.svelte";
   import Agents from "./views/Agents.svelte";
   import Jobs from "./views/Jobs.svelte";
   import Login from "./views/Login.svelte";
@@ -16,8 +18,6 @@
   import Storage from "./views/Storage.svelte";
   import Tokens from "./views/Tokens.svelte";
 
-  const pages = Object.entries(PAGES) as [Page, string][];
-
   const route = $derived(router.route);
   const machines = $derived(hub.state?.machines ?? []);
   const machine = $derived(route.view === "machine" ? machines.find(({ name }) => name === route.name) : undefined);
@@ -25,7 +25,9 @@
     route.view === "machine" ? route.name : route.view in PAGES ? PAGES[route.view as Page] : undefined,
   );
   $effect(() => {
-    if (hub.isOut) finder.forget();
+    if (!hub.isOut) return;
+    finder.forget();
+    past.forget();
   });
 
   const isOn = (page: Page) => route.view === page || (page === "machines" && route.view === "machine");
@@ -44,9 +46,15 @@
     <div>
       <a class="name" href="/"><img src="/icon.svg" alt="" width="28" height="28" />skep</a>
       <nav aria-label="Pages">
-        <a href="/" aria-current={route.view === "overview" ? "page" : undefined}><Icon name="overview" />Overview</a>
-        {#each pages as [page, name] (page)}
-          <a href="/{page}" aria-current={isOn(page) ? "page" : undefined}><Icon name={page} />{name}</a>
+        {#each GROUPS as pages, index}
+          <div>
+            {#if index === 0}
+              <a href="/" aria-current={route.view === "overview" ? "page" : undefined}><Icon name="overview" />Overview</a>
+            {/if}
+            {#each pages as page (page)}
+              <a href="/{page}" aria-current={isOn(page) ? "page" : undefined}><Icon name={page} />{PAGES[page]}</a>
+            {/each}
+          </div>
         {/each}
       </nav>
       <button class="quiet" onclick={() => hub.logOut()}>Log out</button>
@@ -66,6 +74,8 @@
       <Storage {machines} />
     {:else if route.view === "search"}
       <Search />
+    {:else if route.view === "activity"}
+      <Activity {machines} />
     {:else if route.view === "tokens"}
       <Tokens {machines} />
     {:else if route.view === "quotas"}

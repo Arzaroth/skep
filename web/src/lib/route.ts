@@ -7,8 +7,10 @@ export const PAGES = {
   models: "Models",
   agents: "Agents",
   search: "Search",
+  activity: "Activity",
 } as const;
 export type Page = keyof typeof PAGES;
+export const GROUPS: Page[][] = [["machines", "jobs", "storage"], ["tokens", "quotas", "models", "agents"], ["search", "activity"]];
 
 export type Route = { view: "overview" | "nowhere" | Page } | { view: "machine"; name: string };
 
