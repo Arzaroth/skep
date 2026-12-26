@@ -8,13 +8,13 @@
 
 **When** 2026-12-23
 
-**What** A version bump edits Cargo.toml, Cargo.lock and the version in `src/act.blood`. The release commit cites this record.
+**What** A version bump edits the version in `src/act.blood`. The release commit cites this record.
 
 **Why** A bump changes no rule, yet the branch check asks for a reason for each file.
 
 **Where** `src/act.blood`, `.claude/skills/release/SKILL.md`
 
-**Tests** `.repo/decisions.py` rejects a release commit whose files no record explains. `src/cli_checks.blood` compares the version each program says with Cargo.toml.
+**Tests** `.repo/decisions.py` rejects a release commit whose files no record explains. `.github/workflows/release.yml` compares the version each program says with the tag.
 
 **Evidence** The release section of the shared decision guide.
 

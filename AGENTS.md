@@ -9,8 +9,6 @@ changing a rule and record new ones in the
 
 - A reading that fails is an error. Never report a machine as free because
   something could not be read.
-- Releases ship the Blood version. Make a change of behaviour in both it and the
-  Rust one.
 - skep owns the queue and what it reads from the machine. Accounts belong to
   Remuda, token counts to TokenGauge and local models to Kiln. Read them, never
   copy their logic.
@@ -20,8 +18,8 @@ changing a rule and record new ones in the
 
 ## Work
 
-- `mise run check` while editing, `mise x -- .repo/test` for tests and the 98%
-  line coverage floor, `mise x -- .repo/blood` for the Blood sources,
+- `mise run check` while editing, `mise x -- .repo/test` for tests,
+  `mise x -- .repo/blood` for the static program and the 98% line coverage floor,
   `BASE_REF=origin/master mise run gate` on committed work,
   `mise run audit` for the full history.
 - GitHub `Arzaroth/skep` is the source of truth. Forgejo pulls a read-only copy.

@@ -4,7 +4,7 @@
 
 **Status** active
 
-**Who** The maintainer asked for the whole roadmap, which lists a first release with ready-made binaries and `skep --update`, like Remuda and TokenGauge. The agent chose the targets, the checks and curl. The maintainer decided on 2026-12-25 to ship the [Blood version](DEC-20261225-a090fc-blood-port.md).
+**Who** The maintainer asked for the whole roadmap, which lists a first release with ready-made binaries and `skep --update`, like Remuda and TokenGauge. The agent chose the targets, the checks and curl. The maintainer decided on 2026-12-25 to ship the [Blood version](DEC-20261226-00a772-blood-only.md).
 
 **When** 2026-12-25
 

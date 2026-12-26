@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer asked for skep to be rewritten in Blood on 2026-12-25. The agent chose the order, the file names and how both versions are compared. On the same day the maintainer decided that releases ship the Blood version, against the advice of the agent to wait.
 
