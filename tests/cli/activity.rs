@@ -154,10 +154,11 @@ fn the_logs_of_a_machine_are_read_without_addresses() {
         ] })
     );
 
-    host.script("bin/remuda", "echo 'no store' >&2; exit 3");
+    host.script("bin/remuda", "echo 'no store me@example.com' >&2; exit 3");
     host.script("bin/journalctl", "echo '{}'");
     let answer = answers(&address, &session, request);
     let notes = answer["tower"]["value"]["notes"].to_string();
+    assert!(!notes.contains("example.com"));
     assert!(
         notes.contains("the log of Remuda: exit status: 3 no store"),
         "{notes}"

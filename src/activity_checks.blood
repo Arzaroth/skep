@@ -15,12 +15,13 @@ pub fn what_happened_is_kept_once_and_shown_newest_first(tmp: std.r#test.TempDir
         assert call(port, "GET /api/activity").status == "401"
         let session = logged_in(port)
         let old = a_run(now - 90000, "make", false)
-        let both = "{\"version\":\"0.6.0\",\"ended\":[${a_run(now - 60, "cargo", true)},${old}]}"
+        let future = a_run(now + 600, "late", false)
+        let both = "{\"version\":\"0.6.0\",\"ended\":[${a_run(now - 60, "cargo", true)},${old},${future}]}"
         for body in ["{\"version\":\"0.5.0\",\"ended\":[${old}]}", "{\"version\":\"0.5.0\",\"error\":\"gone\"}", both.clone(), both] { assert call(port, "POST /api/report", bearer(tower), body).status == "200" }
         for body in ["{\"Codex\":{\"a\":{\"text\":\"1\"},\"gone\":{}}}", "{\"Codex\":{\"a\":{\"text\":\"1\"},\"gone\":{}}}", "{\"Codex\":{\"a\":{\"text\":\"2\"}},\"Pi\":{\"b\":{}}}"] { assert call(port, "POST /api/setup", bearer(tower), body).status == "200" }
         let today = call(port, "GET /api/activity", session).body
         assert std.text.split(today, "\"title\"").len() == 4 && today.contains("\"left_out\":0")
-        assert today.contains("cargo was killed for its memory") && today.contains("3 GiB of 4 GiB used in 5m") && today.contains("0.5.0 to 0.6.0") && today.contains("Codex: 2, Pi: 1")
+        assert today.contains("\"kind\":\"killed\"") && today.contains("cargo was killed for its memory") && today.contains("3 GiB of 4 GiB used in 5m") && today.contains("0.5.0 to 0.6.0") && today.contains("Codex: 2, Pi: 1")
         let all = call(port, "GET /api/activity?days=2", session).body
         assert std.text.split(all, "\"title\"").len() == 5 && all.contains("make ended")
         skep.auth.remove_machine(folder, "tower") ?? ()
@@ -54,9 +55,10 @@ pub fn the_logs_of_a_machine_are_read_without_addresses(tmp: std.r#test.TempDir)
     let said = a_log(sources, 5)
     assert said.contains("\"entries\":[{\"at\":9,\"from\":\"Remuda codex\",\"text\":\"refused @scope/tool\",\"is_bad\":true},{\"at\":8,\"from\":\"skep-agent\",\"text\":\"reporting to the hub\",\"is_bad\":false},{\"at\":7,\"from\":\"Remuda claude work\",\"text\":\"switched Claude Code to work\",\"is_bad\":false},{\"at\":6,\"from\":\"skep\",\"text\":\"a line that is not text\",\"is_bad\":false}]")
     assert a_log(sources, 6).contains("the log of Remuda: ")
-    for (remuda, journal, wanted) in [("echo {", "echo '{}'", "a line has no time"), ("echo '[]'", "echo {", "the log of skep: cannot read it"), ("echo {", "exit 3", "the log of Remuda: cannot read it")] {
+    for (remuda, journal, wanted) in [("echo {", "echo '{}'", "a line has no time"), ("echo '[]'", "echo {", "the log of skep: cannot read it"), ("echo {", "exit 3", "the log of Remuda: cannot read it"), ("echo me@example.com >&2; exit 3", "echo {}", "the log of Remuda:")] {
         script(tmp, "bin/remuda", remuda)?
         script(tmp, "bin/journalctl", journal)?
-        assert a_log(sources, 5).contains(wanted)
+        let reply = a_log(sources, 5)
+        assert reply.contains(wanted) && !reply.contains("example.com")
     }
 }

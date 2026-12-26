@@ -11,7 +11,7 @@ import { cellSize, KEY, parts, places, share, short, size, span } from "./src/li
 import * as fleet from "./src/lib/fleet.ts";
 import { courseOf, forecast, sampled } from "./src/lib/limits.ts";
 import { GLYPHS, looks, TINTS } from "./src/lib/look.ts";
-import { machinePath, PAGES, read } from "./src/lib/route.ts";
+import { GROUPS, machinePath, PAGES, read } from "./src/lib/route.ts";
 import { services } from "./src/lib/services.ts";
 import { problems, quotas, readings } from "./src/lib/tools.ts";
 import * as usage from "./src/lib/usage.ts";
@@ -100,6 +100,7 @@ test("every address opens its own view", () => {
   assert.deepEqual(read("/"), { view: "overview" });
   assert.deepEqual(read("/setups"), { view: "agents" });
   for (const page of Object.keys(PAGES)) assert.deepEqual(read(`/${page}`), { view: page });
+  assert.deepEqual(GROUPS.flat().sort(), Object.keys(PAGES).sort());
   for (const name of ["forge", "a b", "50%", "a/b", "é"]) {
     assert.deepEqual(read(machinePath(name)), { view: "machine", name });
   }
@@ -482,4 +483,42 @@ test("a log out that the hub does not confirm says so and hides the figures", as
   next("/api/logout")(401, { error: "log in first" });
   await again;
   assert.equal(hub.stillIn, false);
+});
+
+test("activity keeps the newest request and drops late replies on logout", async () => {
+  const { next } = await open();
+  const { past, lines, byDay } = await import("./src/lib/activity.svelte.ts");
+  const now = new Date(2026, 9, 3, 12).getTime() / 1000;
+  const first = past.load(now);
+  const old = next("/api/activity?days=1");
+  past.days = 7;
+  const second = past.load(now);
+  next("/api/activity?days=7")(200, { now, events: [], left_out: 3 });
+  await second;
+  old(500, { error: "late" });
+  await first;
+  assert.equal(past.lost, null);
+  assert.equal(past.activity?.left_out, 3);
+  await past.load(now + 1);
+  assert.throws(() => next("/api/activity"), /was not asked for/);
+  past.days = 30;
+  const failed = past.load(now + 2);
+  assert.equal(past.activity, null);
+  next("/api/activity?days=30")(500, { error: "unreadable" });
+  await failed;
+  assert.equal(past.lost, "unreadable");
+  const logs = past.readLogs();
+  next("/api/ask")(200, { id: "4" });
+  await settled();
+  const reply = (at: number) => ({ error: null, value: { notes: [], entries: [{ at, from: "skep", is_bad: false, text: "ready" }] } });
+  next("/api/ask?id=4")(200, { machines: { tower: reply(now - 86400), leaf: reply(now) } });
+  await logs;
+  const rows = lines(past.log.replies!);
+  assert.deepEqual(rows.map(({ machine }) => machine), ["leaf", "tower"]);
+  assert.deepEqual(byDay(rows, now).map(([day]) => day), ["Today", "Yesterday"]);
+  const late = past.load(now + 60);
+  past.forget();
+  next("/api/activity")(200, { now, events: [], left_out: 1 });
+  await late;
+  assert.deepEqual([past.days, past.lost, past.activity, past.log.replies], [1, null, null, null]);
 });
