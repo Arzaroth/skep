@@ -40,6 +40,7 @@ The page is a Svelte app, built into the binary. Each view has its own address:
 | `/tokens` | tokens and their cost by day or month, split by model, machine and account |
 | `/quotas` | each quota with its forecast, and how full it was over the last 8 days |
 | `/models` | the local models of all machines |
+| `/activity` | ended jobs, resolved alerts, setup and version changes, hub starts and recent logs |
 | `/search` | what was said to the agents of every machine that [shares it](search.md) |
 | `/agents` | the [agent setups](setups.md) of all machines. `/setups` opens it too |
 
@@ -67,9 +68,22 @@ hub did not confirm it, because the session may then still be open.
 | `/api/jobs`, `/api/work` | carry [jobs to other machines](remote.md) |
 | `GET /api/state` | the last report of each machine, its peak in the last hour, and what needs attention |
 | `GET /api/history?machine=&hours=` | the peaks of a machine over time |
+| `GET /api/activity?days=` | the newest 500 events in the last 1 to 30 days, and how many were left out |
 | `GET /api/usage?days=` | the token use each machine reported, and how full the quotas were |
 | `POST`, `GET /api/setup` | takes the [setup](setups.md) of a machine, tells it how it differs |
 | `GET /api/setups` | how every machine differs |
+
+## Activity
+
+The hub keeps [events](../decisions/DEC-20261226-f74c2e-activity.md) in daily files under
+`events/` for 30 days. Filter by machine or kind, including jobs killed for memory.
+An alert appears when it ends if it lasted at least a minute. A machine that falls silent
+keeps its earlier alerts until it reports again.
+
+Opening Logs asks agents for up to 100 lines each from Remuda and, on Linux, the
+skep journal. Each agent filters secrets and email addresses. Machines that only report
+are excluded. The hub holds replies in memory for up to five minutes. Logging out clears
+the page, including replies still on the way.
 
 ## What needs attention
 
@@ -93,6 +107,9 @@ after 30 days.
 
 ## Sources
 
+- [src/hub/events.rs](../../src/hub/events.rs), [src/events.blood](../../src/events.blood)
+- [src/log.rs](../../src/log.rs), [src/log.blood](../../src/log.blood)
+- [web/src/views/Activity.svelte](../../web/src/views/Activity.svelte), [tests/cli/activity.rs](../../tests/cli/activity.rs)
 - [src/hub/mod.rs](../../src/hub/mod.rs) `Hub`, `serve`
 - [src/hub/auth.rs](../../src/hub/auth.rs) `Auth`
 - [src/hub/history.rs](../../src/hub/history.rs) `History`, `peaks`
