@@ -28,7 +28,9 @@ if grep -E 'INTERP|NEEDED' <<<"$headers"; then
   exit 1
 fi
 
-SKEP_PROGRAM=$work/skep cargo test --locked --test cli the_binary_
+blood build skep.tried.main --dev -o "$work/tried"
+"$work/tried" "$work/skep"
+cargo build --locked
 .repo/real-job "$work/skep"
 .repo/remote-job "$work/skep" target/debug/skep
 .repo/remote-job target/debug/skep "$work/skep"
@@ -46,8 +48,8 @@ PROGRAM
 chmod +x "$work/program"
 
 kcov --include-pattern=/src/ "$work/runs/checks" "$work/checks"
-# kcov gives the program another process id, so that test cannot be measured.
-SKEP_PROGRAM=$work/program cargo test --locked --test cli the_binary_ -- --skip the_binary_watches
+# kcov gives the program another process id, so that check cannot be measured.
+"$work/tried" "$work/program" watches
 
 kcov --merge --exclude-pattern=_checks.blood,covered.blood "$work/all" "$work"/runs/*
 python3 -I - "$work/all/kcov-merged/cobertura.xml" <<'REPORT'

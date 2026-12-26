@@ -101,7 +101,7 @@ fn ask_nvidia(sources: skep.Sources, query: str) -> str needs { std.sys.Process 
         std.sys.IoError { kind, .. } => fail unusable(sources.nvidia_smi, "${kind}"),
     }
     if output.status is .Code { code: 0 } { return output.stdout.clone() }
-    fail unusable(sources.nvidia_smi, "it failed with ${output.status}")
+    fail unusable(sources.nvidia_smi, skep.tools.ending(output.status))
 }
 
 /// One mounted disk. Something without a device, like a network share, is named after its folder.

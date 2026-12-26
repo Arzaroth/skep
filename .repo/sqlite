@@ -1,8 +1,42 @@
 #!/usr/bin/env bash
-# Puts the SQLite that Cargo.lock pins beside the C code of the Blood version.
+# Puts SQLite beside the C code that skep links it through.
 set -euo pipefail
-found=$(cargo metadata --locked --format-version 1 | python3 -I -c '
-import json, pathlib, sys
-packages = json.load(sys.stdin)["packages"]
-print(*(pathlib.Path(one["manifest_path"]).parent / "sqlite3" for one in packages if one["name"] == "libsqlite3-sys"))')
-cp "$found/sqlite3.c" "$found/sqlite3.h" c/
+name=sqlite-amalgamation-3550000
+sum=c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782
+code=d16663a4682aed21b2e595c68d94758b94c1efba655636093cf18f12b4c1df5a
+header=40f64c4288bb9ec835d5f8926bfcbb610e715af625d4041a4d82beaaa3945ed6
+python3 -I - "https://www.sqlite.org/2026/$name.zip" "$name" "$sum" "$code" "$header" <<'FETCH'
+import hashlib
+import io
+import pathlib
+import sys
+import time
+import urllib.request
+import zipfile
+
+url, name, wanted, *files = sys.argv[1:]
+files = dict(zip(("sqlite3.c", "sqlite3.h"), files))
+
+
+def is_there(file):
+    path = pathlib.Path("c", file)
+    return path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == files[file]
+
+
+if all(map(is_there, files)):
+    sys.exit()
+for wait in (1, 5, 15, None):
+    try:
+        with urllib.request.urlopen(url, timeout=60) as answer:
+            data = answer.read()
+        break
+    except OSError as error:
+        if wait is None:
+            sys.exit(f"sqlite: {url}: {error}")
+        time.sleep(wait)
+if hashlib.sha256(data).hexdigest() != wanted:
+    sys.exit(f"sqlite: {url} is not the file that is pinned")
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    for file in files:
+        pathlib.Path("c", file).write_bytes(archive.read(f"{name}/{file}"))
+FETCH

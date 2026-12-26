@@ -44,6 +44,13 @@ pub fn a_command_waits_until_memory_is_free(tmp: std.r#test.TempDir) needs { std
         let said = make(tmp, sources, skep.run.Request { max_wait: .None, ..at_once(2) }, [])?
         assert said.told == "skep: waiting for 2 GiB of RAM (5 GiB left after the jobs before it, 4 GiB kept back)\nskep: running with at most 2 GiB of RAM, a process that goes over it is killed\n"
     }
+    write(tmp, "meminfo", memory_free(5))?
+    queued(tmp, "[]")?
+    let older = "echo '[{\"pid\":${std.sys.Process.pid()},\"started\":7,\"ram\":2147483648,\"vram\":0,\"running\":false}]' > run/skep/jobs.json; printf '${memory_free(6)}' > meminfo"
+    provide { Passing(tmp.path(), older) } {
+        let said = make(tmp, sources, skep.run.Request { max_wait: .None, ..at_once(2) }, [])?
+        assert said.told.starts_with("skep: waiting for ") && said.result.starts_with("SKEP_JOB=") && queue(tmp).contains("\"running\":true")
+    }
 }
 
 pub fn a_command_counts_the_jobs_already_running(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, std.Malformed } {
@@ -52,6 +59,10 @@ pub fn a_command_counts_the_jobs_already_running(tmp: std.r#test.TempDir) needs 
     queued(tmp, "[{\"pid\":42,\"started\":7,\"ram\":8589934592,\"vram\":0,\"running\":true}]")?
     assert make(tmp, sources, at_once(2), [])?.result.starts_with("75: gave up waiting for 2 GiB of RAM (4 GiB left")
     assert queue(tmp).contains("\"pid\":42") && !queue(tmp).contains("make")
+    for (vram, wanted) in [(4u64, "75: "), (14, "SKEP_JOB=")] {
+        queued(tmp, "[{\"pid\":42,\"started\":7,\"ram\":8589934592,\"vram\":${vram << 30},\"running\":false}]")?
+        assert make(tmp, sources, at_once(2), [])?.result.starts_with(wanted)
+    }
     std.sys.Fs.remove_tree("${tmp.path()}/proc/42")?
     assert make(tmp, sources, at_once(2), [])?.result.starts_with("SKEP_JOB=")
 }
@@ -104,6 +115,8 @@ pub fn past_runs_say_what_to_ask_for_and_never_stop_a_job(tmp: std.r#test.TempDi
     assert command == 0xce2a1ea504b177bd && skep.run.fingerprint(["make", "ab"].to_vec()) != skep.run.fingerprint(["make", "a", "b"].to_vec())
     write(tmp, "state/skep/sizes.json", "[{\"program\":\"make\",\"project\":\"${skep.sizes.project(folder)}\",\"command\":${command},\"runs\":[{\"peak\":1073741824,\"asked\":1,\"killed\":false,\"seconds\":1,\"ended\":1}]}]")?
     assert make(tmp, sources, at_once(8), [])?.told.starts_with("skep: this command used 1 GiB at most in its last 1 run, --ram 1280M would do\n")
+    queued(tmp, "[]")?
+    assert make(tmp, sources, skep.run.Request { command: ["make", "all"].to_vec(), ..at_once(8) }, [])?.told.starts_with("skep: running ")
     write(tmp, "state/skep/sizes.json", "[{")?
     queued(tmp, "[]")?
     let said = make(tmp, sources, at_once(1), [])?
@@ -127,7 +140,8 @@ pub fn jobs_share_the_threads_the_disk_and_the_machine(tmp: std.r#test.TempDir) 
         assert make(tmp, sources, request, [])?.result.ends_with(wanted)
     }
     queued(tmp, "[]")?
-    assert make(tmp, sources, skep.run.Request { alone: true, ..at_once(1) }, [])?.result.starts_with("SKEP_JOB=")
+    assert make(tmp, sources, skep.run.Request { alone: true, cpus: 3, disk: skep.Bytes.gib(20), ..at_once(1) }, [])?.result.starts_with("SKEP_JOB=")
+    for part in ["\"alone\":true", "\"cpus\":3", "\"disk\":21474836480"] { assert queue(tmp).contains(part) }
 }
 
 pub fn a_job_gets_the_freest_card_and_counts_what_it_uses_there(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, std.Malformed } {

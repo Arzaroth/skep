@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When `nvidia-smi` fails, the error gives its exit status in the same words as for other tools.
+
 ## 0.6.0 - 2026-12-26
 
 - The page is a dashboard. The overview adds up all machines and shows their load and services,

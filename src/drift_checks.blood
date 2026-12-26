@@ -19,6 +19,9 @@ pub fn machines_are_compared_with_the_baseline() {
     let kept = skep.drift.Kept {}
     for (name, at, text) in [("tower", 1u64, "a"), ("laptop", 2u64, "b"), ("old", 3u64, "a")] { kept.machines.insert(name.clone(), skep.drift.Read { at, setup: setup_of(text) }) }
     assert std.json.encode(kept.compared()).contains("\"baseline\":null,\"baseline_at\":null")
+    kept.baseline = .Some("new")
+    kept.keep_only(["new", "tower", "laptop", "old"])
+    assert std.json.encode(kept.compared()).contains("\"baseline\":\"new\",\"baseline_at\":null")
     kept.baseline = .Some("tower")
     kept.keep_only(["tower", "laptop"])
     let compared = kept.compared()

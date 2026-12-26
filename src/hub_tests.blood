@@ -63,3 +63,11 @@ test "a hub is served until it is stopped" {
         skep.checks.a_hub_is_served_until_it_is_stopped(tmp)?
     }
 }
+
+test "a machine reports until the hub refuses it" {
+    provide { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_machine_reports_until_the_hub_refuses_it(tmp)?
+    }
+}

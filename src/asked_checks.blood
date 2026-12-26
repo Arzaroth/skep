@@ -9,7 +9,9 @@ fn searched(port: u16, session: str) -> str needs { std.sys.Net } {
 
 pub fn every_machine_is_asked_once_and_answers_once(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
     let folder = "${tmp.path()}/state/skep/hub"
+    write(tmp, "state/skep/hub/seen.json", "{\"gone\":{\"at\":${skep.settings.now() - 300},\"report\":{}}}")?
     with_hub(tmp, 20000000, 100, { port, tower, leaf =>
+        let _ = skep.auth.add_machine(folder, "gone", false) ?? ""
         let old = skep.auth.add_machine(folder, "old", false) ?? ""
         for token in [tower.clone(), leaf.clone(), old.clone()] { assert call(port, "POST /api/report", bearer(token), "{}").status == "200" }
         let session = logged_in(port)
@@ -22,16 +24,17 @@ pub fn every_machine_is_asked_once_and_answers_once(tmp: std.r#test.TempDir) nee
         assert call(port, "GET /api/asked", bearer(tower)).body == "null"
         let id = searched(port, session)
         let so_far = call(port, "GET /api/ask?id=${id}", session).body
-        assert so_far.contains("\"tower\":null") && so_far.contains("it may only report to this hub") && so_far.contains("it needs skep 0.6.0")
+        assert so_far.contains("\"tower\":null") && so_far.contains("it may only report to this hub") && so_far.contains("it needs skep 0.6.0") && so_far.contains("\"gone\":{\"error\":\"it is silent\"")
         let sent = "POST /api/asked?id=${id}"
         assert call(port, sent, bearer(tower), "{}").status == "404"
         let question = call(port, "GET /api/asked", bearer(tower)).body
         assert question.contains("\"id\":\"${id}\"") && question.contains("\"words\":[\"parser\"]")
-        assert call(port, "GET /api/asked", bearer(tower)).body == "null"
+        assert call(port, "GET /api/asked", bearer(tower)).body == "null" && call(port, sent, bearer(old), "{}").status == "404"
         assert call(port, sent, bearer(tower), "{\"value\":{\"found\":[7]}}").status == "200" && call(port, sent, bearer(tower), "{}").status == "404"
         assert call(port, "GET /api/ask?id=${id}", session).body.contains("\"value\":{\"found\":[7]}")
-        for _ in 0..20 { let _ = searched(port, session) }
-        assert call(port, "GET /api/ask?id=${id}", session).status == "404"
+        let next = searched(port, session)
+        for _ in 0..19 { let _ = searched(port, session) }
+        assert call(port, "GET /api/ask?id=${id}", session).status == "404" && call(port, "GET /api/ask?id=${next}", session).status == "200"
     })?
 }
 

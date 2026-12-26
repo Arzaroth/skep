@@ -49,7 +49,7 @@ pub fn a_job_leaves_the_size_it_reached_for_the_next_one(tmp: std.r#test.TempDir
     assert said == "this is not a job"
 }
 
-pub fn a_job_that_cannot_be_watched_still_runs(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads } fails { std.sys.IoError, std.Malformed } {
+pub fn a_job_that_cannot_be_watched_still_runs(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads } fails { std.sys.IoError, std.Malformed, skep.store.BadFile } {
     let sources = host(tmp)?
     for (program, told) in [("/bin/true", ""), ("/bin/false", "skep: cannot watch this job, its size will not be recorded\n"), ("/nonexistent/skep", "skep: cannot watch this job, its size will not be recorded\n")] {
         provide { std.sys.Stdio.Capture } {
@@ -59,6 +59,9 @@ pub fn a_job_that_cannot_be_watched_still_runs(tmp: std.r#test.TempDir) needs { 
         }
     }
     provide { std.sys.Stdio.Capture } {
+        let mine = skep.machine.threads(skep.Sources { processes: "/proc" })?
+        let _ = skep.enter.enter(skep.Sources { program: "/bin/true", ..sources.clone() }, mine, ["make"].to_vec())
+        assert std.sys.Stdio.CaptureControl.stderr_text()? == ""
         let _ = skep.enter.enter(skep.Sources { program: "/bin/true", ..sources.clone() }, [999999u64].to_vec(), ["make"].to_vec())
         assert std.sys.Stdio.CaptureControl.stderr_text()? == "skep: cannot keep this job on its threads: error 22\n"
     }

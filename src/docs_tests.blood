@@ -1,0 +1,9 @@
+namespace skep
+
+test "every command in the docs exists" {
+    provide { std.os.Libc, std.sys.Host, std.sys.ProcSys, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } { skep.checks.every_command_in_the_docs_exists()? }
+}
+
+test "a command that is gone is noticed" {
+    provide { std.os.Libc, std.sys.Host, std.sys.ProcSys, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } { skep.checks.a_command_that_is_gone_is_noticed()? }
+}

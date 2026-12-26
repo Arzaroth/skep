@@ -30,5 +30,10 @@ test "a damaged file is an error that names it and stays as it was" {
         assert why(tmp.path()).contains("/count.json: it is not what skep wrote")
         assert std.sys.Fs.read_text(file)? == "{bad"
         assert why("${file}/below").contains("/count.json/below: ")
+        assert why(file).contains("/count.json")
+        let said = try { "${read<Count>(file, "below", Count {})?.n}" } catch { BadFile.Unusable { path, .. } => path }
+        assert said == "${file}/below.json"
+        let said = try { keep_private(file, "below", "{}")?; "" } catch { BadFile.Unusable { path, .. } => path }
+        assert said.starts_with(file)
     }
 }

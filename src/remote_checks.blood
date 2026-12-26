@@ -30,6 +30,9 @@ pub fn the_output_comes_in_whole_frames() {
     let .Some(second) = skep.orders.next_frame(all, mut at) else { assert false; return () }
     assert second.kind == 2 && second.bytes.len() == 0 && at == 14
     assert skep.orders.next_frame(all, mut at) is .None && at == 14
+    all.push_bytes(half.view_range(6, half.len()))
+    let .Some(third) = skep.orders.next_frame(all, mut at) else { assert false; return () }
+    assert third.kind == 3 && std.text.from_utf8_lossy(third.bytes.view_of()) == "{}" && at == all.len()
     let short = std.bytes.Bytes.new()
     short.push_byte(1)
     assert skep.orders.next_frame(short, mut 0u64) is .None
@@ -88,11 +91,12 @@ pub fn results_join_the_project_and_never_leave_it(tmp: std.r#test.TempDir) need
 }
 
 /// A hub for one job at a time, in place of curl. The first call about output is always lost,
-/// and so is every call to the address in `curl.off`.
+/// and so is every call to the address in `curl.off`. One to the address in `curl.gone` is refused.
 const HUB: str = r#"asked=$(cat)
 field() { printf '%s\n' "$asked" | sed -n "s/^$1 = \"\(.*\)\"\$/\1/p" | head -1; }
 url=$(field url); path=${url#http://hub:7077}; up=$(field upload-file); hub=$0.hub; mkdir -p "$hub"
 case $path in $(cat "$0.off" 2>/dev/null || echo none)) echo offline >&2; exit 7 ;; esac
+case $path in $(cat "$0.gone" 2>/dev/null || echo none)) echo '{"error":"gone"}'; exit 22 ;; esac
 once() { [ -e "$0.$1" ] || { touch "$0.$1"; echo offline >&2; exit 7; }; }
 case $path in */log?from=*) once from ;; */log?at=*) once at ;; esac
 case $path in
@@ -102,7 +106,7 @@ case $path in
 */log?from=*) sleep 0.02; tail -c +$((${path##*=} + 1)) "$hub/log" 2>/dev/null ;;
 */log?at=*) cat "$up" >> "$hub/log" ;;
 */files) if [ "$up" ]; then cp "$up" "$hub/files"; else cp "$hub/files" "$(field output)"; fi ;;
-*/stop) rm -rf "$hub" ;;
+*/stop) echo x >> "$0.stops"; rm -rf "$hub" ;;
 *) echo '{}' ;;
 esac; true"#;
 
@@ -144,10 +148,11 @@ pub fn a_job_runs_on_another_machine_as_if_it_ran_here(tmp: std.r#test.TempDir) 
             let worker = fork { skep.worker.keep_working(sources, skep.agent.Link { url: "http://hub:7077", token: "t" }) }
             write(tmp, "config.toml", TAKES) ?? ()
             codes.0 = ends(sources, web, first)
+            assert text_of(tmp, "app/web/made/it") == "it\n"
             std.sys.Fs.remove_tree("${web}/made") ?? ()
             std.sys.Fs.remove("${web}/fresh") ?? ()
             codes.1 = ends(sources, web, skep.orders.Order { cpus: 9, bring: ["kept"].to_vec(), ..shell("ls; cat ../cache; git status --short; exit 9") })
-            codes.2 = ends(sources, web, shell("exec >&- 2>&-; kill $$$$"))
+            codes.2 = ends(sources, web, skep.orders.Order { cpus: 2, bring: ["missing"].to_vec(), ..shell("exec >&- 2>&-; kill $$$$") })
             std.tasks.scope_token().cancel()
             std.tasks.Task.join_ok(move worker)
         }
@@ -156,10 +161,11 @@ pub fn a_job_runs_on_another_machine_as_if_it_ran_here(tmp: std.r#test.TempDir) 
         for part in ["skep: sent to tower with 2 changed files\n", "skep: sent to tower with 1 changed file\n", "oops\n", "missing", "skep: tower: not everything could be brought back\n", "skep: job of example.com/me/app from laptop\n"] { assert told.contains(part) }
         codes
     }
-    assert code == "125" && second == "9" && killed == "143"
+    assert code == "125" && second == "9" && killed == "143" && text_of(tmp, "bin/curl.stops") == "x\nx\nx\n"
     let args = std.sys.Fs.read_text("${tmp.path()}/bin/skep.args")?
     assert args.starts_with("run --ram 1G --vram 0K --disk 0K --cpus 3 --sandbox {\"code\":\"${tmp.path()}/state/skep/work/example.com~me~app/code/app\",\"folder\":\"web\",")
     assert args.contains("home/.tools\"],\"network\":false,\"gpu\":false} --alone --max-wait 90s -- sh -c cat")
+    assert std.text.split(args, "--cpus 3 ").len() == 3 && args.contains("--cpus 2 ")
     let place = "${tmp.path()}/state/skep/work/example.com~me~app"
     assert std.sys.Fs.list("${place}/jobs")?.is_empty() && std.sys.Fs.list("${tmp.path()}/state/skep/sending")?.is_empty()
     let .Some(takes) = skep.worker.takes(sources)? else { assert false; return () }
@@ -180,6 +186,30 @@ fn end_of(tmp: std.r#test.TempDir, sources: skep.Sources, order: skep.orders.Ord
     std.text.from_utf8_lossy(bytes.view_of())
 }
 
+/// A job of this project, whose code the hub has.
+fn handed(tmp: std.r#test.TempDir, sources: skep.Sources) -> skep.orders.Order needs { std.sys.Host } fails { std.sys.IoError, skep.run.Refused } {
+    let work = skep.project.snapshot(sources, "${tmp.path()}/app", "${tmp.path()}/index")?
+    std.sys.Fs.make_dir_all("${tmp.path()}/bin/curl.hub")?
+    skep.project.pack(sources, work, std.Vec.new<str>(), "${tmp.path()}/bin/curl.hub/code")?
+    skep.orders.Order { id: "j1", snapshot: work.snapshot.clone(), ..shell("true") }
+}
+
+/// Whether a silent job is killed once calls about its output end as `how` says.
+fn is_killed(tmp: std.r#test.TempDir, sources: skep.Sources, order: skep.orders.Order, how: str) -> bool needs { std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError } {
+    let job = "${tmp.path()}/${how}"
+    let since = std.sys.Clock.now()
+    provide { RoomyDisks, std.sys.Stdio.Capture } {
+        scope {
+            let worker = fork { skep.worker.work(sources, skep.agent.Link { url: "http://hub:7077", token: "t" }, skep.orders.Order { command: ["sh", "-c", "echo $$$$ > ${job}; exec sleep 60"].to_vec(), ..order.clone() }) }
+            assert waits_for(job, "\n")
+            write(tmp, "bin/curl.${how}", "*/log*") ?? ()
+            std.tasks.Task.join_ok(move worker)
+        }
+    }
+    std.sys.Fs.remove("${tmp.path()}/bin/curl.${how}")?
+    std.sys.Clock.now() - since < 15000000000 && !std.sys.Fs.exists("/proc/${std.text.trim(text_of(tmp, how))}")?
+}
+
 /// Every disk is almost full.
 layer FullDisks: skep.machine.Disks {
     fn space(_folder: str) -> skep.machine.Space fails { skep.store.BadFile } { skep.machine.Space { total: skep.Bytes.gib(100), free: skep.Bytes.gib(1) } }
@@ -187,22 +217,18 @@ layer FullDisks: skep.machine.Disks {
 
 pub fn a_worker_says_why_it_does_not_run_a_job(tmp: std.r#test.TempDir) needs { std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, skep.run.Refused } {
     let sources = alone(tmp, "[jobs]\nprojects = [\"example.com/me/app\"]\nram = \"2G\"\n")?
-    let app = "${tmp.path()}/app"
-    let work = skep.project.snapshot(sources, app, "${tmp.path()}/index")?
-    skep.project.pack(sources, work, std.Vec.new<str>(), "${tmp.path()}/bin/curl.hub.code") catch { skep.run.Refused { why } => assert why == "" }
-    std.sys.Fs.make_dir_all("${tmp.path()}/bin/curl.hub")?
-    std.sys.Fs.rename("${tmp.path()}/bin/curl.hub.code", "${tmp.path()}/bin/curl.hub/code")?
-    let good = skep.orders.Order { id: "j1", snapshot: work.snapshot.clone(), ..shell("true") }
+    let good = skep.orders.Order { cpus: 2, ..handed(tmp, sources)? }
     let some = "0".repeat(40)
     provide { RoomyDisks, std.sys.Stdio.Capture } {
-        assert end_of(tmp, sources, good).ends_with("{\"code\":0,\"error\":null,\"files\":false}")
-        assert end_of(tmp, sources, with(good, skep.project.Snapshot { project: "example.com/you", ..work.snapshot.clone() })).contains("this machine does not take jobs of example.com/you")
+        assert end_of(tmp, sources, good).ends_with("{\"code\":0,\"error\":null,\"files\":false}") && text_of(tmp, "bin/skep.args").contains(" --cpus 2 ")
+        assert end_of(tmp, sources, with(good, skep.project.Snapshot { project: "example.com/you", ..good.snapshot.clone() })).contains("this machine does not take jobs of example.com/you")
         assert end_of(tmp, sources, skep.orders.Order { ram: skep.Bytes.gib(3), ..good.clone() }).contains("this machine gives a job 2 GiB of RAM at most")
-        assert end_of(tmp, sources, with(good, skep.project.Snapshot { head: "--help", ..work.snapshot.clone() })).contains("the job does not name its commit")
-        assert end_of(tmp, sources, with(good, skep.project.Snapshot { files: some, ..work.snapshot.clone() })).contains("\"code\":125")
-        assert end_of(tmp, sources, with(good, skep.project.Snapshot { folder: "../up", ..work.snapshot.clone() })).contains("is not a path inside")
-        assert end_of(tmp, skep.Sources { program: "/nonexistent/skep", ..sources.clone() }, good).contains("\"code\":127")
-        for bad in [with(good, skep.project.Snapshot { project: "a/../b", ..work.snapshot.clone() }), skep.orders.Order { id: "../j", ..good.clone() }] { assert end_of(tmp, sources, bad) == "" }
+        assert end_of(tmp, sources, with(good, skep.project.Snapshot { head: "--help", ..good.snapshot.clone() })).contains("the job does not name its commit")
+        assert end_of(tmp, sources, with(good, skep.project.Snapshot { files: some, ..good.snapshot.clone() })).contains("\"code\":125")
+        assert end_of(tmp, sources, with(good, skep.project.Snapshot { folder: "../up", ..good.snapshot.clone() })).contains("is not a path inside")
+        let lost = end_of(tmp, skep.Sources { program: "/nonexistent/skep", ..sources.clone() }, good)
+        assert lost.contains("/nonexistent/skep") && lost.contains("\"code\":127")
+        for bad in [with(good, skep.project.Snapshot { project: "a/../b", ..good.snapshot.clone() }), skep.orders.Order { id: "../j", ..good.clone() }] { assert end_of(tmp, sources, bad) == "" }
         assert end_of(tmp, skep.Sources { state: .None, ..sources.clone() }, good) == ""
         let told = std.sys.Stdio.CaptureControl.stderr_text()?
         assert told.contains("skep: the hub sent a job that cannot be read\n") && told.contains("XDG_STATE_HOME: ")
@@ -213,38 +239,39 @@ pub fn a_worker_says_why_it_does_not_run_a_job(tmp: std.r#test.TempDir) needs { 
     write(tmp, "config.toml", "jobs = 3")?
     provide { RoomyDisks, std.sys.Stdio.Capture } { assert end_of(tmp, sources, good).contains("config.toml: ") }
     write(tmp, "config.toml", TAKES)?
-    write(tmp, "bin/curl.off", "*/log*")?
-    let since = std.sys.Clock.now()
-    provide { RoomyDisks, std.sys.Stdio.Capture } { let _ = end_of(tmp, sources, skep.orders.Order { command: ["sleep", "60"].to_vec(), ..good.clone() }) }
-    assert std.sys.Clock.now() - since < 30000000000
+    assert is_killed(tmp, sources, good, "off")? && is_killed(tmp, skep.Sources { poll: 400000000, ..sources.clone() }, good, "gone")?
     write(tmp, "bin/curl.hub/code", "nonsense")?
-    std.sys.Fs.remove("${tmp.path()}/bin/curl.off")?
     provide { RoomyDisks, std.sys.Stdio.Capture } { assert end_of(tmp, sources, good).contains("the project did not arrive whole: ") }
 }
 
 pub fn jobs_of_one_project_take_turns(tmp: std.r#test.TempDir) needs { std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, skep.run.Refused } {
     let sources = alone(tmp, TAKES)?
-    let order = skep.orders.Order { id: "j1", snapshot: skep.project.snapshot(sources, "${tmp.path()}/app", "${tmp.path()}/index")?.snapshot, ..shell("true") }
+    let order = handed(tmp, sources)?
+    let place = "${tmp.path()}/state/skep/work/example.com~me~app"
     write(tmp, "state/skep/work/example.com~me~app/lock", "")?
-    let lock = std.sys.Fs.open("${tmp.path()}/state/skep/work/example.com~me~app/lock", .ReadWriteCreate)?
+    let lock = std.sys.Fs.open("${place}/lock", .ReadWriteCreate)?
     defer std.sys.Fs.close(move lock) ?? ()
-    std.sys.Fs.lock(lock, .Exclusive)?
-    write(tmp, "bin/curl.hub/x", "")?
     let log = "${tmp.path()}/bin/curl.hub/log"
-    let has_waited = provide { RoomyDisks, std.sys.Stdio.Capture } {
-        let has_waited = false
-        scope {
-            let worker = fork { skep.worker.work(sources, skep.agent.Link { url: "http://hub:7077", token: "t" }, order) }
-            has_waited = waits_for(log, "waiting for another job of this project on tower")
-            write(tmp, "bin/curl.off", "*/log*") ?? ()
-            std.tasks.Task.join_ok(move worker)
+    for is_left in [true, false] {
+        std.sys.Fs.lock(lock, .Exclusive)?
+        provide { RoomyDisks, std.sys.Stdio.Capture } {
+            scope {
+                let worker = fork { skep.worker.work(sources, skep.agent.Link { url: "http://hub:7077", token: "t" }, order) }
+                assert waits_for(log, "waiting for another job of this project on tower") && text_of(tmp, "bin/skep.args") == ""
+                if is_left { write(tmp, "bin/curl.off", "*/log*") ?? () } else { std.sys.Fs.lock(lock, .Unlock) ?? () }
+                std.tasks.Task.join_ok(move worker)
+            }
         }
-        has_waited
+        assert (text_of(tmp, "bin/skep.args") == "") == is_left && std.sys.Fs.list("${place}/jobs")?.is_empty()
+        if is_left {
+            std.sys.Fs.remove("${tmp.path()}/bin/curl.off")?
+            std.sys.Fs.remove(log)?
+        }
     }
-    assert has_waited
+    assert waits_for(log, "{\"code\":0,")
 }
 
-pub fn a_project_must_be_one_that_can_be_sent(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError } {
+pub fn a_project_must_be_one_that_can_be_sent(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.run.Refused } {
     let sources = alone(tmp, "")?
     let bare = "${tmp.path()}/bare"
     std.sys.Fs.make_dir_all(bare)?
@@ -262,9 +289,21 @@ pub fn a_project_must_be_one_that_can_be_sent(tmp: std.r#test.TempDir) needs { s
         let end = skep.orders.framed(skep.orders.END, "nonsense")
         write(tmp, "bin/curl.hub/log", std.text.from_utf8_lossy(end.view_of()))?
         assert ends(sources, "${tmp.path()}/app", shell("true")) == "tower did not say how the job ended"
+        write(tmp, "bin/curl.hub/log", std.text.from_utf8_lossy(skep.orders.framed(skep.orders.END, "{\"code\":0,\"files\":true}").view_of()))?
+        write(tmp, "bin/curl.hub/files", "nonsense")?
+        assert ends(sources, "${tmp.path()}/app", skep.orders.Order { bring: ["out"].to_vec(), ..shell("true") }).starts_with("cannot unpack the results: ")
+        write(tmp, "bin/curl.hub/log", std.text.from_utf8_lossy(skep.orders.framed(skep.orders.OUT, "said").view_of()))?
+        std.sys.Fs.remove("${tmp.path()}/bin/curl.stops")?
+        provide { std.sys.Stdio.BrokenPipe } { assert ends(sources, "${tmp.path()}/app", shell("true")).starts_with("cannot show the output: ") }
+        assert text_of(tmp, "bin/curl.stops") == "x\n"
         write(tmp, "bin/curl.off", "/api/jobs")?
         assert ends(sources, "${tmp.path()}/app", shell("true")) == "http://hub:7077: offline"
         write(tmp, "bin/curl.off", "*/log*")?
         assert ends(sources, "${tmp.path()}/app", shell("true")) == "http://hub:7077: offline"
     }
+    git(tmp, "app", "config core.trustctime false")?
+    script(tmp, "edit", "cd ${tmp.path()}/app; touch -r web/kept ../dated; printf two > web/kept; touch -r ../dated web/kept .git/index")?
+    let _ = std.sys.Process.run_status(std.sys.command("${tmp.path()}/edit"))?
+    std.sys.Clock.sleep(std.time.Duration { ns: 1100000000 })
+    assert skep.project.snapshot(sources, "${tmp.path()}/app", "${tmp.path()}/spare")?.changed == 1
 }
