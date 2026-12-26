@@ -74,7 +74,7 @@ fn maintenance(sources: skep.Sources) -> Maintenance needs { std.sys.Process } {
         for row in std.text.lines(text) {
             let fields = std.text.split_whitespace(row)
             let start = if manager == "dpkg-query" { 1u64 } else { 0u64 }
-            if start == 1 && fields.len() > 0 && fields[0] != "installed" { continue }
+            if start == 1 && (fields.len() == 0 || fields[0] != "installed") { continue }
             if fields.len() < start + 2 { return Maintenance { tools, error: .Some("cannot read ${manager} output") } }
             packages.push("${fields[start]} ${fields[start + 1]}")
         }

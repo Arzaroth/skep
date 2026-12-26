@@ -132,13 +132,15 @@
             {#if value.error}
               <span class="error">{value.error}</span>
             {:else}
-              <span class="none">{value.manager} · {value.count} installed</span>
+              <span class="none">
+                {value.manager} · {value.count} installed
+                {#if (value.count ?? 0) > (value.packages?.length ?? 0)}<br />Only the first 5,000 packages were sent.{/if}
+              </span>
               <details open={!!filter.trim()}>
                 <summary>{matches.length} {filter.trim() ? "matches" : "packages"}</summary>
                 <ul>{#each matches.slice(0, 100) as line}<li>{line}</li>{/each}</ul>
                 {#if matches.length > 100}<p class="none">Showing the first 100. Filter to narrow the list.</p>{/if}
               </details>
-              {#if (value.count ?? 0) > (value.packages?.length ?? 0)}<p class="none">Only the first 5,000 packages were sent.</p>{/if}
             {/if}
           </div>
         {/if}
