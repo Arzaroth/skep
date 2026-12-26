@@ -30,12 +30,13 @@ baseline and all jobs, to send or to take. Its figures are only as honest as its
 
 ## Page
 
-The page is a Svelte app, built into the binary. Each view has its own address:
+The page is a Svelte app, built into the binary. The bar at the top holds
+[six groups](../decisions/DEC-20261226-86a5db-page-menu.md) and the search field. Machines,
+Usage and Tools hold several pages, shown as tabs. Each view has its own address:
 
 | Address | Shows |
 |---|---|
-| `/` | the totals of all machines, their load, what needs attention, their memory and the state of each service |
-| `/machines` | every machine side by side: processor, RAM, GPU memory and system disk with their highest use in the last hour |
+| `/` | the totals of all machines, their load, what needs attention, their memory, the state of each service, and every machine side by side. `/machines` opens it too |
 | `/machines/<name>` | one machine: memory, processor, disks, load, jobs and what is worth cleaning |
 | `/jobs` | the jobs of all machines by project, those that ended in the last day and the room left |
 | `/storage` | the space used by each machine, its disks from the fullest, and what is worth cleaning |
@@ -43,7 +44,7 @@ The page is a Svelte app, built into the binary. Each view has its own address:
 | `/quotas` | each quota with its forecast, and how full it was over the last 8 days |
 | `/models` | the local models of all machines |
 | `/router` | Remuda service health, active logins and proxy settings |
-| `/maintenance` | version differences and searchable installed packages on each machine |
+| `/maintenance` | shown as **Versions**: version differences and searchable installed packages on each machine |
 | `/activity` | ended jobs, resolved alerts, setup and version changes, hub starts and recent logs |
 | `/search` | what was said to the agents of every machine that [shares it](search.md) |
 | `/agents` | the [agent setups](setups.md) of all machines. `/setups` opens it too |
@@ -91,14 +92,14 @@ skep journal. Each agent filters secrets and email addresses. Machines that only
 are excluded. The hub holds replies in memory for up to five minutes. Logging out clears
 the page, including replies still on the way.
 
-## Router and Maintenance
+## Router and Versions
 
 Both pages [ask the machines](../decisions/DEC-20261226-11675a-operations.md) on opening
 and on **Read again**. A silent machine or failed check is labelled. Router shows the
 Remuda service check separately from the proxy settings. Enter the origin of a machine's
 Remuda page to open its own proxy controls. No proxy key is sent to skep's hub.
 
-Maintenance compares versions of skep, Remuda, TokenGauge and Kiln. It checks pacman,
+Versions compares the versions of skep, Remuda, TokenGauge and Kiln. It checks pacman,
 dpkg-query, rpm and Homebrew in order. The first installed one supplies the list.
 The page searches the first 5,000 names and versions, displaying up to 100 matches.
 It never updates packages.
@@ -137,6 +138,7 @@ after 30 days.
 - [src/attention.blood](../../src/attention.blood) `alerts`, `send`
 - [web/src/App.svelte](../../web/src/App.svelte)
 - [web/src/lib/hub.svelte.ts](../../web/src/lib/hub.svelte.ts) `hub`
+- [web/src/lib/route.ts](../../web/src/lib/route.ts) `SECTIONS`
 - [web/src/lib/comb.ts](../../web/src/lib/comb.ts) `parts`, `share`
 - [.repo/page](../../.repo/page), which builds the page
 - [src/agent.blood](../../src/agent.blood) `join`, `keep_reporting`
