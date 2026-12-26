@@ -79,32 +79,42 @@
   </div>
   <main>
     {#if hub.lost}<p class="lost" role="status">{hub.lost}. These figures are old.</p>{/if}
-    {#if route.view === "overview"}
-      <Overview state={hub.state} />
-    {:else if machine}
-      {#key machine.name}<MachineView {machine} />{/key}
-    {:else if route.view === "machines"}
-      <Machines {machines} />
-    {:else if route.view === "jobs"}
-      <Jobs {machines} />
-    {:else if route.view === "storage"}
-      <Storage {machines} />
-    {:else if route.view === "search"}
-      <Search />
-    {:else if route.view === "activity"}
-      <Activity {machines} />
-    {:else if route.view === "router" || route.view === "maintenance"}
-      {#key route.view}<Inspection view={route.view} {machines} />{/key}
-    {:else if route.view === "tokens"}
-      <Tokens {machines} />
-    {:else if route.view === "quotas"}
-      <Quotas {machines} />
-    {:else if route.view === "models"}
-      <Models {machines} />
-    {:else if route.view === "agents"}
-      <Agents compared={hub.setups} lost={hub.setupsLost} />
-    {:else}
-      <div class="alone"><h1>There is nothing here</h1><p><a href="/">Go to the overview</a></p></div>
-    {/if}
+    {#key router.path}
+      <svelte:boundary onerror={(problem) => console.error(problem)}>
+        {#if route.view === "overview"}
+          <Overview state={hub.state} />
+        {:else if machine}
+          {#key machine.name}<MachineView {machine} />{/key}
+        {:else if route.view === "machines"}
+          <Machines {machines} />
+        {:else if route.view === "jobs"}
+          <Jobs {machines} />
+        {:else if route.view === "storage"}
+          <Storage {machines} />
+        {:else if route.view === "search"}
+          <Search />
+        {:else if route.view === "activity"}
+          <Activity {machines} />
+        {:else if route.view === "router" || route.view === "maintenance"}
+          {#key route.view}<Inspection view={route.view} {machines} />{/key}
+        {:else if route.view === "tokens"}
+          <Tokens {machines} />
+        {:else if route.view === "quotas"}
+          <Quotas {machines} />
+        {:else if route.view === "models"}
+          <Models {machines} />
+        {:else if route.view === "agents"}
+          <Agents compared={hub.setups} lost={hub.setupsLost} />
+        {:else}
+          <div class="alone"><h1>There is nothing here</h1><p><a href="/">Go to the overview</a></p></div>
+        {/if}
+        {#snippet failed(problem)}
+          <div class="alone">
+            <h1>This page failed</h1>
+            <p class="error">{problem instanceof Error ? problem.message : String(problem)}</p>
+          </div>
+        {/snippet}
+      </svelte:boundary>
+    {/key}
   </main>
 {/if}

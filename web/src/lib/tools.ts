@@ -13,6 +13,14 @@ export function readings<Name extends keyof Tools>(machines: Machine[], tool: Na
 type Known = QuotaWindow & { fraction: number };
 export type Quota = QuotaRow & { read_at: number; windows: Known[]; notes: string[]; machine: string };
 
+function fullest(windows: Known[]): Known[] {
+  const known = new Map<string, Known>();
+  for (const window of windows) {
+    if (window.fraction > (known.get(window.label)?.fraction ?? -1)) known.set(window.label, window);
+  }
+  return [...known.values()];
+}
+
 export function quotas(gauges: Reading<Value<"TokenGauge">>[]): Quota[] {
   const newest = new Map<string, QuotaRow & { read_at: number; machine: string }>();
   for (const { name, value, read_at } of gauges.toSorted((a, b) => b.read_at - a.read_at)) {
@@ -22,7 +30,7 @@ export function quotas(gauges: Reading<Value<"TokenGauge">>[]): Quota[] {
     .filter((row) => row.overview.length)
     .map((row) => ({
       ...row,
-      windows: row.overview.filter((window): window is Known => window.fraction !== null),
+      windows: fullest(row.overview.filter((window): window is Known => window.fraction !== null)),
       notes: row.overview
         .filter((window) => window.fraction === null)
         .map(({ label, value }) => (value ? `${label}: ${value}` : label)),
