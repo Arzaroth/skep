@@ -24,10 +24,9 @@ changing a rule and record new ones in the
   line coverage floor, `mise x -- .repo/blood` for the Blood sources,
   `BASE_REF=origin/master mise run gate` on committed work,
   `mise run audit` for the full history.
-- Forgejo `Arzaroth/skep` is the source of truth and pushes to a GitHub mirror.
-  Use the shared babysit-pr skill: push a topic branch to Forgejo and open a
-  ready PR on the mirror for every change. Never push work straight to master.
-  After the PR is verified, fast-forward master to its exact head on Forgejo. Keep branches within the [reviewer limits](.repo/reviewers.json).
+- GitHub `Arzaroth/skep` is the source of truth. Forgejo pulls a read-only copy.
+  Use the shared babysit-pr skill for each topic branch and merge its verified
+  PR through GitHub. Never push directly to master. Keep branches within the [reviewer limits](.repo/reviewers.json).
 - One local OCR review and at most one delta per PR. Keep fixing verified
   defects after that, especially High and Critical ones.
 - Layer commits with the branch name in brackets and no attribution trailers.
