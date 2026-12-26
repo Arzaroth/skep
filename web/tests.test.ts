@@ -523,6 +523,14 @@ test("activity keeps the newest request and drops late replies on logout", async
   assert.deepEqual([past.days, past.lost, past.activity, past.log.replies], [1, null, null, null]);
 });
 
+test("inventory counts distinguish empty lists from failed reads in both agents", async () => {
+  const { hasInventory } = await import("./src/lib/inspect.ts");
+  assert.equal(hasInventory({ packages: [], error: null }), true);
+  assert.equal(hasInventory({ packages: [], error: "pacman failed" }), false);
+  assert.equal(hasInventory({ error: "pacman failed" }), false);
+  assert.equal(hasInventory({ tools: {} }), false);
+});
+
 test("package searches match versions and proxy links keep keys out of URLs", async () => {
   const { packages, proxyPage } = await import("./src/lib/inspect.ts");
   const inventory = { packages: ["curl 7.9", "git 2.4"] };
