@@ -28,7 +28,7 @@ const AT_ONCE: usize = 200;
 const WORTH_TELLING: usize = 200;
 const SHOWN: usize = 2;
 const LAYOUT: u32 = 2;
-const OTHER: &str = "other";
+pub const OTHER: &str = "other";
 const TABLES: &str = "
 CREATE TABLE rule (text TEXT NOT NULL);
 CREATE TABLE files (

@@ -1,6 +1,7 @@
 namespace skep.sql
 
-pub extern service Sqlite {
+/// SQLite is built with its own locks, which is its default, and `c/sql.c` keeps nothing between calls.
+pub shareable extern service Sqlite {
     fn open(path: [u8]) -> u64 = "skep_sql_open";
     fn close(db: u64) -> i32 = "skep_sql_close";
     fn code(db: u64) -> i32 = "skep_sql_code";

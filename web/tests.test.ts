@@ -388,6 +388,45 @@ test("token use is read once a minute and says when it cannot be", async () => {
   assert.throws(() => next("/api/usage"), /was not asked for/);
 });
 
+test("a search shows each machine as it answers", async () => {
+  const { next } = await open();
+  const { finder, phrases, pieces, sessions } = await import("./src/lib/search.svelte.ts");
+  assert.deepEqual(phrases('parser "last row"  x "'), ["parser", "last row", "x"]);
+  const parts = (text: string) => pieces(text, ["Parser", "last row"]).map(({ text, isMatch }) => (isMatch ? `<${text}>` : text)).join("");
+  assert.equal(parts("the [parser] drops a[0] and the [last] [row]"), "the <parser> drops a[0] and the <last> <row>");
+  const one = (session: string, at: number) => ({ agent: "Codex", folder: "/a", session, resume: "", at, matches: 1, shown: [] });
+  const value = (...found: object[]) => ({ error: null, value: { spaces: [], space: null, found, notes: [] } });
+
+  finder.text = "parser";
+  const finding = finder.find(0);
+  next("/api/search")(200, { id: "7" });
+  await settled();
+  next("/api/search?id=7")(200, { machines: { anvil: value(one("a", 5)), forge: null } });
+  await settled();
+  assert.deepEqual(sessions(finder.replies!).map(({ machine, session }) => [machine, session]), [["anvil", "a"]]);
+  assert.equal(finder.isAsking, true);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  next("/api/search?id=7")(200, { machines: { anvil: value(one("a", 5)), forge: value(one("b", 9)) } });
+  await finding;
+  assert.equal(finder.isAsking, false);
+  assert.deepEqual(sessions(finder.replies!).map(({ session }) => session), ["b", "a"]);
+
+  const failing = finder.find(0);
+  next("/api/search")(500, { error: "no search" });
+  await failing;
+  assert.equal(finder.problem, "no search");
+  finder.space = "work";
+  const late = finder.find(0);
+  finder.text = '""';
+  await finder.find(0);
+  assert.equal(finder.isAsking, true);
+  finder.forget();
+  assert.deepEqual([finder.space, finder.isAsking], ["", false]);
+  next("/api/search")(200, { id: "8" });
+  await late;
+  assert.equal(finder.replies, null);
+});
+
 test("a history or a comparison that cannot be read says so", async () => {
   const { hub, next } = await open();
   const reading = hub.refresh();

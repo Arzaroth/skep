@@ -15,12 +15,25 @@ All words must be there. Words quoted together must follow each other. `--folder
 - [Secrets](../../src/secrets.rs) are replaced by `[hidden]` before they are written.
   This goes by the names and shapes secrets usually have, so it can miss one that is
   written in a sentence.
-- It stays in `$XDG_STATE_HOME/skep/search`, which only its user can open. Nothing is
-  sent to the hub. Delete the folder to start again.
+- It stays in `$XDG_STATE_HOME/skep/search`, which only its user can open. The index
+  is never sent anywhere. Delete the folder to start again.
 - Every search first reads what the transcripts gained. The first one reads them all and
   can take a minute or more. A transcript that is deleted leaves the index too.
 - A transcript that cannot be read is named and left out. A folder that cannot be read
   stops the search, so that nothing is missed without a word.
+
+## All machines at once
+
+The page of the hub searches every machine that has this in its `config.toml`:
+
+```toml
+[search]
+share = true
+```
+
+Each one searches its own index and [answers with the matching passages](../decisions/DEC-20261225-0dbd45-search-everywhere.md).
+The hub keeps them in memory for five minutes and never writes them down. Without the
+setting a machine only says that it does not share.
 
 ## Projects kept apart
 
@@ -65,5 +78,6 @@ A change of these settings makes the next search read every transcript again.
 - [src/transcripts.rs](../../src/transcripts.rs) `find`, `read`, `NOT_SAID`
 - [src/places.rs](../../src/places.rs) `Places`, `remotes`, `stood_for`
 - [src/search.rs](../../src/search.rs) `search`, `update`, `space_of`
+- [src/asked.rs](../../src/asked.rs) `keep_answering`, [src/hub/asked.rs](../../src/hub/asked.rs) `Asked`
 - [src/settings.rs](../../src/settings.rs) `Search`
 - [tests/cli/search.rs](../../tests/cli/search.rs)

@@ -6,6 +6,7 @@ export const PAGES = {
   quotas: "Quotas",
   models: "Models",
   agents: "Agents",
+  search: "Search",
 } as const;
 export type Page = keyof typeof PAGES;
 

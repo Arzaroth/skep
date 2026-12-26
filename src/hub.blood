@@ -17,6 +17,7 @@ pub struct Hub {
     known: std.sync.Mutex<std.Map<str, skep.attention.Known>>,
     limits: std.sync.Mutex<std.Vec<skep.limits.Limit>>,
     jobs: skep.hub_jobs.Jobs,
+    asked: skep.hub_asked.Asked,
 }
 
 /// Why there is no answer: the request cannot be read, or the hub cannot do its part.
@@ -35,12 +36,14 @@ pub fn open(sources: skep.Sources) -> Hub needs { std.sys.Fs } fails { skep.stor
         known: std.sync.Mutex.new(known),
         limits: std.sync.Mutex.new(std.Vec.new()),
         jobs: skep.hub_jobs.open(folder, sources.poll),
+        asked: skep.hub_asked.open(sources.poll),
     }
 }
 
 pub fn Hub.close(move hub: Hub) {
-    let Hub { tries, seen, known, limits, jobs, .. } = move hub
+    let Hub { tries, seen, known, limits, jobs, asked, .. } = move hub
     skep.hub_jobs.Jobs.close(move jobs)
+    skep.hub_asked.Asked.close(move asked)
     let _ = std.sync.Mutex.into_inner(move tries)
     let _ = std.sync.Mutex.into_inner(move seen)
     let _ = std.sync.Mutex.into_inner(move known)
@@ -165,6 +168,8 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
         "POST /api/login" => return hub.log_in(mut c)?,
         "POST /api/setup" => return hub.take_setup(ask, mut c)?,
         "GET /api/setup" => return hub.own_setup(ask)?,
+        "GET /api/asked" => return match hub.trusted(ask)? { .Err(refused) => refused.clone(), .Ok(machine) => hub.asked.next(machine) },
+        "POST /api/asked" => return match hub.trusted(ask)? { .Err(refused) => refused.clone(), .Ok(machine) => hub.asked.take(machine, ask, mut c)? },
         _ => (),
     }
     let session = session(ask)
@@ -178,6 +183,8 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
             answer
         },
         "GET /api/state" => json(200, hub.state(now)?),
+        "POST /api/search" => hub.search(mut c)?,
+        "GET /api/search" => hub.asked.so_far(ask.field("id") ?? ""),
         "GET /api/history" => json(200, hub.past(ask, now)?),
         "GET /api/usage" => json(200, hub.usage(ask, now)?),
         "GET /api/setups" => json(200, hub.setups()?.compared()),
@@ -186,6 +193,18 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
             if page is .Some(file) { skep.listen.Answer { status: 200, kind: file.kind.clone(), body: file.bytes.clone() } } else { refused(404, "there is nothing here") }
         },
     }
+}
+
+fn Hub.search(hub: Hub, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
+    let text = c.text(MOST_LOGIN)?
+    let search = std.json.decode<skep.asked.SearchFor>(text) catch { std.json.Bad { .. } => return refused(400, "this is not a search") }
+    let is_empty = true
+    for word in search.words { if word.trim() != "" { is_empty = false } }
+    if is_empty { return refused(400, "say what to look for") }
+    let seen = hub.known_machines()?
+    let only_report = std.Vec.new<str>()
+    for name in seen.keys() { if skep.auth.only_reports(hub.folder, name)? { only_report.push(name.clone()) } }
+    hub.asked.ask(skep.asked.Question { search: .Some(search) }, seen, only_report)?
 }
 
 fn Hub.setups(hub: Hub) -> skep.drift.Kept needs { std.sys.Fs } fails { skep.store.BadFile } {

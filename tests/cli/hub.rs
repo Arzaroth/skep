@@ -40,8 +40,12 @@ pub fn start(sources: Sources, args: &'static [&str]) -> (mpsc::Receiver<String>
 }
 
 pub fn hub(host: &Host) -> String {
+    hub_with(host, host.sources())
+}
+
+pub fn hub_with(host: &Host, sources: Sources) -> String {
     host.skep(&["hub", "password"]).unwrap();
-    let (hears, _) = start(host.sources(), &["hub", "serve", "--listen", "127.0.0.1:0"]);
+    let (hears, _) = start(sources, &["hub", "serve", "--listen", "127.0.0.1:0"]);
     let told = hears.recv_timeout(Duration::from_secs(10)).unwrap();
     told.rsplit_once("//").unwrap().1.to_owned()
 }
@@ -80,7 +84,7 @@ pub fn log_in(hub: &str) -> String {
     format!("Cookie: {}\r\n", cookie.split(';').next().unwrap())
 }
 
-fn worker(host: &Host) -> Sources {
+pub fn worker(host: &Host) -> Sources {
     Sources {
         curl: "curl".into(),
         ..host.sources()
@@ -413,6 +417,9 @@ fn the_page_comes_with_all_it_needs() {
         assert!(answer.contains(&format!("Content-Type: {kind}")), "{path}");
         assert!(sources.contains(path), "{path} is not used");
     }
+    let overview = load("/");
+    let (_, document) = overview.split_once("\r\n\r\n").unwrap();
+    assert!(document.contains("</html>"));
     for view in [
         "/machines",
         "/jobs",
@@ -421,10 +428,13 @@ fn the_page_comes_with_all_it_needs() {
         "/quotas",
         "/models",
         "/agents",
+        "/search",
         "/setups",
         "/machines/a%20b",
     ] {
-        assert_eq!(load(view), load("/"), "{view}");
+        let answer = load(view);
+        assert!(answer.starts_with("HTTP/1.1 200"), "{view}");
+        assert!(answer.ends_with(document), "{view}");
     }
     for nowhere in ["/nothing", "/machines/", "/machines/a/b", "/app.map"] {
         assert!(load(nowhere).starts_with("HTTP/1.1 404"), "{nowhere}");

@@ -51,7 +51,9 @@ pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs,
                     } catch { std.sys.IoError { kind, path } => fail Failure { text: "${path}: ${kind}", code: 2 } }
                 }
                 if asked.since is .Some(time) { question.since = std.u64.saturating_sub(skep.settings.now(), time.seconds) }
-                let answer = skep.search.search(sources, std.sys.Fs.resolve(".") ?? "", question)?
+                let left_out = std.Vec.new<str>()
+                let answer = skep.search.search(sources, std.sys.Fs.resolve(".") ?? "", question, mut left_out)?
+                for line in left_out { skep.run.say(line) }
                 .Reply { text: if asked.json { std.json.encode(answer) } else { found(answer, sources) }, code: if answer.found.is_empty() { 1 } else { 0 } }
             },
             .Hub(asked) => reply(hub(asked, sources)?),

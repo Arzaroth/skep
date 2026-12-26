@@ -11,6 +11,9 @@
   forecast of when it runs out.
 - The agents page shows each agent on each machine, and `skep drift --json` lists the agents
   a machine has. `/setups` now opens `/agents`.
+- The page searches what was said to the agents of every machine at once. A machine only
+  answers with `share = true` under `[search]` in its `config.toml`. The hub writes nothing
+  of it down.
 - The page of a machine no longer stays empty when one folder holds two kinds of build output.
 
 ## 0.5.0 - 2026-12-26

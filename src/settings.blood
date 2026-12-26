@@ -23,6 +23,7 @@ pub struct Jobs {
 
 /// `apart` is in the order of its names.
 pub struct Search {
+    share: bool = false,
     apart: std.Vec<Group> = std.Vec.new(),
     exclude: std.Vec<str> = std.Vec.new(),
     keep: std.Vec<str> = std.Vec.new(),
@@ -131,6 +132,7 @@ fn from_text(file: str) -> Settings fails { BadSetting } {
                 "jobs.ram" => all.jobs.ram = .Some(size(value)?),
                 "jobs.cpus" => all.jobs.cpus = .Some(count(value)?),
                 "setups.share" => all.share_setups = flag(value)?,
+                "search.share" => all.search.share = flag(value)?,
                 "search.apart" => all.search.apart = groups(value)?,
                 "search.exclude" => all.search.exclude = texts(value)?,
                 "search.keep" => all.search.keep = texts(value)?,

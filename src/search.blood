@@ -59,8 +59,9 @@ fn failed(error: skep.sql.Failed) -> skep.run.Refused { refused("the search inde
 
 fn unusable(error: std.sys.IoError) -> skep.run.Refused { skep.run.Refused { why: "${error}" } }
 
-/// Searches what was said on this machine, after reading what is new since the last search.
-pub fn search(sources: skep.Sources, here: str, question: Question) -> Answer needs { skep.enter.LibcThreads, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, skep.sql.Sqlite } fails { skep.run.Refused, skep.store.BadFile } {
+/// Searches what was said on this machine, after reading what is new since the last search. `left_out`
+/// gets a line for all that could not be searched.
+pub fn search(sources: skep.Sources, here: str, question: Question, mut left_out: std.Vec<str>) -> Answer needs { skep.enter.LibcThreads, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, skep.sql.Sqlite } fails { skep.run.Refused, skep.store.BadFile } {
     let rules = skep.settings.settings(sources)?.search
     let places = skep.places.places(sources, rules)?
     let apart = std.Vec.new<skep.settings.Group>()
@@ -78,12 +79,12 @@ pub fn search(sources: skep.Sources, here: str, question: Question) -> Answer ne
     } else if !apart.is_empty() { space = .Some(space_of(apart, here)) }
 
     let folder = "${sources.state_folder()?}/search"
-    let index = up_to_date(sources, places, folder)?
+    let index = up_to_date(sources, places, folder, mut left_out)?
     defer index.close()
     try {
         let unsure = index.ask("SELECT count(DISTINCT coalesce(session, path)) FROM files WHERE is_unsure", std.Vec.new())?[0][0].number()
         if unsure > 0 {
-            skep.run.say("left out all or part of ${unsure} session${if unsure == 1 { "" } else { "s" }}, since nothing tells which git server their folder uses. `[search] keep` names folders to search anyway")
+            left_out.push("left out all or part of ${unsure} session${if unsure == 1 { "" } else { "s" }}, since nothing tells which git server their folder uses. `[search] keep` names folders to search anyway")
         }
         let folders = std.Vec.new<str>()
         for row in index.ask("SELECT DISTINCT coalesce(folder, '') FROM files", std.Vec.new())? {
@@ -105,14 +106,14 @@ pub fn space_of(apart: std.Vec<skep.settings.Group>, folder: str) -> str {
 }
 
 /// Only one search reads what is new at a time, the others wait for it.
-fn up_to_date(sources: skep.Sources, places: skep.places.Places, folder: str) -> skep.sql.Index needs { skep.enter.LibcThreads, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, skep.sql.Sqlite } fails { skep.run.Refused, skep.store.BadFile } {
+fn up_to_date(sources: skep.Sources, places: skep.places.Places, folder: str, mut left_out: std.Vec<str>) -> skep.sql.Index needs { skep.enter.LibcThreads, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, skep.sql.Sqlite } fails { skep.run.Refused, skep.store.BadFile } {
     let .Some(home) = sources.home else { fail refused("HOME is not set") }
     skep.store.make_private(folder)?
     let lock = std.sys.Fs.open("${folder}/lock", .ReadWriteCreate) catch { error => fail unusable(error) }
     defer std.sys.Fs.close(move lock) ?? ()
     std.sys.Fs.lock(lock, .Exclusive) catch { error => fail unusable(error) }
     let index = open(folder, places.rule()) catch { error => fail failed(error) }
-    update(mut index, home, places) catch {
+    update(mut index, home, places, mut left_out) catch {
         skep.sql.Failed { code, why } => { index.close(); fail failed(skep.sql.Failed { code, why }) },
         skep.run.Refused { why } => { index.close(); fail refused(why) },
         skep.store.BadFile.Unusable { path, why } => { index.close(); fail skep.store.BadFile.Unusable { path, why } },
@@ -151,7 +152,7 @@ struct Known { id: i64, size: u64, changed: u64, read_to: u64, place: skep.place
 
 struct Task { transcript: skep.transcripts.Transcript, known: Option<i64> = .None, from: u64 = 0, place: skep.places.Place }
 
-fn update(mut index: skep.sql.Index, home: str, places: skep.places.Places) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, skep.sql.Sqlite } fails { skep.sql.Failed, skep.run.Refused, skep.store.BadFile } {
+fn update(mut index: skep.sql.Index, home: str, places: skep.places.Places, mut left_out: std.Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, skep.sql.Sqlite } fails { skep.sql.Failed, skep.run.Refused, skep.store.BadFile } {
     let known = std.Map.new<str, Known>()
     for row in index.ask("SELECT path, id, size, changed, read_to, place FROM files", std.Vec.new())? {
         known.insert(row[0].text(), Known { id: row[1].number().to_i64(), size: row[2].number(), changed: row[3].number(), read_to: row[4].number(), place: skep.places.place_of(row[5].number()) })
@@ -176,13 +177,13 @@ fn update(mut index: skep.sql.Index, home: str, places: skep.places.Places) need
     index.run("COMMIT")?
     if tasks.is_empty() { return () }
     if tasks.len() >= WORTH_TELLING { skep.run.say("reading ${tasks.len()} transcripts, the next search only reads what is new") }
-    add(mut index, tasks, places)?
+    add(mut index, tasks, places, mut left_out)?
 }
 
 enum Read { Part { task: u64, part: skep.transcripts.Part }, Lost { why: str } }
 
 /// Several read while one writes, a few hundred files at a time.
-fn add(mut index: skep.sql.Index, tasks: std.Vec<Task>, places: skep.places.Places) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, skep.sql.Sqlite } fails { skep.sql.Failed, skep.run.Refused } {
+fn add(mut index: skep.sql.Index, tasks: std.Vec<Task>, places: skep.places.Places, mut left_out: std.Vec<str>) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, skep.sql.Sqlite } fails { skep.sql.Failed, skep.run.Refused } {
     let rules = skep.secrets.rules() catch { regex.Refused { .. } => fail refused("the rules that hide secrets cannot be read") }
     let reader = skep.transcripts.Reader { places: places.clone(), rules: move rules }
     let judged = std.sync.Mutex.new(std.Map.new<str, skep.places.Place>())
@@ -192,7 +193,7 @@ fn add(mut index: skep.sql.Index, tasks: std.Vec<Task>, places: skep.places.Plac
     scope {
         let hands = std.Vec.new<std.tasks.Task<(), std.tasks.NoError>>()
         for _ in 0..std.num.min(READERS, tasks.len()) { hands.push(fork { read_on(reader, judged, tasks, next, parts) }) }
-        write_all(mut index, tasks, parts) catch { error => lost = .Some(error) }
+        write_all(mut index, tasks, parts, mut left_out) catch { error => lost = .Some(error) }
         std.sync.Channel.close(parts)
         std.Vec.drain_with(move hands, { move hand => std.tasks.Task.join_ok(move hand) })
     }
@@ -211,7 +212,7 @@ fn read_on(reader: skep.transcripts.Reader, judged: std.sync.Mutex<std.Map<str, 
     }
 }
 
-fn write_all(mut index: skep.sql.Index, tasks: std.Vec<Task>, parts: std.sync.Channel<Read>) needs { std.sys.Stdio, skep.sql.Sqlite } fails { skep.sql.Failed } {
+fn write_all(mut index: skep.sql.Index, tasks: std.Vec<Task>, parts: std.sync.Channel<Read>, mut left_out: std.Vec<str>) needs { skep.sql.Sqlite } fails { skep.sql.Failed } {
     let left = tasks.len()
     while left > 0 {
         index.run("BEGIN")?
@@ -219,7 +220,7 @@ fn write_all(mut index: skep.sql.Index, tasks: std.Vec<Task>, parts: std.sync.Ch
             left -= 1
             match parts.recv() catch { std.sync.ChannelClosed { .. } => return () } {
                 .Part { task, part } => keep(mut index, tasks[task], part)?,
-                .Lost { why } => skep.run.say("left out ${why}"),
+                .Lost { why } => left_out.push("left out ${why}"),
             }
         }
         index.run("COMMIT")?

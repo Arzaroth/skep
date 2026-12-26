@@ -72,6 +72,8 @@ Vocabulary follows the [glossary](brain/glossary.md). The reasons are in the
 - [x] Search the transcripts agents already write. The index stays on the machine
       that holds them, secrets are hidden in results, and work and personal
       projects are searched apart.
+- [x] Search all machines from the page. Each one has to allow it, and the hub
+      keeps nothing.
 
 ## Not planned
 

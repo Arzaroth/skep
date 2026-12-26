@@ -30,7 +30,8 @@ struct State { kept: std.Map<str, Kept>, changed: std.sync.Shared<std.sync.WaitF
 /// The jobs that go through this hub. `second` is shorter in the checks.
 pub struct Jobs { folder: str, second: u64, most_log: u64, state: std.sync.Mutex<State> }
 
-fn a_flag() -> std.sync.Shared<std.sync.WaitFlag> { std.sync.Shared.new<std.sync.WaitFlag>(std.sync.WaitFlag.new()) }
+/// `changed` is a flag that is set once, by `tell`, which puts another one in its place.
+pub fn a_flag() -> std.sync.Shared<std.sync.WaitFlag> { std.sync.Shared.new<std.sync.WaitFlag>(std.sync.WaitFlag.new()) }
 
 pub fn open(folder: str, second: u64) -> Jobs {
     Jobs { folder: "${folder}/jobs", second, most_log: MOST_LOG, state: std.sync.Mutex.new(State { kept: std.Map.new(), changed: a_flag() }) }
@@ -51,13 +52,13 @@ fn unusable(path: str, why: str) -> skep.store.BadFile { skep.store.BadFile.Unus
 
 fn Jobs.file(jobs: Jobs, id: str, name: str) -> str { "${jobs.folder}/${id}/${name}" }
 
-fn State.tell(mut state: State) {
-    let flag = std.mem.replace(mut state.changed, a_flag())
+pub fn tell(mut changed: std.sync.Shared<std.sync.WaitFlag>) {
+    let flag = std.mem.replace(mut changed, a_flag())
     flag.with({ flag => flag.notify_all() })
     std.sync.Shared.release_with(move flag, { move flag => std.sync.WaitFlag.close(move flag) })
 }
 
-fn since(at: u64) -> u64 needs { std.sys.Clock } { std.u64.saturating_sub(std.sys.Clock.now(), at) }
+pub fn since(at: u64) -> u64 needs { std.sys.Clock } { std.u64.saturating_sub(std.sys.Clock.now(), at) }
 
 /// Ends the jobs whose worker went silent, and forgets those nobody asks about any more.
 fn Jobs.sweep(jobs: Jobs, mut state: State) needs { std.sys.Fs, std.sys.Clock } {
@@ -81,14 +82,14 @@ fn Jobs.end(jobs: Jobs, mut state: State, id: str, why: str) needs { std.sys.Fs 
     job.size = append(jobs.file(id, "log"), skep.orders.framed(skep.orders.END, std.json.encode(end)).view_of()) ?? job.size
     job.stage = .Ended
     state.kept.insert(id.clone(), job)
-    state.tell()
+    tell(mut state.changed)
 }
 
 /// Waits for the next change, and says whether it is time to answer: something was found, or nothing for long.
-fn Jobs.is_time(jobs: Jobs, start: u64, is_found: bool, move changed: std.sync.Shared<std.sync.WaitFlag>) -> bool needs { std.sys.Clock, std.tasks.Tasks } {
-    let left = std.u64.saturating_sub(jobs.second * WAIT, since(start))
+pub fn is_time(second: u64, start: u64, is_found: bool, move changed: std.sync.Shared<std.sync.WaitFlag>) -> bool needs { std.sys.Clock, std.tasks.Tasks } {
+    let left = std.u64.saturating_sub(second * WAIT, since(start))
     let is_time = is_found || left == 0 || std.tasks.scope_cancelled()
-    if !is_time { let _ = changed.with({ flag => flag.wait_cancel(.Some(std.num.min(left, jobs.second * LOOK_AGAIN))) }) }
+    if !is_time { let _ = changed.with({ flag => flag.wait_cancel(.Some(std.num.min(left, second * LOOK_AGAIN))) }) }
     std.sync.Shared.release_with(move changed, { move flag => std.sync.WaitFlag.close(move flag) })
     is_time
 }
@@ -158,7 +159,7 @@ fn Jobs.work(jobs: Jobs, machine: str) -> skep.listen.Answer needs { std.sys.Fs,
             jobs.sweep(mut state)
             (jobs.next(mut state, machine), state.changed.share())
         })
-        if jobs.is_time(start, order is .Some(_), move changed) { return skep.hub.json(200, order) }
+        if is_time(jobs.second, start, order is .Some(_), move changed) { return skep.hub.json(200, order) }
     }
 }
 
@@ -211,7 +212,7 @@ fn Jobs.take_code(jobs: Jobs, machine: str, id: str, mut c: skep.listen.Connecti
     jobs.state.with({ mut state =>
         if state.kept.lookup(id) is .Some(job) {
             state.kept.insert(id.clone(), Kept { stage: .Ready, sender: now, worker: now, ..job.clone() })
-            state.tell()
+            tell(mut state.changed)
         }
     })
     done()
@@ -273,7 +274,7 @@ fn Jobs.add_to_log(jobs: Jobs, mut state: State, machine: str, id: str, ask: ske
     }
     if ask.number("end") is .Some(_) { job.stage = .Ended }
     state.kept.insert(id.clone(), job)
-    state.tell()
+    tell(mut state.changed)
     done()
 }
 
@@ -296,7 +297,7 @@ fn Jobs.give_log(jobs: Jobs, machine: str, id: str, ask: skep.listen.Ask) -> ske
             (heard_size(mut state, machine, id), state.changed.share())
         })
         size = now
-        if jobs.is_time(start, (now ?? 18446744073709551615) > from, move changed) { break }
+        if is_time(jobs.second, start, (now ?? 18446744073709551615) > from, move changed) { break }
     }
     let part = std.bytes.Bytes.new()
     let .Some(size) = size else { return gone() }

@@ -142,6 +142,7 @@ pub fn an_agent_reports_until_it_is_stopped(tmp: std.r#test.TempDir) needs { std
             std.tasks.scope_token().cancel()
             std.tasks.Task.join_ok(move agent)
         }
-        assert std.sys.Stdio.CaptureControl.stderr_text()? == "skep: reporting to the hub\nskep: http://hub:7077: go away\n"
+        let said = std.sys.Stdio.CaptureControl.stderr_text()?
+        assert said.starts_with("skep: reporting to the hub\n") && said.contains("skep: http://hub:7077: go away\n")
     }
 }

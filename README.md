@@ -156,6 +156,13 @@ search reads them all. To keep work and personal projects apart, name one side:
 work = ["~/work"]
 ```
 
+To search every machine from the page of the hub, allow it on each of them:
+
+```toml
+[search]
+share = true
+```
+
 To leave projects out of the index altogether, name their git server or a folder:
 
 ```toml

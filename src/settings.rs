@@ -33,6 +33,7 @@ pub struct Settings {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Search {
+    pub share: bool,
     pub apart: BTreeMap<String, Vec<String>>,
     pub exclude: Vec<String>,
     pub keep: Vec<String>,
