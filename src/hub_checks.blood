@@ -210,6 +210,10 @@ pub fn what_machines_tell_is_shown(tmp: std.r#test.TempDir) needs { std.sys.Host
         let own = call(port, "GET /api/setup", bearer(tower)).body
         assert own.contains("\"baseline\":\"leaf\"") && own.contains("\"tower\":{") && own.contains("\"what\":\"extra\"")
         assert call(port, "GET /api/setups", cookie).body == own
+        skep.auth.remove_machine("${tmp.path()}/state/skep/hub", "leaf") ?? ()
+        assert call(port, "POST /api/setup", bearer(tower), setup).status == "200"
+        let again = skep.auth.add_machine("${tmp.path()}/state/skep/hub", "leaf", false) ?? ""
+        assert call(port, "GET /api/setup", bearer(again)).body.contains("\"baseline\":null")
         for name in ["tower", "leaf"] { skep.auth.remove_machine("${tmp.path()}/state/skep/hub", name) ?? () }
         assert call(port, "GET /api/state", cookie).body.contains("\"machines\":[],\"attention\":[]")
     })?
@@ -344,12 +348,14 @@ pub fn a_hub_is_served_until_it_is_stopped(tmp: std.r#test.TempDir) needs { std.
     skep.auth.set_password(skep.hub.folder(sources)?, OWNER)?
     assert told(sources, "serve", "nowhere").starts_with("nowhere: this is not an address and a port") && told(sources, "serve", "192.0.2.1:1").starts_with("192.0.2.1:1: ")
     write(tmp, "config.toml", "[hub]\nnotify = 1\n")?
+    write(tmp, "state/skep/hub/jobs/old/code", "")?
     provide { std.sys.Stdio.Capture } {
         scope {
             let hub = fork { skep.hub.serve(sources, "127.0.0.1:0") catch { _ => () } }
             let said = ""
             for _ in 0..1000 { if !said.contains("config.toml") { std.sys.Clock.sleep(std.time.Duration { ns: 10000000 }); said = std.sys.Stdio.CaptureControl.stderr_text() ?? "" } }
             assert said.starts_with("skep: the hub listens on http://127.0.0.1:") && said.contains("config.toml")
+            assert !(std.sys.Fs.exists("${tmp.path()}/state/skep/hub/jobs/old") ?? true)
             let port = std.num.parse_u64(std.text.split(std.text.lines(said)[0], ":")[3]) ?? 0
             let happened = call(port.to_u16(), "GET /api/activity", logged_in(port.to_u16())).body
             assert happened.contains("\"title\":\"The hub started\"") && happened.contains("\"detail\":\"skep ${skep.cli.version()}\"")

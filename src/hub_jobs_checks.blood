@@ -19,7 +19,8 @@ pub fn a_job_goes_from_one_machine_to_another(tmp: std.r#test.TempDir) needs { s
     with_hub(tmp, 20000000, 100, { port, tower, leaf =>
         let me = skep.auth.add_machine(folder, "me", false) ?? ""
         assert call(port, "POST /api/jobs", bearer(me), ORDER).body == "{\"error\":\"the hub knows no machine named any\"}"
-        assert call(port, "POST /api/report", bearer(tower), WORKER).status == "200" && call(port, "POST /api/jobs", bearer(leaf), ORDER).status == "403"
+        assert call(port, "POST /api/report", bearer(tower), WORKER).status == "200" && call(port, "POST /api/jobs", bearer(leaf), ORDER).body == "{\"error\":\"leaf may only report to this hub\"}"
+        for what in ["POST /api/work", "GET /api/jobs/a/log"] { assert call(port, what, bearer(leaf)).status == "403" }
         assert call(port, "POST /api/jobs", bearer(me), "[").status == "400" && call(port, "POST /api/jobs", bearer(me), " ".repeat(262145)).status == "413"
         let id = new_job(port, me, false)
         let job = "/api/jobs/${id}"
@@ -30,12 +31,13 @@ pub fn a_job_goes_from_one_machine_to_another(tmp: std.r#test.TempDir) needs { s
         assert work.contains("\"id\":\"${id}\",\"from\":\"me\",\"on\":\"tower\"")
         assert is_gone(call(port, "GET ${job}/code", bearer(me))) && call(port, "GET ${job}/code", bearer(tower)).body == "CODE"
         for (at, status) in [("0", "200"), ("0", "200"), ("9", "409")] { assert call(port, "POST ${job}/log?at=${at}", bearer(tower), "abc").status == status }
+        assert call(port, "POST ${job}/log?at=3", bearer(tower), "x".repeat(1048577)).status == "400"
         assert is_gone(call(port, "POST ${job}/log?at=3", bearer(me), "x")) && is_gone(call(port, "GET ${job}/log?from=0", bearer(tower)))
         assert call(port, "GET ${job}/log?from=1", bearer(me)).body == "bc" && call(port, "GET ${job}/log?from=3", bearer(me)).body == ""
         assert is_gone(call(port, "POST ${job}/files", bearer(me), "x")) && call(port, "POST ${job}/files", bearer(tower), "FILES").status == "200"
         assert is_gone(call(port, "GET ${job}/files", bearer(tower))) && call(port, "GET ${job}/files", bearer(me)).body == "FILES"
         assert call(port, "POST ${job}/log?end=1", bearer(tower), "d").status == "200" && is_gone(call(port, "POST ${job}/log?at=4", bearer(tower), "x"))
-        assert call(port, "GET ${job}/nothing", bearer(me)).body == "{\"error\":\"there is nothing here\"}"
+        assert call(port, "GET ${job}/nothing", bearer(me)).body == "{\"error\":\"there is nothing here\"}" && call(port, "PUT ${job}", bearer(me)).status == "404"
         assert call(port, "POST ${job}/stop", bearer(tower)).status == "200" && call(port, "GET ${job}/log", bearer(me)).body == "abcd"
         assert call(port, "POST ${job}/stop", bearer(me)).status == "200" && is_gone(call(port, "GET ${job}/log", bearer(me)))
         assert !(std.sys.Fs.exists("${folder}/jobs/${id}") ?? true)
@@ -47,12 +49,18 @@ pub fn a_job_ends_when_a_side_goes_silent(tmp: std.r#test.TempDir) needs { std.s
     with_hub(tmp, 20000000, 3, { port, tower, _leaf =>
         let me = skep.auth.add_machine(folder, "me", false) ?? ""
         assert call(port, "POST /api/report", bearer(tower), WORKER).status == "200"
+        let untaken = new_job(port, me, true)
+        let missed = ""
+        for _ in 0..20 { if missed == "" { missed = call(port, "GET /api/jobs/${untaken}/log", bearer(me)).body } }
+        assert missed.contains("\"code\":125") && missed.contains("tower stopped answering")
+        assert call(port, "POST /api/jobs/${untaken}/stop", bearer(me)).status == "200"
+
         let id = new_job(port, me, true)
         for _ in 0..2 { assert call(port, "GET /api/work", bearer(tower)).body.contains(id) }
         assert call(port, "POST /api/jobs/${id}/log?at=0", bearer(tower), "x").status == "200" && call(port, "GET /api/work", bearer(tower)).body == "null"
         let end = ""
         for _ in 0..20 { if end == "" { end = call(port, "GET /api/jobs/${id}/log?from=1", bearer(me)).body } }
-        assert end.contains("tower stopped answering")
+        assert end.contains("\"code\":125") && end.contains("tower stopped answering")
         for _ in 0..4 { assert call(port, "GET /api/work", bearer(tower)).body == "null" }
         assert is_gone(call(port, "GET /api/jobs/${id}/log", bearer(me)))
 

@@ -41,6 +41,8 @@ pub fn build_output_is_found_by_what_made_it(tmp: std.r#test.TempDir) needs { st
     assert found(tmp, sources)? == "app: Cache, app: Gradle build output, app: Next.js build output, app: Node packages, app: PHP packages, app: Python packages, app: Rust build output"
     let first = std.text.lines(skep_says(sources, "storage"))[0].clone()
     assert first.contains("KiB  Node packages, used ") && first.contains("s ago: /")
+    let all = skep_says(sources, "storage --json")
+    assert std.text.split(all, "\"folder\":").len() == 8 && all.contains("/home/repos/app\",\"what\":\"Cache\",\"size\":10")
     assert skep.storage.last(sources)?.places.len() == 7
 }
 

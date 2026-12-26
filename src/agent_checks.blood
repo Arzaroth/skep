@@ -26,6 +26,8 @@ pub fn a_machine_is_linked_once_the_hub_took_its_report(tmp: std.r#test.TempDir)
     let sources = host(tmp)?
     hub(tmp)?
     assert skep_says(sources, "agent").ends_with("/link.json is not there, run `skep join <url>` first")
+    let refused = skep_says(sources, "run --ram 1G --on any --bring out -- make")
+    assert refused.starts_with("125: ") && refused.ends_with("run `skep join <url>` first")
     provide { std.sys.Stdio.Capture } {
         std.sys.Stdio.CaptureControl.feed_text("secret-word\r\nmore")
         let token = skep.secret.ask("Token") catch { _ => "" }
@@ -105,6 +107,9 @@ pub fn a_machine_says_how_it_differs(tmp: std.r#test.TempDir) needs { std.sys.Ho
     write(tmp, "config.toml", "[setups]\nshare = false\n")?
     let _ = sent(tmp)
     assert skep_says(sources, "agent --once") == "reported to http://hub:7077" && !sent(tmp).contains("/api/setup")
+    let _ = skep_says(sources, "drift")
+    let asked = sent(tmp)
+    assert asked.contains("/api/setup") && !asked.contains("Be brief.")
     write(tmp, "config.toml", "[")?
     assert skep_says(sources, "drift").contains("/config.toml: line 1: ")
     write(tmp, "config.toml", "")?
