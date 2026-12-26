@@ -23,3 +23,11 @@ test "the logs of a machine are read without addresses" {
         skep.checks.the_logs_of_a_machine_are_read_without_addresses(tmp)?
     }
 }
+
+test "a broken event log does not block reports or setups" {
+    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_broken_event_log_does_not_block_reports_or_setups(tmp)?
+    }
+}

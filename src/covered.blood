@@ -45,7 +45,7 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.o
     skep.checks.a_process_of_a_mac_is_known_by_its_start()
     skep.checks.volumes_of_one_container_are_one_disk()
     skep.checks.a_job_of_a_mac_keeps_the_processes_it_started()
-    for number in 0..98 {
+    for number in 0..99 {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         match number {
@@ -147,6 +147,7 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.o
             95 => skep.checks.what_happened_is_kept_once_and_shown_newest_first(tmp)?,
             96 => skep.checks.an_alert_that_lasted_is_told_when_it_is_over(tmp)?,
             97 => skep.checks.the_logs_of_a_machine_are_read_without_addresses(tmp)?,
+            98 => skep.checks.a_broken_event_log_does_not_block_reports_or_setups(tmp)?,
             _ => assert false,
         }
     }

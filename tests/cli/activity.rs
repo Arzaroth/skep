@@ -168,3 +168,37 @@ fn the_logs_of_a_machine_are_read_without_addresses() {
         "{notes}"
     );
 }
+
+#[test]
+fn a_broken_event_log_does_not_block_reports_or_setups() {
+    let host = one_card();
+    let folder = host.path().join("state/skep/hub");
+    let token = host.skep(&["hub", "add", "tower"]).unwrap().text;
+    fs::write(folder.join("events"), "").unwrap();
+    let address = hub(&host);
+    let bearer = format!("Authorization: Bearer {token}\r\n");
+    let send = |path: &str, body: Value| {
+        assert_eq!(ask(&address, path, &bearer, &body.to_string()).status, 200);
+    };
+    send(
+        "POST /api/report",
+        json!({"ended":[{"at":now(), "program":"make"}]}),
+    );
+    assert!(folder.join("seen.json").is_file());
+    send("POST /api/setup", json!({}));
+    send("POST /api/setup", json!({"Codex":{"new":{}}}));
+    assert!(
+        fs::read_to_string(folder.join("setups.json"))
+            .unwrap()
+            .contains("new")
+    );
+}
+
+#[test]
+fn a_question_cannot_mix_a_search_and_a_log_request() {
+    let host = one_card();
+    let address = hub(&host);
+    let session = log_in(&address);
+    let both = r#"{"log":{},"search":{"words":["hello"]}}"#;
+    assert_eq!(ask(&address, "POST /api/ask", &session, both).status, 400);
+}
