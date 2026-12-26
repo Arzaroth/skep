@@ -120,6 +120,7 @@ impl Host {
             remuda: self.path().join("bin/remuda"),
             tokengauge: self.path().join("bin/tokengauge"),
             curl: self.path().join("bin/curl"),
+            bin: self.path().join("bin"),
             journalctl: self.path().join("bin/journalctl"),
             processes: self.path().join("proc"),
             cgroups: self.path().join("cgroup"),

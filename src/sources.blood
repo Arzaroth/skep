@@ -14,6 +14,7 @@ pub struct Sources {
     remuda: str = "remuda",
     tokengauge: str = "tokengauge",
     curl: str = "curl",
+    bin: str = "",
     journalctl: str = "journalctl",
     systemd_run: str = "systemd-run",
     bwrap: str = "bwrap",

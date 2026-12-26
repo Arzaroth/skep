@@ -430,6 +430,8 @@ fn the_page_comes_with_all_it_needs() {
         "/agents",
         "/search",
         "/activity",
+        "/router",
+        "/maintenance",
         "/setups",
         "/machines/a%20b",
     ] {

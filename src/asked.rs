@@ -38,14 +38,15 @@ pub struct Question {
     pub id: String,
     pub search: Option<SearchFor>,
     pub log: Option<LogFor>,
+    pub inspect: Option<String>,
 }
 
 impl Question {
     pub fn is_empty(&self) -> bool {
         let is_blank = |search: &SearchFor| search.words.iter().all(|word| word.trim().is_empty());
-        match (&self.log, &self.search) {
-            (Some(_), None) => false,
-            (None, Some(search)) => is_blank(search),
+        match (&self.inspect, &self.log, &self.search) {
+            (Some(_), None, None) | (None, Some(_), None) => false,
+            (None, None, Some(search)) => is_blank(search),
             _ => true,
         }
     }
@@ -109,6 +110,10 @@ fn answer(sources: &Sources, link: &Link, question: &Question) {
 
 fn reply(sources: &Sources, question: &Question) -> Reply {
     let value = match question {
+        Question {
+            inspect: Some(what),
+            ..
+        } => crate::inspect::inspect(sources, what),
         Question {
             search: Some(asked),
             ..

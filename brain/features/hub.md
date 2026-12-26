@@ -40,6 +40,8 @@ The page is a Svelte app, built into the binary. Each view has its own address:
 | `/tokens` | tokens and their cost by day or month, split by model, machine and account |
 | `/quotas` | each quota with its forecast, and how full it was over the last 8 days |
 | `/models` | the local models of all machines |
+| `/router` | Remuda service health, active logins and proxy settings |
+| `/maintenance` | version differences and searchable installed packages on each machine |
 | `/activity` | ended jobs, resolved alerts, setup and version changes, hub starts and recent logs |
 | `/search` | what was said to the agents of every machine that [shares it](search.md) |
 | `/agents` | the [agent setups](setups.md) of all machines. `/setups` opens it too |
@@ -87,6 +89,18 @@ skep journal. Each agent filters secrets and email addresses. Machines that only
 are excluded. The hub holds replies in memory for up to five minutes. Logging out clears
 the page, including replies still on the way.
 
+## Router and Maintenance
+
+Both pages [ask the machines](../decisions/DEC-20261226-11675a-operations.md) on opening
+and on **Read again**. A silent machine or failed check is labelled. Router shows the
+Remuda service check separately from the proxy settings. Enter the origin of a machine's
+Remuda page to open its own proxy controls. No proxy key is sent to skep's hub.
+
+Maintenance compares versions of skep, Remuda, TokenGauge and Kiln. It checks pacman,
+dpkg-query, rpm and Homebrew in order. The first installed one supplies the list.
+The page searches the first 5,000 names and versions, displaying up to 100 matches.
+It never updates packages.
+
 ## What needs attention
 
 - A machine that was silent for two minutes, or cannot be read. A silent one shows
@@ -109,6 +123,8 @@ after 30 days.
 
 ## Sources
 
+- [src/inspect.rs](../../src/inspect.rs), [src/inspect.blood](../../src/inspect.blood)
+- [web/src/views/Inspection.svelte](../../web/src/views/Inspection.svelte)
 - [src/hub/events.rs](../../src/hub/events.rs), [src/events.blood](../../src/events.blood)
 - [src/log.rs](../../src/log.rs), [src/log.blood](../../src/log.blood)
 - [web/src/views/Activity.svelte](../../web/src/views/Activity.svelte), [tests/cli/activity.rs](../../tests/cli/activity.rs)

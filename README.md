@@ -128,6 +128,10 @@ On machines that have them, skep also shows the quotas of
 [Remuda](https://github.com/Arzaroth/remuda) and the models of
 [Kiln](https://github.com/Arzaroth/Kiln).
 
+**Router** checks Remuda on each machine. Enter the address of its Remuda page
+to open the proxy controls there. **Maintenance** compares tool versions and
+searches installed packages by name or version. Both read on demand.
+
 Open **Activity** to see jobs that ended, alerts that cleared, changes to agents and
 skep upgrades. Its **Logs** tab asks the machines for recent Remuda and skep messages.
 The hub keeps events for 30 days. It only holds log replies in memory.

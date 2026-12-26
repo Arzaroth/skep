@@ -7,6 +7,7 @@
   import Icon from "./parts/Icon.svelte";
   import Activity from "./views/Activity.svelte";
   import Agents from "./views/Agents.svelte";
+  import Inspection from "./views/Inspection.svelte";
   import Jobs from "./views/Jobs.svelte";
   import Login from "./views/Login.svelte";
   import MachineView from "./views/Machine.svelte";
@@ -92,6 +93,8 @@
       <Search />
     {:else if route.view === "activity"}
       <Activity {machines} />
+    {:else if route.view === "router" || route.view === "maintenance"}
+      {#key route.view}<Inspection view={route.view} {machines} />{/key}
     {:else if route.view === "tokens"}
       <Tokens {machines} />
     {:else if route.view === "quotas"}

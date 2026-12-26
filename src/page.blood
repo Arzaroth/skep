@@ -19,7 +19,7 @@ fn file(kind: str, text: str) -> Option<File> {
 }
 
 fn is_view(path: str) -> bool {
-    let views: std.Vec<str> = ["/machines", "/jobs", "/storage", "/tokens", "/quotas", "/models", "/agents", "/search", "/activity", "/setups"]
+    let views: std.Vec<str> = ["/machines", "/jobs", "/storage", "/tokens", "/quotas", "/models", "/agents", "/search", "/activity", "/router", "/maintenance", "/setups"]
     if path == "/" || views.contains(path) { return true }
     path.starts_with("/machines/") && path.len > 10 && !path[10..path.len].contains("/")
 }
