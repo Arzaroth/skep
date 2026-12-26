@@ -1,0 +1,96 @@
+namespace skep.inspect
+
+@derive(std.Json)
+struct Store { store: str }
+
+@derive(std.Json)
+struct Proxy { enabled: bool = false, lan: bool = false, port: Option<u16> = .None }
+
+@derive(std.Json)
+struct Vital { id: str, level: str }
+
+@derive(std.Json)
+struct Router { installed: bool, proxy: Option<Proxy> = .None, service: Option<str> = .None }
+
+@derive(std.Json)
+struct Maintenance {
+    tools: std.Map<str, str>,
+    manager: str = "",
+    count: u64 = 0,
+    packages: std.Vec<str> = std.Vec.new(),
+    error: Option<str> = .None,
+}
+
+fn service(sources: skep.Sources) -> Option<str> needs { std.sys.Process } {
+    let .Some(text) = skep.tools.ask(sources.remuda, ["doctor", "--json"]) ?? .None else { return .None }
+    let checks = std.json.decode<std.Vec<Vital>>(text) catch { _ => return .None }
+    for check in checks { if check.id == "serve" { return .Some(check.level.clone()) } }
+    .None
+}
+
+fn settings(folder: str) -> Proxy needs { std.sys.Fs } fails { skep.run.Refused } {
+    let bad = skep.run.Refused { why: "cannot read proxy settings" }
+    let text = std.sys.Fs.read_text("${folder}/.proxy.json") catch {
+        std.sys.IoError { kind: .NotFound, .. } => return Proxy {},
+        _ => fail bad,
+    }
+    std.json.decode<Proxy>(text) catch { _ => fail bad }
+}
+
+fn router(sources: skep.Sources) -> Router needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+    let answer = skep.tools.ask(sources.remuda, ["list", "--json"]) catch { _ => fail skep.run.Refused { why: "Remuda did not answer" } }
+    let .Some(text) = answer else { return Router { installed: false } }
+    let bad = skep.run.Refused { why: "cannot locate the Remuda store" }
+    let found = std.json.decode<Store>(text) catch { _ => fail bad }
+    if !found.store.starts_with("/") { fail bad }
+    Router { installed: true, proxy: .Some(settings(found.store)?), service: service(sources) }
+}
+
+fn version(program: str) -> str needs { std.sys.Process } {
+    let answer = skep.tools.ask(program, ["--version"]) catch { _ => return "Unreadable" }
+    let .Some(text) = answer else { return "Not installed" }
+    for word in std.text.split_whitespace(text) {
+        if std.text.is_ascii_digit(std.text.byte(word, 0)) { return word.clone() }
+    }
+    "Unknown"
+}
+
+fn maintenance(sources: skep.Sources) -> Maintenance needs { std.sys.Process } {
+    let tools = std.Map.new<str, str>()
+    tools.insert("skep", skep.cli.version())
+    tools.insert("Remuda", version(sources.remuda))
+    tools.insert("TokenGauge", version(sources.tokengauge))
+    tools.insert("Kiln", version(sources.kiln))
+    let managers: std.Vec<(str, std.Vec<str>)> = [
+        ("pacman", ["-Q"]),
+        ("dpkg-query", ["-W", "-f=$${db:Status-Status} $${binary:Package} $${Version}\\n"]),
+        ("rpm", ["-qa", "--qf", "%{NAME} %{VERSION}-%{RELEASE}\\n"]),
+        ("brew", ["list", "--versions"]),
+    ]
+    for (manager, args) in managers {
+        let answer = skep.tools.ask("${sources.bin}${manager}", args) catch { _ => return Maintenance { tools, error: .Some("${manager} failed") } }
+        let .Some(text) = answer else { continue }
+        let packages = std.Vec.new<str>()
+        for row in std.text.lines(text) {
+            let fields = std.text.split_whitespace(row)
+            let start = if manager == "dpkg-query" { 1u64 } else { 0u64 }
+            if start == 1 && fields.len() > 0 && fields[0] != "installed" { continue }
+            if fields.len() < start + 2 { return Maintenance { tools, error: .Some("cannot read ${manager} output") } }
+            packages.push("${fields[start]} ${fields[start + 1]}")
+        }
+        packages.sort()
+        let count = packages.len()
+        packages.truncate(5000)
+        return Maintenance { tools, manager: manager.clone(), count, packages }
+    }
+    Maintenance { tools, error: .Some("No supported package manager found") }
+}
+
+pub fn inspect(sources: skep.Sources, what: str) -> std.json.Value needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused, std.json.Bad } {
+    let text = match what {
+        "router" => std.json.encode(router(sources)?),
+        "maintenance" => std.json.encode(maintenance(sources)),
+        _ => fail skep.run.Refused { why: "unknown inspection" },
+    }
+    std.json.Value.parse(text)?
+}

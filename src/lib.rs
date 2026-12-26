@@ -6,6 +6,7 @@ pub mod cli;
 pub mod enter;
 pub mod holders;
 pub mod hub;
+pub mod inspect;
 pub mod kiln;
 pub mod log;
 pub mod mac;

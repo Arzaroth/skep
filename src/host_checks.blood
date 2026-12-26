@@ -60,6 +60,7 @@ pub fn host(tmp: std.r#test.TempDir) -> skep.Sources needs { std.sys.Fs, std.sys
         remuda: "${at}/bin/remuda",
         tokengauge: "${at}/bin/tokengauge",
         curl: "${at}/bin/curl",
+        bin: "${at}/bin/",
         journalctl: "${at}/bin/journalctl",
         poll: 1000000,
         runtime: .Some("${at}/run"),

@@ -13,10 +13,11 @@ pub struct LogFor { most: Option<u64> = .None }
 
 /// What the hub wants to know of a machine. A newer hub can ask what this version does not know.
 @derive(std.Json)
-pub struct Question { id: str = "", search: Option<SearchFor> = .None, log: Option<LogFor> = .None }
+pub struct Question { id: str = "", search: Option<SearchFor> = .None, log: Option<LogFor> = .None, inspect: Option<str> = .None }
 
 pub fn Question.is_empty(question: Question) -> bool {
-    if question.log is .Some(_) { return false }
+    if question.inspect is .Some(_) { return question.log is .Some(_) || question.search is .Some(_) }
+    if question.log is .Some(_) { return question.search is .Some(_) }
     let .Some(search) = question.search else { return true }
     for word in search.words { if word.trim() != "" { return false } }
     true
@@ -82,6 +83,7 @@ fn answer(sources: skep.Sources, link: skep.agent.Link, question: Question) need
 
 pub fn reply(sources: skep.Sources, question: Question) -> Reply needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, skep.enter.LibcThreads, skep.sql.Sqlite } {
     try {
+        if question.inspect is .Some(what) { return Reply { value: skep.inspect.inspect(sources, what)? } }
         if question.log is .Some(asked) {
             let most = std.num.max(std.num.min(asked.most ?? MOST_LINES, 2 * MOST_LINES), 1)
             return Reply { value: std.json.Value.parse(std.json.encode(skep.log.log(sources, most)))? }
