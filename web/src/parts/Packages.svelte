@@ -39,7 +39,7 @@
       {:else if found.length}
         {found.length === 1 ? "One package differs" : `${found.length.toLocaleString("en-GB")} packages differ`} between machines that share a package manager. Type a name to find any other.
       {:else}
-        Machines that share a package manager have the same versions. Type a name to find a package.
+        No version differs between machines that share a package manager. Type a name to find a package.
       {/if}
     </p>
   {/if}

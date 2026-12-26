@@ -11,6 +11,7 @@
 **What** A report still holds the last 100 jobs that ended within a day, and at most the last 10 runs of each command. The hub writes each new one with its figures into the [events](DEC-20261226-f74c2e-activity.md) it keeps for 30 days. Jobs and the page of a machine read that history through `/api/ended`, 100 at a time from the newest. The jobs in the last reports are added, so a hub that recorded only sentences before still lists the last day.
 
 A page is never cut between two jobs of the same second. `next` is the time to read on from, so jobs that end in the meantime move nothing.
+When the page refreshes it asks again for all it listed of the last 25 hours, because a machine that was away can still report jobs that old.
 
 When everything in a report is new, or ten new runs of one command are, more may have ended than the report could hold. The hub then records that jobs may be missing, and the list says so at that place.
 

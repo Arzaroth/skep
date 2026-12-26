@@ -38,7 +38,7 @@
     <h2>Ended jobs</h2>
     <Choice label="Jobs shown" options={[["all", "All"], ["killed", "Killed"]] as const} bind:value={kind} />
   </div>
-  {#if past.lost}<p class="error" role="status">{past.lost}. {past.list ? "This list is old." : ""}</p>{/if}
+  {#if past.lost}<p class="error" role="status">{past.lost}. {past.list ? "This list is old." : ""} <button disabled={past.isReading} onclick={past.again}>Try again</button></p>{/if}
   {#if list.length}
     <table class="rows queue">
       <thead>

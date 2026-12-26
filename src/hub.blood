@@ -398,7 +398,7 @@ struct Endings { now: u64, jobs: std.Vec<Ending>, next: Option<u64> }
 struct Wanted { machines: std.Vec<str>, killed: bool, before: u64, now: u64, told: std.Map<str, bool>, found: std.Vec<Ending> }
 
 fn Wanted.take(mut wanted: Wanted, move one: Ending) {
-    if one.at >= wanted.before || one.at > wanted.now || !wanted.machines.contains(one.machine) { return () }
+    if one.at >= wanted.before || one.at > wanted.now || one.at < std.u64.saturating_sub(wanted.now, skep.days.DAYS_KEPT * DAY) || !wanted.machines.contains(one.machine) { return () }
     if wanted.killed { if one.run is .Some(run) { if !run.killed { return () } } }
     let key = std.json.encode(one)
     if wanted.told.lookup(key) is .Some(_) { return () }
@@ -406,11 +406,12 @@ fn Wanted.take(mut wanted: Wanted, move one: Ending) {
     wanted.found.push(move one)
 }
 
-/// The jobs that ended, the newest first. The last reports count too, for a hub that did not record their figures yet.
+/// The jobs that ended, the newest first, a page of them or all `since` a time. The last reports count too, for a hub that did not record their figures yet.
 fn Hub.ended(hub: Hub, ask: skep.listen.Ask, now: u64) -> Endings needs { std.sys.Fs } fails { skep.store.BadFile } {
     let machines = skep.auth.machines(hub.folder)?
     if ask.field("machine") is .Some(only) { machines = if machines.contains(only) { [only].to_vec() } else { std.Vec.new() } }
     let before = ask.number("before") ?? now + 1
+    let since = ask.number("since") ?? now + 1
     let wanted = Wanted { machines, killed: ask.field("killed") == .Some("1"), before, now, told: std.Map.new(), found: std.Vec.new() }
     let seen = hub.known_machines()?
     for name in seen.keys() {
@@ -425,14 +426,14 @@ fn Hub.ended(hub: Hub, ask: skep.listen.Ask, now: u64) -> Endings needs { std.sy
         }
         let whole = 0u64
         for one in wanted.found { if one.at >= day * DAY { whole += 1 } }
-        if whole > MOST_ENDED || day <= oldest { break }
+        if (whole > MOST_ENDED && day * DAY <= since) || day <= oldest { break }
         day -= 1
     }
     let found = wanted.found
     found.sort_by_key({ one => 18446744073709551615 - one.at })
     let jobs = std.Vec.new<Ending>()
     for one in found {
-        if jobs.len() >= MOST_ENDED && one.at != jobs[jobs.len() - 1].at { return Endings { now, next: .Some(jobs[jobs.len() - 1].at), jobs } }
+        if jobs.len() >= MOST_ENDED && one.at < since && one.at != jobs[jobs.len() - 1].at { return Endings { now, next: .Some(jobs[jobs.len() - 1].at), jobs } }
         jobs.push(one.clone())
     }
     Endings { now, jobs, next: .None }

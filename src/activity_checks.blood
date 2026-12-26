@@ -70,12 +70,14 @@ pub fn ended_jobs_are_read_a_page_at_a_time(tmp: std.r#test.TempDir) needs { std
         let second = call(port, "GET /api/ended?before=${next}", session).body
         assert jobs_in(second) == 50 && second.contains("\"p100\"") && second.contains("\"p149\"") && second.ends_with("\"next\":null}")
         assert jobs_in(call(port, "GET /api/ended?killed=1&machine=tower", session).body) == 4
+        let all = call(port, "GET /api/ended?since=${now - 3600 - 120 * 1200}", session).body
+        assert jobs_in(all) == 122 && all.contains("\"p120\"") && all.ends_with("\"next\":${now - 3600 - 120 * 1200}}")
         for nobody in ["leaf", "gone"] { assert jobs_in(call(port, "GET /api/ended?machine=${nobody}", session).body) == 0 }
 
-        let report = "{\"version\":\"0.6.0\",\"ended\":[${std.json.encode(ended_run(now - 60, 900, false))},${std.json.encode(ended_run(now + 600, 901, false))}]}"
+        let report = "{\"version\":\"0.6.0\",\"ended\":[${std.json.encode(ended_run(now - 60, 900, false))},${std.json.encode(ended_run(now + 600, 901, false))},${std.json.encode(ended_run(now - 31 * 86400, 902, false))}]}"
         assert call(port, "POST /api/report", bearer(tower), report).status == "200"
         let newest = call(port, "GET /api/ended", session).body
-        assert std.text.split(newest, "\"p900\"").len() == 2 && !newest.contains("\"p901\"")
+        assert std.text.split(newest, "\"p900\"").len() == 2 && !newest.contains("\"p901\"") && !call(port, "GET /api/ended?before=${now - 30 * 86400}", session).body.contains("\"p902\"")
     })?
 
     let known = skep.attention.Seen { at: 10, report: skep.report.Report { version: skep.cli.version(), ended: [ended_run(1, 1, false)].to_vec() } }

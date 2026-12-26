@@ -77,7 +77,7 @@ hub did not confirm it, because the session may then still be open.
 | `/api/jobs`, `/api/work` | carry [jobs to other machines](remote.md) |
 | `GET /api/state` | the last report of each machine, its peak in the last hour, and what needs attention |
 | `GET /api/history?machine=&hours=` | the peaks of a machine over time |
-| `GET /api/ended?before=&machine=&killed=1` | [ended jobs](../decisions/DEC-20261226-c2d477-ended-jobs.md) with their figures, 100 at a time from the newest, and `next` to read on |
+| `GET /api/ended?before=&since=&machine=&killed=1` | [ended jobs](../decisions/DEC-20261226-c2d477-ended-jobs.md) with their figures, 100 at a time from the newest or all since a time, and `next` to read on |
 | `GET /api/activity?days=` | the newest 500 events in the last 1 to 30 days, and how many were left out |
 | `GET /api/usage?days=` | the token use each machine reported, and how full the quotas were |
 | `POST`, `GET /api/setup` | takes the [setup](setups.md) of a machine, tells it how it differs |

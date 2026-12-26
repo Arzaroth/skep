@@ -17,8 +17,8 @@
   let addresses = $state<Record<string, string>>({});
   let started = $state(0);
   let before = $state.raw<Replies<Inspection>>({});
-  const replies = $derived({ ...before, ...Object.fromEntries(Object.entries(check.replies ?? {}).filter(([, reply]) => reply)) });
-  const order = $derived(machines.map(({ name }) => name).join("\n"));
+  const replies = $derived({ ...(check.isAsking ? before : {}), ...Object.fromEntries(Object.entries(check.replies ?? {}).filter(([, reply]) => reply)) });
+  const order = $derived(machines.filter((machine) => stateOf(machine, hub.now) !== "silent").map(({ name }) => name).join("\n"));
   const stocks = $derived(order.split("\n").flatMap((machine) => {
     const found = replies[machine]?.value;
     return found && hasInventory(found) ? [{ machine, found }] : [];

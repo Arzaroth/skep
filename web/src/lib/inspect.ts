@@ -41,7 +41,7 @@ export function packages(stocks: Stock[]): Package[] {
   for (const { machine, found } of stocks) {
     for (const line of found.packages ?? []) {
       const [name = line, version = ""] = line.split(" ");
-      const one = all.get(name) ?? { name, versions: {} };
+      const one = all.get(name) ?? { name, versions: Object.create(null) };
       const known = one.versions[machine];
       one.versions[machine] = known ? `${known}, ${version}` : version;
       all.set(name, one);
