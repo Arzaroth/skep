@@ -326,18 +326,23 @@ impl Hub {
         let last = Seen { at, report };
         let mut seen = self.seen();
         let before = seen.insert(machine.clone(), last.clone());
+        drop(seen);
+        let read = last
+            .report
+            .tools
+            .get("TokenGauge")
+            .map(|tool| limits(&machine, tool));
         if before.is_none_or(|before| before.at / 60 != at / 60) {
-            drop(seen);
             if let Some(sample) = &sample {
                 self.history.add(sample)?;
-            }
-            if let Some(tool) = last.report.tools.get("TokenGauge") {
-                self.keep_limits(limits(&machine, tool))?;
             }
             store::update(&self.folder, "seen", |kept: &mut BTreeMap<_, _>| {
                 kept.insert(machine, last);
                 Ok(())
             })?;
+        }
+        if let Some(read) = read {
+            self.keep_limits(read)?;
         }
         Ok(Answer::json(200, &json!({ "every": REPORT_EVERY })))
     }
@@ -365,11 +370,17 @@ impl Hub {
     }
 
     fn keep_limits(&self, read: Vec<Limit>) -> Result<(), String> {
-        let changed = {
-            let mut last = self.last_limits.lock().unwrap_or_else(|e| e.into_inner());
-            changed(&mut last, read)
-        };
-        changed.iter().try_for_each(|limit| self.limits.add(limit))
+        let last = || self.last_limits.lock().unwrap_or_else(|e| e.into_inner());
+        for limit in read {
+            if changed(&mut last(), vec![limit.clone()]).is_empty() {
+                continue;
+            }
+            if let Err(error) = self.limits.add(&limit) {
+                last().retain(|known| known != &limit);
+                return Err(error);
+            }
+        }
+        Ok(())
     }
 
     fn usage(&self, ask: &Ask, now: u64) -> Result<Answer, String> {

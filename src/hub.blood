@@ -242,12 +242,23 @@ fn Hub.take_report(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection
     })
     if !is_kept {
         if last.report.error is .None { skep.history.add("${hub.folder}/history", skep.history.sample(machine, at, last.report))? }
-        if last.report.tools.lookup("TokenGauge") is .Some(tool) {
-            let read = skep.limits.of(machine, tool)
-            let changed = hub.limits.with({ mut last => skep.limits.changed(mut last, read) })
-            for limit in changed { skep.limits.add("${hub.folder}/limits", limit)? }
-        }
         skep.store.update<std.Map<str, skep.attention.Seen>, ()>(hub.folder, "seen", std.Map.new(), { mut kept => kept.insert(machine.clone(), last.clone()) })?
+    }
+    if last.report.tools.lookup("TokenGauge") is .Some(tool) {
+        for limit in skep.limits.of(machine, tool) {
+            let needed = hub.limits.with({ mut last => !skep.limits.changed(mut last, [limit.clone()]).is_empty() })
+            if !needed { continue }
+            skep.limits.add("${hub.folder}/limits", limit) catch {
+                error => {
+                    hub.limits.with({ mut last =>
+                        let kept = std.Vec.new<skep.limits.Limit>()
+                        for known in last { if known != limit { kept.push(known.clone()) } }
+                        last = move kept
+                    })
+                    fail error
+                }
+            }
+        }
     }
     json(200, Heard { every: REPORT_EVERY })
 }
