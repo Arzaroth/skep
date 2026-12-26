@@ -10,7 +10,6 @@ How releases are built is in [Distribution](../../../brain/decisions/DEC-2026122
    Bump `version` in Cargo.toml and `version()` in src/act.blood, and run `cargo check` to update Cargo.lock.
 3. End the commit with `Decision: DEC-20261223-8fc560`.
 4. Merge the PR once its `Release` rehearsal passed.
-5. Tag the merged commit `vX.Y.Z` and push the tag to Forgejo. The mirror starts
-   the build on GitHub.
+5. Tag the merged commit `vX.Y.Z` and push the tag to GitHub to start the build.
 6. Follow that run. Then check `skep --check-update` and `skep --update` with an
    installed older version.

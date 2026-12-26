@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer chose the `Arzaroth` account over the MarcDownHQ organisation. The agent first kept the repository private. The maintainer then asked for it to be public.
 
