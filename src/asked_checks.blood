@@ -2,7 +2,7 @@ namespace skep.checks
 
 /// Searches for a parser, and gives the path that says what was found so far.
 fn searched(port: u16, session: str) -> str needs { std.sys.Net } {
-    let answer = call(port, "POST /api/search", session, "{\"words\":[\"parser\"],\"space\":null}")
+    let answer = call(port, "POST /api/ask", session, "{\"search\":{\"words\":[\"parser\"],\"space\":null}}")
     assert answer.status == "200"
     std.text.split(answer.body, "\"")[3].clone()
 }
@@ -14,14 +14,14 @@ pub fn every_machine_is_asked_once_and_answers_once(tmp: std.r#test.TempDir) nee
         for token in [tower.clone(), leaf.clone(), old.clone()] { assert call(port, "POST /api/report", bearer(token), "{}").status == "200" }
         let session = logged_in(port)
         for (what, headers, body, wanted) in [
-            ("POST /api/search", "", "{}", "401"), ("GET /api/search?id=x", "", "", "401"), ("GET /api/search?id=x", session.clone(), "", "404"),
-            ("POST /api/search", session.clone(), "[", "400"), ("POST /api/search", session.clone(), "{\"words\":[\" \"]}", "400"),
+            ("POST /api/ask", "", "{}", "401"), ("GET /api/ask?id=x", "", "", "401"), ("GET /api/ask?id=x", session.clone(), "", "404"),
+            ("POST /api/ask", session.clone(), "[", "400"), ("POST /api/ask", session.clone(), "{\"search\":{\"words\":[\" \"]}}", "400"),
             ("GET /api/asked", session.clone(), "", "401"), ("GET /api/asked", bearer(leaf), "", "403"), ("POST /api/asked?id=x", session.clone(), "{}", "401"),
             ("POST /api/asked?id=x", bearer(leaf), "{}", "403"), ("POST /api/asked?id=x", bearer(tower), "[", "400"), ("POST /api/asked?id=x", bearer(tower), "{}", "404"),
         ] { assert call(port, what, headers, body).status == wanted }
         assert call(port, "GET /api/asked", bearer(tower)).body == "null"
         let id = searched(port, session)
-        let so_far = call(port, "GET /api/search?id=${id}", session).body
+        let so_far = call(port, "GET /api/ask?id=${id}", session).body
         assert so_far.contains("\"tower\":null") && so_far.contains("it may only report to this hub") && so_far.contains("it needs skep 0.6.0")
         let sent = "POST /api/asked?id=${id}"
         assert call(port, sent, bearer(tower), "{}").status == "404"
@@ -29,9 +29,9 @@ pub fn every_machine_is_asked_once_and_answers_once(tmp: std.r#test.TempDir) nee
         assert question.contains("\"id\":\"${id}\"") && question.contains("\"words\":[\"parser\"]")
         assert call(port, "GET /api/asked", bearer(tower)).body == "null"
         assert call(port, sent, bearer(tower), "{\"value\":{\"found\":[7]}}").status == "200" && call(port, sent, bearer(tower), "{}").status == "404"
-        assert call(port, "GET /api/search?id=${id}", session).body.contains("\"value\":{\"found\":[7]}")
+        assert call(port, "GET /api/ask?id=${id}", session).body.contains("\"value\":{\"found\":[7]}")
         for _ in 0..20 { let _ = searched(port, session) }
-        assert call(port, "GET /api/search?id=${id}", session).status == "404"
+        assert call(port, "GET /api/ask?id=${id}", session).status == "404"
     })?
 }
 
@@ -42,9 +42,9 @@ pub fn a_question_does_not_wait_for_ever(tmp: std.r#test.TempDir) needs { std.sy
         assert call(port, "GET /api/asked", bearer(tower)).body == "null"
         let id = searched(port, session)
         std.sys.Clock.sleep(std.time.Duration { ns: 1000000000 })
-        assert call(port, "GET /api/search?id=${id}", session).body.contains("it did not answer in time")
+        assert call(port, "GET /api/ask?id=${id}", session).body.contains("it did not answer in time")
         std.sys.Clock.sleep(std.time.Duration { ns: 700000000 })
-        assert call(port, "GET /api/search?id=${id}", session).status == "404"
+        assert call(port, "GET /api/ask?id=${id}", session).status == "404"
     })?
 }
 

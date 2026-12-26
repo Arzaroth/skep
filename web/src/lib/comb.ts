@@ -100,7 +100,7 @@ export function places(cells: number): { spots: Spot[]; width: number; height: n
   };
 }
 
-export function hexagon({ x, y }: Spot, radius: number): string {
+export function hexagon({ x, y }: Spot, radius = RADIUS): string {
   const corners = [0, 1, 2, 3, 4, 5].map((corner) => {
     const angle = (Math.PI / 3) * corner - Math.PI / 2;
     return `${(x + radius * Math.cos(angle)).toFixed(2)},${(y + radius * Math.sin(angle)).toFixed(2)}`;

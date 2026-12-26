@@ -128,6 +128,10 @@ On machines that have them, skep also shows the quotas of
 [Remuda](https://github.com/Arzaroth/remuda) and the models of
 [Kiln](https://github.com/Arzaroth/Kiln).
 
+Open **Activity** to see jobs that ended, alerts that cleared, changes to agents and
+skep upgrades. Its **Logs** tab asks the machines for recent Remuda and skep messages.
+The hub keeps events for 30 days. It only holds log replies in memory.
+
 The hub can send what needs attention to your phone through [ntfy](https://ntfy.sh),
 once it has lasted a minute. Set where in `~/.config/skep/config.toml` on the hub, then
 try it with `skep hub notify`. Messages name your machines and projects, so use a topic

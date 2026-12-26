@@ -53,7 +53,7 @@ pub struct Job {
     why: str = "",
 }
 
-@derive(std.Json)
+@derive(std.Json, Eq)
 pub struct Ended {
     program: str = "",
     project: str = "",

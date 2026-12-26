@@ -40,6 +40,7 @@ The page is a Svelte app, built into the binary. Each view has its own address:
 | `/tokens` | tokens and their cost by day or month, split by model, machine and account |
 | `/quotas` | each quota with its forecast, and how full it was over the last 8 days |
 | `/models` | the local models of all machines |
+| `/activity` | ended jobs, resolved alerts, setup and version changes, hub starts and recent logs |
 | `/search` | what was said to the agents of every machine that [shares it](search.md) |
 | `/agents` | the [agent setups](setups.md) of all machines. `/setups` opens it too |
 
@@ -50,7 +51,8 @@ A machine that cannot be read is left out of the totals and shown as such.
 The RAM of a machine is a honeycomb: at most 64 cells of 1 GiB or a larger power of
 two, filled from the bottom by jobs, then by what else holds memory. Outlined cells
 were asked for by jobs but not used yet, or stay free. Under the machines, `/` explains
-the colours. Pointing at cells names what they are. The page reads the hub every
+the colours. Pointing at cells names what they are. The gaps between cells belong to the
+nearest cell, so moving across the honeycomb keeps the details visible. The page reads the hub every
 5 seconds while it is visible and fades a machine whose figures are over a minute old.
 
 Figures and machine names need a session, which lasts 30 days. Setting the
@@ -62,14 +64,28 @@ hub did not confirm it, because the session may then still be open.
 |---|---|
 | `POST /api/report` | takes a report, with the token of the machine |
 | `POST /api/login`, `POST /api/logout` | starts and ends a session |
-| `POST`, `GET /api/search` | asks all machines, and tells what they answered so far |
+| `POST`, `GET /api/ask` | asks all machines, and tells what they answered so far |
 | `GET`, `POST /api/asked` | gives a machine the next question, and takes its answer |
 | `/api/jobs`, `/api/work` | carry [jobs to other machines](remote.md) |
 | `GET /api/state` | the last report of each machine, its peak in the last hour, and what needs attention |
 | `GET /api/history?machine=&hours=` | the peaks of a machine over time |
+| `GET /api/activity?days=` | the newest 500 events in the last 1 to 30 days, and how many were left out |
 | `GET /api/usage?days=` | the token use each machine reported, and how full the quotas were |
 | `POST`, `GET /api/setup` | takes the [setup](setups.md) of a machine, tells it how it differs |
 | `GET /api/setups` | how every machine differs |
+
+## Activity
+
+The hub keeps [events](../decisions/DEC-20261226-f74c2e-activity.md) in daily files under
+`events/` for 30 days. Filter by machine or kind, including jobs killed for memory.
+An alert appears when it ends if it lasted at least a minute. A machine that falls silent
+keeps its earlier alerts until it reports again. If an event cannot be saved, the hub
+logs the failure and continues accepting reports and setups and showing live alerts.
+
+Opening Logs asks agents for up to 100 lines each from Remuda and, on Linux, the
+skep journal. Each agent filters secrets and email addresses. Machines that only report
+are excluded. The hub holds replies in memory for up to five minutes. Logging out clears
+the page, including replies still on the way.
 
 ## What needs attention
 
@@ -93,6 +109,9 @@ after 30 days.
 
 ## Sources
 
+- [src/hub/events.rs](../../src/hub/events.rs), [src/events.blood](../../src/events.blood)
+- [src/log.rs](../../src/log.rs), [src/log.blood](../../src/log.blood)
+- [web/src/views/Activity.svelte](../../web/src/views/Activity.svelte), [tests/cli/activity.rs](../../tests/cli/activity.rs)
 - [src/hub/mod.rs](../../src/hub/mod.rs) `Hub`, `serve`
 - [src/hub/auth.rs](../../src/hub/auth.rs) `Auth`
 - [src/hub/history.rs](../../src/hub/history.rs) `History`, `peaks`

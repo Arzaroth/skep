@@ -1,0 +1,33 @@
+namespace skep
+
+test "what happened is kept once and shown newest first" {
+    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.what_happened_is_kept_once_and_shown_newest_first(tmp)?
+    }
+}
+
+test "an alert that lasted is told when it is over" {
+    provide { std.sys.Host, skep.enter.LibcThreads } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.an_alert_that_lasted_is_told_when_it_is_over(tmp)?
+    }
+}
+
+test "the logs of a machine are read without addresses" {
+    provide { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.the_logs_of_a_machine_are_read_without_addresses(tmp)?
+    }
+}
+
+test "a broken event log does not block reports or setups" {
+    provide { std.sys.Host, skep.enter.LibcThreads, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.a_broken_event_log_does_not_block_reports_or_setups(tmp)?
+    }
+}

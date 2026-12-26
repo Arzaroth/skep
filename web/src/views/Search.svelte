@@ -11,7 +11,6 @@
   const replies = $derived(Object.entries(finder.replies ?? {}));
   const found = $derived(sessions(finder.replies ?? {}));
   const spaces = $derived([...new Set(replies.flatMap(([, reply]) => reply?.value?.spaces ?? []))]);
-  const waiting = $derived(replies.filter(([, reply]) => reply === null).map(([name]) => name));
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -43,7 +42,7 @@
 {#if finder.problem}<p class="error" role="status">{finder.problem}</p>{/if}
 {#if finder.replies}
   <p class="none" role="status">
-    {found.length ? count(found.length, "session") : waiting.length ? "Nothing yet" : "Nothing was found"}{waiting.length ? `, ${waiting.join(", ")} still searching` : ""}
+    {found.length ? count(found.length, "session") : finder.waiting.length ? "Nothing yet" : "Nothing was found"}{finder.waiting.length ? `, ${finder.waiting.join(", ")} still searching` : ""}
   </p>
   {#each found as one (`${one.machine} ${one.agent} ${one.session}`)}
     <article class="session">

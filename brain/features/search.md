@@ -35,6 +35,9 @@ Each one searches its own index and [answers with the matching passages](../deci
 The hub keeps them in memory for five minutes and never writes them down. Without the
 setting a machine only says that it does not share.
 
+The hub accepts one question per request to `/api/ask`. A request that combines a
+search with a log query returns HTTP 400 before the hub contacts any machine.
+
 ## Projects kept apart
 
 ```toml

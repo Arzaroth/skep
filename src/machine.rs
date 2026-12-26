@@ -51,6 +51,7 @@ pub struct Sources {
     pub remuda: PathBuf,
     pub tokengauge: PathBuf,
     pub curl: PathBuf,
+    pub journalctl: PathBuf,
     pub processes: PathBuf,
     pub cgroups: PathBuf,
     pub runtime: Option<PathBuf>,
@@ -89,6 +90,7 @@ impl Default for Sources {
             remuda: "remuda".into(),
             tokengauge: "tokengauge".into(),
             curl: "curl".into(),
+            journalctl: "journalctl".into(),
             processes: "/proc".into(),
             cgroups: "/sys/fs/cgroup".into(),
             runtime: if cfg!(target_os = "macos") {

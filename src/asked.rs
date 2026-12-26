@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use crate::{
     agent::{Link, call},
     hub::REPORT_EVERY,
+    log::log,
     machine::Sources,
     run::now,
     search::{self, OTHER, Said, search},
@@ -15,6 +16,7 @@ use crate::{
 
 const DAY: u64 = 86400;
 const MOST_FOUND: usize = 20;
+const MOST_LINES: usize = 100;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -26,9 +28,27 @@ pub struct SearchFor {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct LogFor {
+    pub most: Option<usize>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Question {
     pub id: String,
     pub search: Option<SearchFor>,
+    pub log: Option<LogFor>,
+}
+
+impl Question {
+    pub fn is_empty(&self) -> bool {
+        let is_blank = |search: &SearchFor| search.words.iter().all(|word| word.trim().is_empty());
+        match (&self.log, &self.search) {
+            (Some(_), None) => false,
+            (None, Some(search)) => is_blank(search),
+            _ => true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -88,9 +108,18 @@ fn answer(sources: &Sources, link: &Link, question: &Question) {
 }
 
 fn reply(sources: &Sources, question: &Question) -> Reply {
-    let value = match &question.search {
-        Some(asked) => look(sources, asked),
-        None => Err("this version of skep does not know the question".to_owned()),
+    let value = match question {
+        Question {
+            search: Some(asked),
+            ..
+        } => look(sources, asked),
+        Question {
+            log: Some(asked), ..
+        } => Ok(json!(log(
+            sources,
+            asked.most.unwrap_or(MOST_LINES).clamp(1, 2 * MOST_LINES)
+        ))),
+        _ => Err("this version of skep does not know the question".to_owned()),
     };
     match value {
         Ok(value) => Reply { error: None, value },

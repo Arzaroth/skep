@@ -7,11 +7,11 @@ import { compileModule } from "svelte/compiler";
 
 import { rows } from "./src/lib/agents.ts";
 import { ceiling, highest, trace } from "./src/lib/chart.ts";
-import { cellSize, KEY, parts, places, share, short, size, span } from "./src/lib/comb.ts";
+import { cellSize, hexagon, KEY, parts, places, share, short, size, span } from "./src/lib/comb.ts";
 import * as fleet from "./src/lib/fleet.ts";
 import { courseOf, forecast, sampled } from "./src/lib/limits.ts";
 import { GLYPHS, looks, TINTS } from "./src/lib/look.ts";
-import { machinePath, PAGES, read } from "./src/lib/route.ts";
+import { GROUPS, machinePath, PAGES, read } from "./src/lib/route.ts";
 import { services } from "./src/lib/services.ts";
 import { problems, quotas, readings } from "./src/lib/tools.ts";
 import * as usage from "./src/lib/usage.ts";
@@ -79,6 +79,14 @@ test("a comb fills from the bottom", () => {
   assert.ok(spots[0].y > spots[16].y && spots[16].y > spots[32].y);
 });
 
+test("RAM hover targets share edges horizontally and across staggered rows", () => {
+  const { spots } = places(48);
+  const corners = (index: number) => hexagon(spots[index]!).split(" ");
+  for (const [a, b] of [[0, 1], [0, 16], [1, 16], [16, 32], [16, 33]] as const) {
+    assert.equal(corners(a).filter((corner) => corners(b).includes(corner)).length, 2);
+  }
+});
+
 test("a gap in the history stays a gap", () => {
   assert.equal(trace([0.5, 1, null, 0.75, null]), "M0.0 60.0h0L150.0 0.0M450.0 30.0h0");
   assert.equal(trace([5], 10), "M0.0 60.0h0");
@@ -100,6 +108,7 @@ test("every address opens its own view", () => {
   assert.deepEqual(read("/"), { view: "overview" });
   assert.deepEqual(read("/setups"), { view: "agents" });
   for (const page of Object.keys(PAGES)) assert.deepEqual(read(`/${page}`), { view: page });
+  assert.deepEqual(GROUPS.flat().sort(), Object.keys(PAGES).sort());
   for (const name of ["forge", "a b", "50%", "a/b", "é"]) {
     assert.deepEqual(read(machinePath(name)), { view: "machine", name });
   }
@@ -399,20 +408,20 @@ test("a search shows each machine as it answers", async () => {
 
   finder.text = "parser";
   const finding = finder.find(0);
-  next("/api/search")(200, { id: "7" });
+  next("/api/ask")(200, { id: "7" });
   await settled();
-  next("/api/search?id=7")(200, { machines: { anvil: value(one("a", 5)), forge: null } });
+  next("/api/ask?id=7")(200, { machines: { anvil: value(one("a", 5)), forge: null } });
   await settled();
   assert.deepEqual(sessions(finder.replies!).map(({ machine, session }) => [machine, session]), [["anvil", "a"]]);
   assert.equal(finder.isAsking, true);
   await new Promise((resolve) => setTimeout(resolve, 5));
-  next("/api/search?id=7")(200, { machines: { anvil: value(one("a", 5)), forge: value(one("b", 9)) } });
+  next("/api/ask?id=7")(200, { machines: { anvil: value(one("a", 5)), forge: value(one("b", 9)) } });
   await finding;
   assert.equal(finder.isAsking, false);
   assert.deepEqual(sessions(finder.replies!).map(({ session }) => session), ["b", "a"]);
 
   const failing = finder.find(0);
-  next("/api/search")(500, { error: "no search" });
+  next("/api/ask")(500, { error: "no search" });
   await failing;
   assert.equal(finder.problem, "no search");
   finder.space = "work";
@@ -422,7 +431,7 @@ test("a search shows each machine as it answers", async () => {
   assert.equal(finder.isAsking, true);
   finder.forget();
   assert.deepEqual([finder.space, finder.isAsking], ["", false]);
-  next("/api/search")(200, { id: "8" });
+  next("/api/ask")(200, { id: "8" });
   await late;
   assert.equal(finder.replies, null);
 });
@@ -482,4 +491,42 @@ test("a log out that the hub does not confirm says so and hides the figures", as
   next("/api/logout")(401, { error: "log in first" });
   await again;
   assert.equal(hub.stillIn, false);
+});
+
+test("activity keeps the newest request and drops late replies on logout", async () => {
+  const { next } = await open();
+  const { past, lines, byDay } = await import("./src/lib/activity.svelte.ts");
+  const now = new Date(2026, 9, 3, 12).getTime() / 1000;
+  const first = past.load(now);
+  const old = next("/api/activity?days=1");
+  past.days = 7;
+  const second = past.load(now);
+  next("/api/activity?days=7")(200, { now, events: [], left_out: 3 });
+  await second;
+  old(500, { error: "late" });
+  await first;
+  assert.equal(past.lost, null);
+  assert.equal(past.activity?.left_out, 3);
+  await past.load(now + 1);
+  assert.throws(() => next("/api/activity"), /was not asked for/);
+  past.days = 30;
+  const failed = past.load(now + 2);
+  assert.equal(past.activity, null);
+  next("/api/activity?days=30")(500, { error: "unreadable" });
+  await failed;
+  assert.equal(past.lost, "unreadable");
+  const logs = past.readLogs();
+  next("/api/ask")(200, { id: "4" });
+  await settled();
+  const reply = (at: number) => ({ error: null, value: { notes: [], entries: [{ at, from: "skep", is_bad: false, text: "ready" }] } });
+  next("/api/ask?id=4")(200, { machines: { tower: reply(now - 86400), leaf: reply(now) } });
+  await logs;
+  const rows = lines(past.log.replies!);
+  assert.deepEqual(rows.map(({ machine }) => machine), ["leaf", "tower"]);
+  assert.deepEqual(byDay(rows, now).map(([day]) => day), ["Today", "Yesterday"]);
+  const late = past.load(now + 60);
+  past.forget();
+  next("/api/activity")(200, { now, events: [], left_out: 1 });
+  await late;
+  assert.deepEqual([past.days, past.lost, past.activity, past.log.replies], [1, null, null, null]);
 });

@@ -479,10 +479,10 @@ fn what_cannot_be_read_is_told() {
     assert!(talks.search(&["parser"]).is_err());
 }
 
-fn answers(address: &str, session: &str, words: &str) -> Value {
-    let asked = ask(address, "POST /api/search", session, words);
+pub fn answers(address: &str, session: &str, words: &str) -> Value {
+    let asked = ask(address, "POST /api/ask", session, words);
     assert_eq!(asked.status, 200, "{:?}", asked.body);
-    let path = format!("GET /api/search?id={}", asked.body["id"].as_str().unwrap());
+    let path = format!("GET /api/ask?id={}", asked.body["id"].as_str().unwrap());
     for _ in 0..200 {
         let answer = ask(address, &path, session, "").body["machines"].clone();
         if answer
@@ -519,7 +519,7 @@ fn a_search_asks_every_machine() {
         join(&worker(host), &format!("http://{address}"), &token).unwrap();
     }
     let _agent = start(worker(&talks.0), &["agent"]);
-    let request = r#"{ "words": ["parser"], "space": null }"#;
+    let request = r#"{ "search": { "words": ["parser"], "space": null } }"#;
     let is_heard = |answer: &Value| !answer["tower"]["error"].to_string().contains("0.6.0");
     let mut answer = answers(&address, &session, request);
     for _ in 0..200 {
@@ -544,10 +544,10 @@ fn a_search_asks_every_machine() {
     assert_eq!(told["found"].as_array().unwrap().len(), 1);
     assert_eq!(told["found"][0]["resume"], "codex resume two");
     assert!(told["found"][0].get("path").is_none());
-    let request = r#"{ "words": ["parser"], "space": "work", "days": 100000 }"#;
+    let request = r#"{ "search": { "words": ["parser"], "space": "work", "days": 100000 } }"#;
     let answer = answers(&address, &session, request);
     assert_eq!(answer["tower"]["value"]["found"][0]["session"], "one");
-    let request = r#"{ "words": ["parser"], "space": "play" }"#;
+    let request = r#"{ "search": { "words": ["parser"], "space": "play" } }"#;
     let answer = answers(&address, &session, request);
     assert_eq!(
         answer["tower"]["error"],
@@ -556,14 +556,18 @@ fn a_search_asks_every_machine() {
 
     let refused =
         |request: &str, headers: &str, body: &str| ask(&address, request, headers, body).status;
-    assert_eq!(refused("POST /api/search", "", request), 401);
-    assert_eq!(refused("GET /api/search?id=x", "", ""), 401);
-    assert_eq!(refused("GET /api/search?id=x", &session, ""), 404);
+    assert_eq!(refused("POST /api/ask", "", request), 401);
+    assert_eq!(refused("GET /api/ask?id=x", "", ""), 401);
+    assert_eq!(refused("GET /api/ask?id=x", &session, ""), 404);
     assert_eq!(
-        refused("POST /api/search", &session, r#"{ "words": [" "] }"#),
+        refused(
+            "POST /api/ask",
+            &session,
+            r#"{ "search": { "words": [" "] } }"#
+        ),
         400
     );
-    assert_eq!(refused("POST /api/search", &session, "["), 400);
+    assert_eq!(refused("POST /api/ask", &session, "["), 400);
     assert_eq!(refused("GET /api/asked", &session, ""), 401);
     assert_eq!(refused("POST /api/asked?id=x", &session, "{}"), 401);
 }

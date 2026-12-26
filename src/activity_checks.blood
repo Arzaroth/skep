@@ -1,0 +1,77 @@
+namespace skep.checks
+
+fn a_run(at: u64, program: str, killed: bool) -> str {
+    std.json.encode(skep.report.Ended { program: program.clone(), project: "/r/skep", command: 1, at, seconds: 300, asked: skep.Bytes { count: 4294967296 }, peak: skep.Bytes { count: 3221225472 }, killed })
+}
+
+fn a_log(sources: skep.Sources, most: u64) -> str needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } {
+    std.json.encode(skep.asked.reply(sources, skep.asked.Question { id: "a1", log: .Some(skep.asked.LogFor { most: .Some(most) }) }))
+}
+
+pub fn what_happened_is_kept_once_and_shown_newest_first(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
+    let folder = "${tmp.path()}/state/skep/hub"
+    let now = skep.settings.now()
+    with_hub(tmp, 20000000, 100, { port, tower, _leaf =>
+        assert call(port, "GET /api/activity").status == "401"
+        let session = logged_in(port)
+        let old = a_run(now - 90000, "make", false)
+        let future = a_run(now + 600, "late", false)
+        let both = "{\"version\":\"0.6.0\",\"ended\":[${a_run(now - 60, "cargo", true)},${old},${future}]}"
+        for body in ["{\"version\":\"0.5.0\",\"ended\":[${old}]}", "{\"version\":\"0.5.0\",\"error\":\"gone\"}", both.clone(), both] { assert call(port, "POST /api/report", bearer(tower), body).status == "200" }
+        for body in ["{\"Codex\":{\"a\":{\"text\":\"1\"},\"gone\":{}}}", "{\"Codex\":{\"a\":{\"text\":\"1\"},\"gone\":{}}}", "{\"Codex\":{\"a\":{\"text\":\"2\"}},\"Pi\":{\"b\":{}}}"] { assert call(port, "POST /api/setup", bearer(tower), body).status == "200" }
+        let today = call(port, "GET /api/activity", session).body
+        assert std.text.split(today, "\"title\"").len() == 4 && today.contains("\"left_out\":0")
+        assert today.contains("\"kind\":\"killed\"") && today.contains("cargo was killed for its memory") && today.contains("3 GiB of 4 GiB used in 5m") && today.contains("0.5.0 to 0.6.0") && today.contains("Codex: 2, Pi: 1")
+        let all = call(port, "GET /api/activity?days=2", session).body
+        assert std.text.split(all, "\"title\"").len() == 5 && all.contains("make ended")
+        skep.auth.remove_machine(folder, "tower") ?? ()
+        assert call(port, "GET /api/activity?days=2", session).body.contains("\"events\":[]")
+        assert std.json.encode(skep.events.started(5)).contains("The hub started")
+    })?
+}
+
+pub fn an_alert_that_lasted_is_told_when_it_is_over(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
+    let sources = host(tmp)?
+    let folder = skep.hub.folder(sources)?
+    let _ = skep.auth.add_machine(folder, "tower", false)?
+    write(tmp, "state/skep/hub/seen.json", "{\"tower\":{\"at\":1000,\"report\":{\"ram_free\":1,\"ram_kept\":2}}}")?
+    let hub = skep.hub.open(sources)?
+    defer skep.hub.Hub.close(move hub)
+    for at in [1000u64, 1100, 1200] { assert hub.attention(at)?.len() == 1 }
+    assert !std.sys.Fs.exists("${folder}/events")?
+    write(tmp, "state/skep/hub/seen.json", "{\"tower\":{\"at\":1300,\"report\":{}}}")?
+    let later = skep.hub.open(sources)?
+    defer skep.hub.Hub.close(move later)
+    assert later.attention(1300)?.is_empty()
+    let told = text_of(tmp, "state/skep/hub/events/0.jsonl")
+    assert std.text.lines(told).len() == 2 && told.contains("tower is short of memory") && told.contains("over after 5m") && told.contains("tower stopped reporting") && told.contains("over after 1m")
+}
+
+pub fn the_logs_of_a_machine_are_read_without_addresses(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError } {
+    let sources = host(tmp)?
+    assert a_log(sources, 5).contains("\"entries\":[],\"notes\":[]")
+    script(tmp, "bin/remuda", "[ \"$$*\" = 'log --json -n 5' ] || exit 9; echo '[{\"at\":7000,\"provider\":\"claude\",\"name\":\"work\",\"by\":\"cli\",\"ok\":true,\"message\":\"switched Claude Code to work me@example.com\"},{\"at\":9000,\"provider\":\"codex\",\"name\":\"me@example.com\",\"ok\":false,\"message\":\"refused @scope/tool\"}]'")?
+    script(tmp, "bin/journalctl", "echo '{\"__REALTIME_TIMESTAMP\":\"8000000\",\"MESSAGE\":\"skep: reporting to the hub\",\"_SYSTEMD_UNIT\":\"user@1000.service\",\"_SYSTEMD_USER_UNIT\":\"skep-agent.service\"}'; echo '{\"__REALTIME_TIMESTAMP\":\"6000000\",\"MESSAGE\":[1,2]}'")?
+    let said = a_log(sources, 5)
+    assert said.contains("\"entries\":[{\"at\":9,\"from\":\"Remuda codex\",\"text\":\"refused @scope/tool\",\"is_bad\":true},{\"at\":8,\"from\":\"skep-agent\",\"text\":\"reporting to the hub\",\"is_bad\":false},{\"at\":7,\"from\":\"Remuda claude work\",\"text\":\"switched Claude Code to work\",\"is_bad\":false},{\"at\":6,\"from\":\"skep\",\"text\":\"a line that is not text\",\"is_bad\":false}]")
+    assert a_log(sources, 6).contains("the log of Remuda: ")
+    for (remuda, journal, wanted) in [("echo {", "echo '{}'", "a line has no time"), ("echo '[]'", "echo {", "the log of skep: cannot read it"), ("echo {", "exit 3", "the log of Remuda: cannot read it"), ("echo me@example.com >&2; exit 3", "echo {}", "the log of Remuda:")] {
+        script(tmp, "bin/remuda", remuda)?
+        script(tmp, "bin/journalctl", journal)?
+        let reply = a_log(sources, 5)
+        assert reply.contains(wanted) && !reply.contains("example.com")
+    }
+}
+
+pub fn a_broken_event_log_does_not_block_reports_or_setups(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
+    write(tmp, "state/skep/hub/events", "")?
+    with_hub(tmp, 20000000, 100, { port, tower, _leaf =>
+        let run = a_run(skep.settings.now(), "make", false)
+        assert call(port, "POST /api/report", bearer(tower), "{\"ended\":[${run}]}").status == "200"
+        assert call(port, "POST /api/setup", bearer(tower), "{}").status == "200"
+        assert call(port, "POST /api/setup", bearer(tower), "{\"Codex\":{\"new\":{}}}").status == "200"
+        assert call(port, "POST /api/ask", logged_in(port), "{\"log\":{},\"search\":{\"words\":[\"hello\"]}}").status == "400"
+    })?
+    assert text_of(tmp, "state/skep/hub/seen.json").contains("tower")
+    assert text_of(tmp, "state/skep/hub/setups.json").contains("new")
+}

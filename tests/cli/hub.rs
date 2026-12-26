@@ -429,6 +429,7 @@ fn the_page_comes_with_all_it_needs() {
         "/models",
         "/agents",
         "/search",
+        "/activity",
         "/setups",
         "/machines/a%20b",
     ] {
