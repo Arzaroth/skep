@@ -123,6 +123,9 @@ pub fn what_machines_tell_is_shown(tmp: std.r#test.TempDir) needs { std.sys.Host
         let quotas = "{\"read_at\":${now},\"value\":{\"rows\":[{\"label\":\"Codex\",\"overview\":[{\"label\":\"Weekly\",\"fraction\":1.0,\"reset\":\"2d\"},{\"label\":\"Day\",\"fraction\":0.5}]}]}}"
         let disks = "{\"device\":\"a\",\"folder\":\"/\",\"total\":1099511627776,\"free\":1024,\"kept\":2048}, {\"device\":\"b\",\"folder\":\"/b\",\"error\":\"denied\"}, {\"device\":\"c\",\"free\":9}"
         let report = "{\"processor\":7.0,\"ram_total\":4096,\"ram_free\":1024,\"ram_kept\":2048,\"cards\":[{\"total\":3000,\"free\":2000}],\"disks\":[${disks}],\"jobs\":[${job},{\"state\":\"running\"}],\"ended\":[${ended}],\"tools\":{\"TokenGauge\":${quotas},\"Usage\":{\"read_at\":6},\"Kiln\":{\"error\":\"no docker\"}}}"
+        write(tmp, "state/skep/hub/limits", "") ?? ()
+        assert call(port, "POST /api/report", bearer(tower), report).status == "500"
+        std.sys.Fs.remove("${tmp.path()}/state/skep/hub/limits") ?? ()
         for _ in 0..2 { assert call(port, "POST /api/report", bearer(tower), report).body == "{\"every\":10}" }
         assert call(port, "POST /api/report", bearer(leaf), "{\"error\":\"cannot\"}").status == "200"
         let cookie = logged_in(port)

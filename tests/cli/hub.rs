@@ -564,3 +564,27 @@ fn the_binary_is_a_hub() {
     serving.kill().unwrap();
     serving.wait().unwrap();
 }
+
+#[test]
+fn a_failed_quota_write_preserves_the_report_and_retries_the_reading() {
+    let server = one_card();
+    let hub = hub(&server);
+    let token = server.skep(&["hub", "add", "tower"]).unwrap().text;
+    let bearer = format!("Authorization: Bearer {}\r\n", token.trim());
+    let folder = server.path().join("state/skep/hub");
+    let blocked = folder.join("limits");
+    fs::write(&blocked, "").unwrap();
+    let report = json!({"tools": {"TokenGauge": {
+        "read_at": skep::run::now(),
+        "value": {"rows": [{"overview": [{"fraction": 0.5}]}]}
+    }}})
+    .to_string();
+    let send = || ask(&hub, "POST /api/report", &bearer, &report).status;
+    assert_eq!(send(), 500);
+    assert!(folder.join("seen.json").is_file());
+    fs::remove_file(blocked).unwrap();
+    assert_eq!(send(), 200);
+    assert_eq!(send(), 200);
+    let usage = ask(&hub, "GET /api/usage", &log_in(&hub), "").body;
+    assert_eq!(usage["limits"][0]["points"].as_array().unwrap().len(), 1);
+}
