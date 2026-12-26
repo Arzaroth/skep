@@ -114,7 +114,9 @@ pub fn what_cannot_be_read_is_not_called_the_same(tmp: std.r#test.TempDir) needs
     let _ = std.sys.Process.run_status(std.sys.command("${tmp.path()}/odd"))?
     let found = skep.setups.read(sources)?
     let text = skep.drift.describe(skep.drift.compare(wanted, found), true)
-    for item in ["CLAUDE.md", "agents", "skills/broken", "skills/odd"] { assert std.json.encode(found).contains("\"${item}\":{\"error\":") }
+    for item in ["CLAUDE.md", "agents", "skills/broken"] { assert std.json.encode(found).contains("\"${item}\":{\"error\":") }
+    // The disk of a Mac refuses names that are not UTF-8.
+    assert on_mac() || std.json.encode(found).contains("\"skills/odd\":{\"error\":")
     assert text.contains("CLAUDE.md cannot be read\n      /") && text.contains("  settings.json differs")
     assert std.json.encode(skep.drift.compare(found, wanted)).contains("\"unreadable\"")
     let is_refused = try { let _ = skep.setups.read(skep.Sources {})?; false } catch { skep.setups.Unreadable { why } => why == "HOME is not set" }

@@ -71,7 +71,8 @@ pub fn results_join_the_project_and_never_leave_it(tmp: std.r#test.TempDir) need
     write(tmp, "app/out/old", "old")?
     write(tmp, "app/out/mine", "kept")?
     write(tmp, "elsewhere/file", "")?
-    let odd = [111u8, 255]
+    // The disk of a Mac refuses names that are not UTF-8.
+    let odd = if on_mac() { [195u8, 169] } else { [111u8, 255] }
     std.sys.Fs.write_os(std.path.OsPath.from_str("${tmp.path()}/new/out").join(odd), [1u8].to_vec())?
     assert brought(tmp, "out") == ""
     assert text_of(tmp, "app/out/deep/made") == "new" && text_of(tmp, "app/out/old") == "new" && text_of(tmp, "app/out/mine") == "kept"

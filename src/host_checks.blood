@@ -1,5 +1,7 @@
 namespace skep.checks
 
+fn on_mac() -> bool { std.os.target() is .MacOs }
+
 /// 60 GiB of 100 GiB are free everywhere but in `/nonexistent`.
 pub layer RoomyDisks: skep.machine.Disks {
     fn space(folder: str) -> skep.machine.Space fails { skep.store.BadFile } {

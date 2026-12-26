@@ -13,7 +13,8 @@ pub fn the_program_finds_its_folders_and_ends_with_a_code(tmp: std.r#test.TempDi
     let told = [("XDG_RUNTIME_DIR", "${at}/run"), ("XDG_STATE_HOME", "${at}/state"), ("XDG_CONFIG_HOME", "${at}/config"), ("PATH", "")]
     assert program(told, "sizes")? == "0: no job has ended yet\n"
     assert program(told, "reserve --for 2h")? == "0: kept the whole machine for its owner, for 2h\n"
-    assert std.sys.Fs.exists("${at}/run/skep/reservation.json")?
+    let run = if on_mac() { "state/skep/run" } else { "run" }
+    assert std.sys.Fs.exists("${at}/${run}/skep/reservation.json")?
     assert program(told, "nope")?.starts_with("2: ") && program(told, "")?.starts_with("2: ") && program(told, "--help")?.starts_with("0: Share ")
     write(tmp, "config/skep/config.toml", "nonsense")?
     assert program(told, "fits")?.contains("/config/skep/config.toml: line 1: ")
@@ -25,7 +26,7 @@ pub fn the_program_finds_its_folders_and_ends_with_a_code(tmp: std.r#test.TempDi
 }
 
 pub fn what_skep_asks_of_itself_is_refused_when_it_makes_no_sense(tmp: std.r#test.TempDir) needs { std.sys.Host, std.sys.ProcSys, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks, std.os.Libc } fails { std.Malformed } {
-    let env = [("XDG_RUNTIME_DIR", "${tmp.path()}/run"), ("PATH", "")]
+    let env = [("XDG_RUNTIME_DIR", "${tmp.path()}/run"), ("XDG_STATE_HOME", "${tmp.path()}/state"), ("PATH", "")]
     for line in ["__enter", "__enter --", "__enter make", "__enter --threads 1 make", "__enter --threads 1,x -- make", "__watch x", "__other -- make", "__watch", "__follow"] {
         assert program(env, line)?.ends_with(" is only for skep itself\n")
     }
