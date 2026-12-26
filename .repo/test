@@ -11,4 +11,8 @@ blood pkg fetch
 blood test
 blood build skep.main --dev -o "$work/skep"
 blood build skep.tried.main --dev -o "$work/tried"
-"$work/tried" "$work/skep"
+case $OSTYPE in
+  # These two need Linux. .repo/mac-job watches real jobs and sends them to a machine.
+  darwin*) "$work/tried" "$work/skep" watches jobs ;;
+  *) "$work/tried" "$work/skep" ;;
+esac
