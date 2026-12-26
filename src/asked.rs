@@ -43,7 +43,11 @@ pub struct Question {
 impl Question {
     pub fn is_empty(&self) -> bool {
         let is_blank = |search: &SearchFor| search.words.iter().all(|word| word.trim().is_empty());
-        self.log.is_none() && self.search.as_ref().is_none_or(is_blank)
+        match (&self.log, &self.search) {
+            (Some(_), None) => false,
+            (None, Some(search)) => is_blank(search),
+            _ => true,
+        }
     }
 }
 

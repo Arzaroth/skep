@@ -16,7 +16,7 @@ pub struct LogFor { most: Option<u64> = .None }
 pub struct Question { id: str = "", search: Option<SearchFor> = .None, log: Option<LogFor> = .None }
 
 pub fn Question.is_empty(question: Question) -> bool {
-    if question.log is .Some(_) { return false }
+    if question.log is .Some(_) { return question.search is .Some(_) }
     let .Some(search) = question.search else { return true }
     for word in search.words { if word.trim() != "" { return false } }
     true
