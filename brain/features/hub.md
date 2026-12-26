@@ -51,7 +51,8 @@ A machine that cannot be read is left out of the totals and shown as such.
 The RAM of a machine is a honeycomb: at most 64 cells of 1 GiB or a larger power of
 two, filled from the bottom by jobs, then by what else holds memory. Outlined cells
 were asked for by jobs but not used yet, or stay free. Under the machines, `/` explains
-the colours. Pointing at cells names what they are. The page reads the hub every
+the colours. Pointing at cells names what they are. The gaps between cells belong to the
+nearest cell, so moving across the honeycomb keeps the details visible. The page reads the hub every
 5 seconds while it is visible and fades a machine whose figures are over a minute old.
 
 Figures and machine names need a session, which lasts 30 days. Setting the
@@ -78,7 +79,8 @@ hub did not confirm it, because the session may then still be open.
 The hub keeps [events](../decisions/DEC-20261226-f74c2e-activity.md) in daily files under
 `events/` for 30 days. Filter by machine or kind, including jobs killed for memory.
 An alert appears when it ends if it lasted at least a minute. A machine that falls silent
-keeps its earlier alerts until it reports again.
+keeps its earlier alerts until it reports again. If an event cannot be saved, the hub
+logs the failure and continues accepting reports and setups and showing live alerts.
 
 Opening Logs asks agents for up to 100 lines each from Remuda and, on Linux, the
 skep journal. Each agent filters secrets and email addresses. Machines that only report
