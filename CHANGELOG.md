@@ -4,6 +4,8 @@
 
 - When `nvidia-smi` fails, the error gives its exit status in the same words as for other tools.
 - The Rust version is gone from the repository. 0.6.0 is the last one that holds it.
+- Models lists every downloaded Strata model, also when it is not loaded. This needs Kiln 1.10.0
+  or newer on that machine.
 
 ## 0.6.0 - 2026-12-26
 

@@ -62,7 +62,7 @@ pub fn a_report_holds_the_whole_machine(tmp: std.r#test.TempDir) needs { std.sys
     write(tmp, "mounts", "1 0 0:1 / / rw - ext4 /dev/sda rw\n2 0 0:1 / /b rw - ext4 /dev/sdb rw\n")?
     queued(tmp, "[{\"pid\":${std.sys.Process.pid()},\"started\":7,\"ram\":1,\"vram\":0,\"running\":false,\"program\":\"cargo\"}]")?
     skep.settings.reserve(sources, .Some(skep.settings.Reservation { until: ended + 1000, ram: skep.Bytes.gib(1), vram: skep.Bytes { count: 0 }, cpus: 2 }))?
-    let tools = skep.readings.all(sources)
+    let tools = skep.readings.all(sources, mut skep.readings.Downloaded {})
     let text = provide { OneBrokenDisk } { std.json.encode(skep.report.report(sources, tools)) }
     let parts = [
         "\"version\":\"${skep.cli.version()}\"", "\"error\":null,\"threads\":8,\"processor\":0", "\"ram_kept\":4294967296,\"disk_kept\":21474836480",
@@ -75,6 +75,63 @@ pub fn a_report_holds_the_whole_machine(tmp: std.r#test.TempDir) needs { std.sys
     write(tmp, "proc/stat", "intr 1\n")?
     let broken = provide { RoomyDisks } { skep.report.report(sources, tools) }
     assert (broken.error ?? "").ends_with("/stat: no processor times") && broken.ram_free.count == 0 && broken.tools.is_empty()
+}
+
+fn kiln_said(sources: skep.Sources, mut kept: skep.readings.Downloaded) -> str needs { std.sys.Host, std.tasks.Tasks } {
+    let .Some(tool) = skep.readings.all(sources, mut kept).lookup("Kiln") else { return "nothing" }
+    "${std.json.encode(tool.value)} ${tool.error ?? "fine"}"
+}
+
+fn kiln_list(model: str, running: str) -> str {
+    "{\"models\":[{\"id\":\"ollama/a\",\"runtime\":\"ollama\",\"loaded\":true},{\"id\":\"${model}\",\"runtime\":\"strata\",\"loaded\":true}],\"services\":{\"strata\":{\"running\":${running}}}}"
+}
+
+fn questions(tmp: std.r#test.TempDir) -> u64 needs { std.sys.Fs } { std.text.lines(std.sys.Fs.read_text("${tmp.path()}/asked") ?? "").len() }
+
+pub fn strata_models_on_the_disk_are_listed_too(tmp: std.r#test.TempDir) needs { std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError } {
+    let sources = host(tmp)?
+    let folder = tmp.path()
+    script(tmp, "bin/remuda", "exit 127")?
+    script(tmp, "bin/tokengauge", "exit 127")?
+    script(tmp, "bin/kiln", "cd ${folder}\n[ \"$1\" = list ] && exec cat listed\necho \"$@\" >> asked\ncat answer\ncat problem >&2\nexit $(cat code)")?
+    write(tmp, "answer", "[{\"id\":\"strata/x\",\"contexts\":[1]},{\"id\":\"strata/y\",\"size\":1.5}]")?
+    write(tmp, "problem", "")?
+    write(tmp, "code", "0")?
+    let kept = skep.readings.Downloaded {}
+
+    write(tmp, "listed", kiln_list("strata/x", "false"))?
+    assert !kiln_said(sources, mut kept).contains("strata/y") && questions(tmp) == 0
+    write(tmp, "listed", kiln_list("strata/x", "true"))?
+    for _ in 0..2 {
+        let said = kiln_said(sources, mut kept)
+        assert said.contains("\"id\":\"strata/x\",\"runtime\":\"strata\",\"loaded\":true") && said.contains("\"id\":\"strata/y\",\"runtime\":\"strata\",\"loaded\":false")
+        assert std.text.split(said, "strata/x").len() == 2 && said.ends_with(" fine") && questions(tmp) == 1
+    }
+    write(tmp, "listed", kiln_list("strata/y", "true"))?
+    let said = kiln_said(sources, mut kept)
+    assert said.contains("\"id\":\"strata/x\",\"runtime\":\"strata\",\"loaded\":false") && questions(tmp) == 2
+
+    write(tmp, "code", "2")?
+    kept.asked_at -= 3601
+    for (problem, answer) in [
+        ("error: invalid value 'installed' for '<operation>'", "update it to 1.10.0 or newer to see every downloaded Strata model"),
+        ("no docker", "cannot list the downloaded Strata models: exit status: 2 no docker"),
+    ] {
+        write(tmp, "problem", problem)?
+        let said = kiln_said(sources, mut kept)
+        assert said.ends_with(answer) && said.contains("ollama/a") && said.contains("strata/y") && !said.contains("strata/x")
+        kept.asked_at -= 601
+    }
+    write(tmp, "code", "127")?
+    assert kiln_said(sources, mut kept).ends_with("cannot list the downloaded Strata models: the command was not found")
+    write(tmp, "code", "0")?
+    for (answer, why) in [("oops", "something is wrong at byte "), ("[{\"id\":\"strata/z\"},{}]", "one has no name")] {
+        write(tmp, "answer", answer)?
+        kept.asked_at -= 601
+        let said = kiln_said(sources, mut kept)
+        assert said.contains("cannot read the downloaded Strata models: ${why}") && said.contains("strata/z") == (why == "one has no name")
+    }
+    assert std.text.split(std.sys.Fs.read_text("${folder}/asked") ?? "", "\n")[0] == "catalog installed --data {\"runtime\":\"strata\"}"
 }
 
 /// The second disk cannot be read.

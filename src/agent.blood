@@ -18,7 +18,7 @@ pub fn join(sources: skep.Sources, url: str, token: str) needs { std.sys.Fs, std
     let end = url.len
     while url[0..end].ends_with("/") { end -= 1 }
     let link = Link { url: url[0..end].clone(), token: std.text.trim(token).clone() }
-    send(sources, link, skep.readings.all(sources))?
+    send(sources, link, skep.readings.all(sources, mut skep.readings.Downloaded {}))?
     let folder = sources.state_folder() catch { error => fail unusable(error) }
     skep.store.keep_private(folder, "link", std.json.encode(link)) catch { error => fail unusable(error) }
 }
@@ -35,7 +35,7 @@ pub fn send(sources: skep.Sources, link: Link, tools: std.Map<str, skep.readings
 
 pub fn report_once(sources: skep.Sources) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, skep.machine.Disks } fails { Unlinked } {
     let link = link(sources)?
-    send(sources, link, skep.readings.all(sources))?
+    send(sources, link, skep.readings.all(sources, mut skep.readings.Downloaded {}))?
     share_setup(sources, link, mut Sent {})?
     link.url
 }
@@ -104,9 +104,10 @@ fn keep_sending(sources: skep.Sources, link: Link, shared: std.sync.Mutex<Shared
     let told: Option<str> = .None
     let turn = 0u64
     let tools = std.Map.new<str, skep.readings.Tool>()
+    let downloaded = skep.readings.Downloaded {}
     loop {
         let is_reading = turn % REPORTS_PER_READING == 0
-        if is_reading { tools = skep.readings.all(sources) }
+        if is_reading { tools = skep.readings.all(sources, mut downloaded) }
         let line = try {
             send(sources, link, tools)?
             shared.with({ mut now =>
