@@ -22,6 +22,10 @@ export function proxyPage(address: string): string | null {
   }
 }
 
+export function hasInventory(found: Inspection) {
+  return !found.error && Array.isArray(found.packages);
+}
+
 export function packages(found: Inspection, filter: string) {
   const match = filter.trim().toLowerCase();
   return (found.packages ?? []).filter((line) => line.toLowerCase().includes(match));

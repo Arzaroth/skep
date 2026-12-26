@@ -3,7 +3,7 @@
   import { Asking } from "../lib/asking.svelte.ts";
   import { stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
-  import { packages, proxyPage, tools, type Inspection } from "../lib/inspect.ts";
+  import { hasInventory, packages, proxyPage, tools, type Inspection } from "../lib/inspect.ts";
   import type { Machine } from "../lib/types.ts";
   import Ago from "../parts/Ago.svelte";
   import Head from "../parts/Head.svelte";
@@ -58,7 +58,7 @@
     {:else}
       <Stat label="Tools" value={String(tools.length)} note="checked per machine" />
       <Stat label="Version differences" value={String(versions.length)} note={versions.join(", ") || "among known versions"} />
-      <Stat label="Inventories" value={String(read.filter((one) => one.packages).length)} note="package lists read" />
+      <Stat label="Inventories" value={String(read.filter(hasInventory).length)} note="package lists read" />
     {/if}
   </div>
   <section class="block">
