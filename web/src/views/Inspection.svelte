@@ -46,7 +46,7 @@
   <button disabled={check.isAsking} onclick={refresh}>{check.isAsking ? "Reading…" : "Read again"}</button>
   {#snippet says()}
     {#if machines.length}
-      <b>{read.length}</b> of {count(machines.length, "machine")} answered{#if router}. Remuda is installed on <b>{installed.length}</b> and up on <b>{up}</b>. Its proxy is on for <b>{enabled.length}</b>{#if enabled.some((one) => one.proxy?.lan)}, open to the LAN on <b>{enabled.filter((one) => one.proxy?.lan).length}</b>{/if}.{:else}.
+      <b>{read.length}</b> of {count(machines.length, "machine")} answered{#if router}. Remuda is installed on <b>{installed.length}</b> and up on <b>{up}</b>. Its proxy is set to run on <b>{enabled.length}</b>{#if enabled.some((one) => one.proxy?.lan)}, and to open to the LAN on <b>{enabled.filter((one) => one.proxy?.lan).length}</b>{/if}.{:else}.
         {#if versions.length}<strong class="warn">{versions.join(", ")} {versions.length === 1 ? "differs" : "differ"} between machines.</strong>{:else if read.length > 1}The known versions are the same everywhere.{/if}
       {/if}
       {#if started}<span class="none">Asked <Ago at={started} />.</span>{/if}

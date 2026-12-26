@@ -13,11 +13,12 @@
 
   let { machines }: { machines: Machine[] } = $props();
 
-  let kind = $state<"all" | "low">("all");
+  let wanted = $state<"all" | "low">("all");
 
   const counted = $derived(readable(heard(machines, hub.now)));
   const all = $derived(disks(counted));
   const low = $derived(all.filter(({ isLow }) => isLow));
+  const kind = $derived(low.length ? wanted : "all");
   const picked = $derived(kind === "low" ? low : all);
   const whole = $derived(space(all));
   const failed = $derived(
@@ -42,13 +43,13 @@
     <div class="over">
       <h2>Disks</h2>
       {#if low.length}
-        <Choice label="Disks shown" options={[["all", "All", all.length], ["low", "Low on space", low.length]]} bind:value={kind} />
+        <Choice label="Disks shown" options={[["all", "All", all.length], ["low", "Low on space", low.length]]} bind:value={() => kind, (kind) => (wanted = kind)} />
       {/if}
     </div>
     {#each failed as text}<p class="error">{text}</p>{/each}
     {#if picked.length}
       <table class="rows">
-        <thead><tr><th>Machine</th><th>Disk</th><th>Used, up to the mark where the space to keep starts</th><th class="number">Used</th><th class="number">Free</th></tr></thead>
+        <thead><tr><th>Machine</th><th>Disk</th><th colspan="2">Used</th><th class="number">Free</th></tr></thead>
         <tbody>
           {#each picked as disk (`${disk.machine} ${disk.folder}`)}
             <tr>
@@ -63,8 +64,9 @@
           {/each}
         </tbody>
       </table>
+      <p class="none about">The mark on a bar is where the space to keep starts.</p>
     {:else}
-      <p class="none">{kind === "low" ? "No disk is low on space." : "No disk was read."}</p>
+      <p class="none">No disk was read.</p>
     {/if}
   </section>
 

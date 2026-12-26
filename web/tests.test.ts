@@ -30,7 +30,7 @@ const report = {
 };
 
 const amounts = (value) =>
-  Object.fromEntries(parts(value).map((part) => [part.name, part.bytes / GIB]));
+  Object.fromEntries(parts(value, 0).map((part) => [part.name, part.bytes / GIB]));
 
 test("all the memory of a machine is accounted for once", () => {
   const shown = amounts(report);
@@ -66,7 +66,7 @@ test("a large machine gets larger cells and not more of them", () => {
 });
 
 test("the key names every colour of a comb", () => {
-  const shown = parts(report);
+  const shown = parts(report, 0);
   const looks = KEY.flatMap(({ looks }) => looks.map((look) => look.replace(/-\d$/, "")));
   assert.deepEqual([...new Set(looks)], [...new Set(shown.map((part) => part.kind))]);
   for (const part of shown.filter(({ kind }) => kind !== "job" && kind !== "held")) {
@@ -95,6 +95,7 @@ test("a job is drawn as the RAM it asked for", () => {
   assert.deepEqual(askedCells(0.1 * GIB, 0.2 * GIB, GIB), { used: 1, all: 1 });
   assert.deepEqual(askedCells(0, 16 * GIB, GIB), { used: 0, all: 16 });
   assert.deepEqual(askedCells(9 * GIB, 8 * GIB, GIB), { used: 8, all: 8 });
+  assert.deepEqual(askedCells(48 * GIB, 960 * GIB, GIB), { used: 5, all: 96 });
 });
 
 test("a gap in the history stays a gap", () => {
@@ -168,10 +169,14 @@ test("a silent machine is left out of what is counted now", () => {
 
 test("what is free for jobs leaves out the reserve and what is promised", () => {
   const running = { program: "cargo", folder: "/a", state: "running", ram: 5 * GIB, ram_used: 2 * GIB };
-  assert.equal(fleet.freeForJobs(built() as never), 6 * GIB);
-  assert.equal(fleet.freeForJobs(built({ jobs: [running] }) as never), 3 * GIB);
-  assert.equal(fleet.freeForJobs(built({ jobs: [{ ...running, state: "waiting" }] }) as never), 6 * GIB);
-  assert.equal(fleet.freeForJobs(built({ ram_free: GIB }) as never), 0);
+  assert.equal(fleet.freeForJobs(built() as never, 0), 6 * GIB);
+  assert.equal(fleet.freeForJobs(built({ jobs: [running] }) as never, 0), 3 * GIB);
+  assert.equal(fleet.freeForJobs(built({ jobs: [{ ...running, state: "waiting" }] }) as never, 0), 6 * GIB);
+  assert.equal(fleet.freeForJobs(built({ ram_free: GIB }) as never, 0), 0);
+  const reserved = { until: 100, whole: true, ram: 0, vram: 0, cpus: 0 };
+  assert.equal(fleet.freeForJobs(built({ reserved }) as never, 50), 0);
+  assert.equal(fleet.freeForJobs(built({ reserved }) as never, 100), 6 * GIB);
+  assert.equal(fleet.freeForJobs(built({ reserved: { ...reserved, whole: false } }) as never, 50), 6 * GIB);
 });
 
 test("the jobs of a worktree are listed with their project", () => {

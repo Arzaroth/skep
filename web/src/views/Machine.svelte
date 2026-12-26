@@ -25,7 +25,7 @@
   <Head title={machine.name} badge={machine.name}>
     {#snippet says()}
       <StateDot {state} />
-      {#if report && !report.error}<span><b>{size(freeForJobs(report))}</b> of RAM free for jobs</span>{/if}
+      {#if report && !report.error}<span><b>{size(freeForJobs(report, hub.now))}</b> of RAM free for jobs</span>{/if}
       <Reserved {machine} />
       {#if report}<span class="none">read <Ago at={machine.seen} /></span>{/if}
     {/snippet}
@@ -41,7 +41,7 @@
     </div>
     <section class="block current">
       <div class="over"><h2>Jobs</h2></div>
-      <Queue machines={own} isFleet={false} isOld={state === "silent"} />
+      <Queue machines={own} isFleet={false} hasComb isOld={state === "silent"} />
     </section>
     <Past name={machine.name} />
     <Ended machines={own} isFleet={false} />

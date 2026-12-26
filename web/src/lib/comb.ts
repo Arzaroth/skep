@@ -35,7 +35,10 @@ const RADIUS = 10;
 const WIDTH = Math.sqrt(3) * RADIUS;
 const ROW = RADIUS * 1.5;
 
-export function parts(report: Pick<Report, "ram_total" | "ram_free" | "ram_kept" | "held" | "jobs">): Part[] {
+export function parts(
+  report: Pick<Report, "ram_total" | "ram_free" | "ram_kept" | "held" | "jobs"> & Partial<Pick<Report, "reserved">>,
+  now: number,
+): Part[] {
   const running = report.jobs.filter((job) => job.state !== "waiting");
   const jobs = running.map((job): Part => ({
     kind: "job",
@@ -53,13 +56,15 @@ export function parts(report: Pick<Report, "ram_total" | "ram_free" | "ram_kept"
   const named = [...jobs, ...held].reduce((sum, part) => sum + part.bytes, 0);
   const kept = Math.min(report.ram_free, report.ram_kept);
   const spoken = Math.min(report.ram_free - kept, promised);
+  const rest = report.ram_free - kept - spoken;
+  const isClosed = !!report.reserved?.whole && report.reserved.until > now;
   const all: Part[] = [
     ...jobs,
     { kind: "promised", name: NAMES.promised, bytes: spoken },
     ...held,
     { kind: "other", name: NAMES.other, bytes: Math.max(0, used - named) },
-    { kind: "free", name: NAMES.free, bytes: report.ram_free - kept - spoken },
-    { kind: "kept", name: NAMES.kept, bytes: kept },
+    { kind: "free", name: NAMES.free, bytes: isClosed ? 0 : rest },
+    { kind: "kept", name: NAMES.kept, bytes: isClosed ? kept + rest : kept },
   ];
   return all.filter((part) => part.bytes > 0);
 }
@@ -96,8 +101,9 @@ export const fieldWidth = (columns: number) => columns * WIDTH + WIDTH / 2;
 export const fieldHeight = (rows: number) => (rows - 1) * ROW + 2 * RADIUS;
 
 export function askedCells(used: number, asked: number, cell: number): { used: number; all: number } {
-  const all = Math.max(1, Math.round(asked / cell));
-  return { all, used: used > 0 ? Math.min(all, Math.max(1, Math.round(used / cell))) : 0 };
+  const scale = Math.max(cell, asked / MOST_CELLS);
+  const all = Math.max(1, Math.round(asked / scale));
+  return { all, used: used > 0 ? Math.min(all, Math.max(1, Math.round(used / scale))) : 0 };
 }
 
 export function hexagon({ x, y }: Spot, radius = RADIUS): string {

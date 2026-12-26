@@ -34,7 +34,7 @@
   );
   const rows = $derived(quotas(gauges));
   const measured = $derived(rows.filter(({ windows }) => windows.length));
-  const notes = $derived(rows.flatMap(({ label, notes }) => notes.map((note) => `${label}: ${note}.`)));
+  const notes = $derived(measured.flatMap(({ label, notes }) => notes.map((note) => `${label}: ${note}.`)));
   const spent = (key: "today_usd" | "monthly_usd") => rows.reduce((sum, { cost }) => sum + (cost?.[key] ?? 0), 0);
   const out = $derived(measured.filter(({ windows }) => windows.some(({ fraction }) => fraction >= 1)).map(({ label }) => label));
 
@@ -51,7 +51,7 @@
         })),
       }))
       .map((course) => ({ ...course, lines: course.lines.filter(({ values }) => values.some((value) => value !== null)) }))
-      .filter(({ lines }) => lines.some(({ values }) => values.some((value) => value))),
+      .filter(({ lines }) => lines.length > 0),
   );
 
   function signedIn(label: string): string[] {
@@ -72,12 +72,12 @@
 </Head>
 
 {#if gauges.length + logins.length === 0}<p class="none">No machine has read TokenGauge or Remuda yet.</p>{/if}
-{#if measured.length}
+{#if rows.length}
   <table class="rows plans">
     <thead>
-      <tr><th>Quota</th><th>Used, with a mark where an even pace would be</th><th class="number">Used</th><th>Forecast</th><th class="number">Resets in</th></tr>
+      <tr><th>Quota</th><th colspan="2">Used</th><th>Forecast</th><th class="number">Resets in</th></tr>
     </thead>
-    {#each measured as row (row.label)}
+    {#each rows as row (row.label)}
       {const used = $derived(signedIn(row.label))}
       <tbody class={{ old: row.stale }}>
         <tr class="plan">
@@ -98,10 +98,13 @@
             <td class={["forecast", { low: next.isOut }]}>{next.text}</td>
             <td class="number" data-label="Resets in">{window.reset ?? ""}</td>
           </tr>
+        {:else}
+          <tr><td colspan="5" class="none">{row.notes.join(", ") || "No figure was reported"}.</td></tr>
         {/each}
       </tbody>
     {/each}
   </table>
+  <p class="none about">The mark on a bar is where an even pace would be.</p>
 {/if}
 
 {#if courses.length}

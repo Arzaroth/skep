@@ -72,8 +72,9 @@
   <Choice label="Measure" options={[["tokens", "Tokens"], ["usd", "Cost"]] as const} bind:value={of} />
   {#snippet says()}
     {#if all.length}
-      <b>{tokens(sum.tokens)}</b> tokens in the last {RANGES[range]}, <b>{dollars(sum.usd)}</b> at API prices{#if more !== null}{" "}({compared(more)} than the {days} days before){/if}.
+      <b>{tokens(sum.tokens)}</b> tokens in the last {RANGES[range]}, <b>{dollars(sum.usd)}</b> at API prices.
       <b>{show(today[of])}</b> so far today.
+      {#if more !== null}{of === "usd" ? "The cost" : "The use"} of the last {days} full days is {compared(more)} than that of the {days} before.{/if}
       {#if busiest}Most {range === "12m" ? "in" : "on"} {date(busiest.key)}: <b>{show(total([busiest])[of])}</b>.{/if}
     {/if}
   {/snippet}

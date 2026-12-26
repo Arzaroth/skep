@@ -14,9 +14,7 @@
 </script>
 
 <Head title="Search">
-  {#if finder.replies}
-    <Choice label="When" options={DAYS} bind:value={() => finder.days, (days) => { finder.days = days; finder.find(); }} />
-  {/if}
+  <Choice label="When" options={DAYS} bind:value={() => finder.days, (days) => { finder.days = days; finder.find(); }} />
   {#if spaces.length}
     <Choice
       label="Projects"

@@ -16,7 +16,7 @@
   const field = $derived(places(cells, rows));
   const width = $derived(fieldWidth(Math.max(columns, field.columns)));
   const groups = $derived.by(() => {
-    const shown = parts(report);
+    const shown = parts(report, hub.now);
     const counts = share(shown, cells);
     const seen = new Map<string, number>();
     let next = 0;
@@ -31,10 +31,11 @@
     });
   });
   const pointed = $derived(groups.some(({ key }) => key === hub.pointed) ? hub.pointed : null);
+  const isDim = $derived(groups.some(({ key, spots }) => key === pointed && spots.length));
   const point = (key: string | null) => (hub.pointed = key);
 </script>
 
-<figure class={["comb", { picking: pointed !== null }]}>
+<figure class={["comb", { picking: isDim }]}>
   <svg
     viewBox="0 0 {width.toFixed(1)} {fieldHeight(rows)}"
     role="img"

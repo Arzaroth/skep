@@ -32,8 +32,8 @@ export const readable = (machines: Machine[]): Read[] =>
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
-export const freeForJobs = (report: Report): number =>
-  parts(report).find(({ kind }) => kind === "free")?.bytes ?? 0;
+export const freeForJobs = (report: Report, now: number): number =>
+  parts(report, now).find(({ kind }) => kind === "free")?.bytes ?? 0;
 
 export type Row<Value> = Value & { machine: string };
 

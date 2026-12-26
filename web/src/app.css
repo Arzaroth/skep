@@ -661,6 +661,10 @@ td.sized b {
   margin-right: 0.5rem;
 }
 
+.about {
+  margin-top: 0.75rem;
+}
+
 .why {
   display: inline-block;
 }
@@ -1506,7 +1510,16 @@ body:has(.login) {
   }
 
   :is(.rows, .machines) thead {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .asked {
+    flex-wrap: wrap;
+    gap: 0.2rem 0.7rem;
   }
 
   :is(.rows, .machines) tr {

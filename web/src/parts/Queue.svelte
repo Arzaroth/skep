@@ -6,7 +6,13 @@
   import Asked from "./Asked.svelte";
   import Name from "./Name.svelte";
 
-  let { machines, isFleet, isOld = false }: { machines: Machine[]; isFleet: boolean; isOld?: boolean } = $props();
+  interface Props {
+    machines: Machine[];
+    isFleet: boolean;
+    hasComb?: boolean;
+    isOld?: boolean;
+  }
+  let { machines, isFleet, hasComb = false, isOld = false }: Props = $props();
 
   const queue = $derived(jobs(machines).toSorted((a, b) => Number(a.state === "waiting") - Number(b.state === "waiting")));
   const branch = (folder: string) => folder.slice(projectOf(folder).length).replace(/^\/?(\.worktrees)?\//, "");
@@ -29,7 +35,7 @@
           onfocusout={() => (hub.pointed = null)}
         >
           <td class="main">
-            {#if isFleet || isWaiting}<strong>{job.program}</strong>{:else}<button class="find-job" title="Show its RAM" onclick={() => (hub.pointed = key)}>{job.program}</button>{/if}
+            {#if !hasComb || isWaiting}<strong>{job.program}</strong>{:else}<button class="find-job" title="Show its RAM" onclick={() => (hub.pointed = key)}>{job.program}</button>{/if}
             <small>{short(projectOf(job.folder))}{branch(job.folder) ? `, ${branch(job.folder)}` : ""}</small>
           </td>
           {#if isFleet}<td><Name name={job.machine} /></td>{/if}

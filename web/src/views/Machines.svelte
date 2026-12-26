@@ -21,7 +21,7 @@
   const counted = $derived(readable(heard(machines, hub.now)));
   const running = $derived(jobs(counted).filter((job) => job.state !== "waiting").length);
   const waiting = $derived(jobs(counted).length - running);
-  const free = $derived(counted.reduce((sum, { report }) => sum + freeForJobs(report), 0));
+  const free = $derived(counted.reduce((sum, { report }) => sum + freeForJobs(report, hub.now), 0));
   const most = $derived(Math.max(0, ...readable(machines).map(({ report }) => report.ram_total)));
   const rows = $derived(most / hub.cell > 72 ? 4 : 3);
   const columns = $derived(Math.ceil(most / hub.cell / rows));
@@ -67,7 +67,7 @@
                 {const isLow = $derived(!!disk && disk.free < (disk.kept ?? report.disk_kept))}
                 <td class="wide"><Comb name={machine.name} {report} {rows} {columns} /><Reserved {machine} /></td>
                 <td class="number" data-label="Free for jobs">
-                  <b>{size(freeForJobs(report))}</b><small>of {size(report.ram_total)}</small>
+                  <b>{size(freeForJobs(report, hub.now))}</b><small>of {size(report.ram_total)}</small>
                 </td>
                 <td class="number" data-label="Processor">
                   <b>{percent(report.processor)}</b>

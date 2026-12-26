@@ -32,7 +32,7 @@
           {#if forecast(window).isOut && window.fraction < 1}<small class="low">{forecast(window).text}</small>{/if}
         </li>
       {:else}
-        <li class="none">Nothing is used yet.</li>
+        <li class="none">{rows.some(({ windows }) => windows.length) ? "Nothing is used yet." : "No figure was reported."}</li>
       {/each}
     </ul>
     {#if spent("monthly_usd")}
