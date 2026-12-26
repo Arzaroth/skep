@@ -26,7 +26,7 @@ pub fn shows_what_is_free(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.en
     write(tmp, "proc/5/comm", "a\n")?
     assert skep_says(sources, "machine").ends_with("\nHeld  a 3 GiB") && skep_says(sources, "machine --json").contains("\"held\":[{\"name\":\"a\",\"ram\":3221226496}]")
     assert skep_says(sources, "machine --path /nonexistent/folder").starts_with("2: /nonexistent/folder: ")
-    for (text, wanted) in [("exit 9", "/nvidia-smi: it failed with code(9)"), ("echo '[N/A], [N/A], GPU-1, Card'", "/nvidia-smi: cannot read `[N/A], ")] {
+    for (text, wanted) in [("exit 9", "/nvidia-smi: exit status: 9"), ("echo '[N/A], [N/A], GPU-1, Card'", "/nvidia-smi: cannot read `[N/A], ")] {
         script(tmp, "nvidia-smi", text)?
         assert skep_says(sources, "machine").starts_with("2: ") && skep_says(sources, "machine").contains(wanted)
     }

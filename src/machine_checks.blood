@@ -71,9 +71,9 @@ pub fn a_card_that_cannot_be_read_is_an_error_and_not_a_free_one(tmp: std.r#test
         assert cards(tmp) == "cannot read `${line}`"
     }
     card(tmp, "exit 9")?
-    assert cards(tmp).starts_with("it failed with ")
+    assert cards(tmp) == "exit status: 9"
     allow(tmp, "644")?
-    assert cards(tmp) != "" && !cards(tmp).starts_with("it failed with ")
+    assert cards(tmp) != "" && !cards(tmp).starts_with("exit status: ")
     card(tmp, "printf '7, 100\\nnonsense\\nx, 1\\n8, [N/A]\\n'")?
     let found = skep.machine.vram_by_process(synthetic(tmp))?
     assert found.len() == 1 && found[0] == skep.machine.Holding { pid: 7, vram: skep.Bytes.mib(100) }
