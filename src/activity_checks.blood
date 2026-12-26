@@ -62,3 +62,27 @@ pub fn the_logs_of_a_machine_are_read_without_addresses(tmp: std.r#test.TempDir)
         assert reply.contains(wanted) && !reply.contains("example.com")
     }
 }
+
+pub fn inspections_keep_settings_private(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError } {
+    let sources = host(tmp)?
+    let router = skep.asked.Question { inspect: .Some("router") }
+    let maintenance = skep.asked.Question { inspect: .Some("maintenance") }
+    assert !router.is_empty() && !maintenance.is_empty()
+    assert std.json.encode(skep.asked.reply(sources, router)).contains("\"installed\":false")
+    assert std.json.encode(skep.asked.reply(sources, maintenance)).contains("No supported package manager")
+    script(tmp, "bin/remuda", "case $$1 in list) echo '{\"store\":\"${tmp.path()}\"}' ;; doctor) echo '[{\"id\":\"serve\",\"level\":\"ok\",\"detail\":\"private\"}]' ;; --version) echo 'remuda 1.2.3' ;; esac")?
+    assert std.json.encode(skep.asked.reply(sources, router)).contains("\"enabled\":false")
+    write(tmp, ".proxy.json", "{\"enabled\":true,\"port\":4321,\"lan\":true,\"keys\":[\"private\"]}")?
+    let answer = std.json.encode(skep.asked.reply(sources, router))
+    assert answer.contains("\"port\":4321") && answer.contains("\"service\":\"ok\"") && !answer.contains("private")
+    write(tmp, ".proxy.json", "{")?
+    assert std.json.encode(skep.asked.reply(sources, router)).contains("cannot read proxy settings")
+    script(tmp, "bin/dpkg-query", "printf 'installed z 2\\nconfig-files old 1\\ninstalled a 3\\n'")?
+    let found = std.json.encode(skep.asked.reply(sources, maintenance))
+    assert found.contains("[\"a 3\",\"z 2\"]") && found.contains("1.2.3") && found.contains("Not installed")
+    script(tmp, "bin/pacman", "exit 4")?
+    assert std.json.encode(skep.asked.reply(sources, maintenance)).contains("pacman failed")
+    script(tmp, "bin/pacman", "echo bad")?
+    assert std.json.encode(skep.asked.reply(sources, maintenance)).contains("cannot read pacman output")
+    assert skep.asked.reply(sources, skep.asked.Question { inspect: .Some("other") }).error is .Some(_)
+}

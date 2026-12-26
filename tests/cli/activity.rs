@@ -168,3 +168,53 @@ fn the_logs_of_a_machine_are_read_without_addresses() {
         "{notes}"
     );
 }
+
+#[test]
+fn an_inspection_returns_only_public_settings_and_installed_packages() {
+    let host = working();
+    let sources = host.sources();
+    let read = |what| skep::inspect::inspect(&sources, what).unwrap();
+    let router = || read("router");
+    assert_eq!(router()["installed"], false);
+    assert!(read("maintenance")["error"].is_string());
+    let store = host.path().join("store");
+    fs::create_dir(&store).unwrap();
+    host.script(
+        "bin/remuda",
+        &format!(
+            r#"case $1 in
+        list) echo '{}' ;;
+        doctor) echo '[{{"id":"serve","level":"ok","detail":"private"}}]' ;;
+        --version) echo 'remuda 1.2.3' ;;
+        *) exit 2 ;;
+    esac"#,
+            json!({"store":store})
+        ),
+    );
+    assert_eq!(router()["proxy"]["enabled"], false);
+    let path = store.join(".proxy.json");
+    fs::write(
+        &path,
+        r#"{"enabled":true,"port":4321,"lan":true,"keys":["private"]}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        router(),
+        json!({"installed":true,"service":"ok","proxy":{"enabled":true,"port":4321,"lan":true}})
+    );
+    fs::write(path, "{").unwrap();
+    assert!(skep::inspect::inspect(&sources, "router").is_err());
+    host.script(
+        "bin/dpkg-query",
+        "printf 'installed z 2\\nconfig-files old 1\\ninstalled a 3\\n'",
+    );
+    let found = read("maintenance");
+    assert_eq!(found["packages"], json!(["a 3", "z 2"]));
+    assert_eq!(found["tools"]["Remuda"], "1.2.3");
+    assert_eq!(found["tools"]["Kiln"], "Not installed");
+    host.script("bin/pacman", "exit 4");
+    assert_eq!(read("maintenance")["error"], "pacman failed");
+    host.script("bin/pacman", "echo bad");
+    assert_eq!(read("maintenance")["error"], "cannot read pacman output");
+    assert!(skep::inspect::inspect(&sources, "other").is_err());
+}
