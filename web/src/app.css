@@ -1287,6 +1287,43 @@ summary {
   font-size: 0.93rem;
 }
 
+.inspection {
+  display: grid;
+  grid-template-columns: minmax(9rem, 1fr) minmax(10rem, 1fr) minmax(14rem, 2fr);
+  align-items: start;
+  gap: 0.6rem 1rem;
+  padding-block: 1rem;
+  border-bottom: 1px solid var(--edge);
+  overflow-wrap: anywhere;
+}
+
+.inspection input,
+.over input {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.endpoint {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.endpoint a,
+td.drift {
+  color: var(--honey-ink);
+}
+
+.inspection ul {
+  margin-top: 0.5rem;
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+.inspection li {
+  padding-block: 0.25rem;
+  border-top: 1px solid var(--edge);
+}
+
 .picks {
   display: flex;
   flex-wrap: wrap;
@@ -1409,6 +1446,7 @@ summary {
 }
 
 @media (max-width: 62rem) {
+  .inspection,
   .pair,
   .trio,
   .machine .now {
