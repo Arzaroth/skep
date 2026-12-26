@@ -1,25 +1,32 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Asking } from "../lib/asking.svelte.ts";
+  import { Asking, type Replies } from "../lib/asking.svelte.ts";
   import { count, stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
-  import { packages, proxyPage, tools, type Inspection } from "../lib/inspect.ts";
+  import { hasInventory, proxyPage, tools, type Inspection } from "../lib/inspect.ts";
   import type { Machine } from "../lib/types.ts";
   import Ago from "../parts/Ago.svelte";
   import Head from "../parts/Head.svelte";
   import Name from "../parts/Name.svelte";
+  import Packages from "../parts/Packages.svelte";
   import Unread from "../parts/Unread.svelte";
 
   let { machines, view }: { machines: Machine[]; view: "router" | "maintenance" } = $props();
   const router = $derived(view === "router");
   const check = new Asking<Inspection>();
-  let filter = $state("");
   let addresses = $state<Record<string, string>>({});
   let started = $state(0);
+  let before = $state.raw<Replies<Inspection>>({});
+  const replies = $derived({ ...before, ...Object.fromEntries(Object.entries(check.replies ?? {}).filter(([, reply]) => reply)) });
+  const order = $derived(machines.map(({ name }) => name).join("\n"));
+  const stocks = $derived(order.split("\n").flatMap((machine) => {
+    const found = replies[machine]?.value;
+    return found && hasInventory(found) ? [{ machine, found }] : [];
+  }));
   const rows = $derived(machines.map((machine) => {
     const name = machine.name;
     const state = stateOf(machine, hub.now);
-    const reply = check.replies?.[name];
+    const reply = replies[name];
     const value = reply?.value;
     const error = state === "silent" ? "Silent" : state === "new" ? "No report yet" :
       reply?.error ?? (value ? "" : check.isAsking ? "Reading…" : "No reply");
@@ -33,6 +40,7 @@
 
   function refresh() {
     started = hub.now;
+    before = replies;
     void check.send({ inspect: view });
   }
 
@@ -118,29 +126,6 @@
       {/each}
     </section>
   {:else if !router}
-    <section class="block">
-      <div class="over"><h2>System packages</h2><input type="search" aria-label="Filter packages" placeholder="Package or version" bind:value={filter} /></div>
-      {#each rows as { name, value } (name)}
-        {#if value}
-          {const matches = $derived(packages(value, filter))}
-          <div class="inspection">
-            <Name {name} />
-            {#if value.error}
-              <span class="error">{value.error}</span>
-            {:else}
-              <span class="none">
-                {value.manager}, {value.count} installed
-                {#if (value.count ?? 0) > (value.packages?.length ?? 0)}<br />Only the first {value.packages?.length ?? 0} were sent.{/if}
-              </span>
-              <details open={!!filter.trim()}>
-                <summary>{matches.length} {filter.trim() ? "matches" : "packages"}</summary>
-                <ul>{#each matches.slice(0, 100) as line}<li>{line}</li>{/each}</ul>
-                {#if matches.length > 100}<p class="none">Showing the first 100. Filter to narrow the list.</p>{/if}
-              </details>
-            {/if}
-          </div>
-        {/if}
-      {/each}
-    </section>
+    <Packages {stocks} failed={rows.flatMap(({ name, value }) => (value?.error ? [{ name, error: value.error }] : []))} />
   {/if}
 {/if}

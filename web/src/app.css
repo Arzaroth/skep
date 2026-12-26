@@ -1282,10 +1282,8 @@ p + .inspection {
   margin-top: 1rem;
 }
 
-.inspection ul {
-  max-height: 20rem;
-  margin-top: 0.5rem;
-  overflow-y: auto;
+.packages {
+  margin-top: 0.75rem;
 }
 
 .endpoint {

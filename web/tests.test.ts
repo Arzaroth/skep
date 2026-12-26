@@ -572,12 +572,27 @@ test("inventory counts distinguish empty lists from failed reads in both agents"
   assert.equal(hasInventory({ tools: {} }), false);
 });
 
-test("package searches match versions and proxy links keep keys out of URLs", async () => {
-  const { packages, proxyPage } = await import("./src/lib/inspect.ts");
-  const inventory = { packages: ["curl 7.9", "git 2.4"] };
-  assert.deepEqual(packages(inventory, " GIT "), ["git 2.4"]);
-  assert.deepEqual(packages(inventory, "7.9"), ["curl 7.9"]);
-  assert.deepEqual(packages({}, ""), []);
+test("packages are compared between machines that share a package manager", async () => {
+  const { comparable, differing, packages, search } = await import("./src/lib/inspect.ts");
+  const stocks = [
+    { machine: "a", found: { manager: "pacman", packages: ["curl 8.1", "git 2.4", "libgit 1.0", "vi 9"] } },
+    { machine: "b", found: { manager: "pacman", packages: ["curl 8.2", "git 2.4", "python 3.1", "python 3.2"] } },
+    { machine: "c", found: { manager: "brew", packages: ["git 2.5"] } },
+    { machine: "d", found: {} },
+  ];
+  const all = packages(stocks);
+  assert.deepEqual(all.map(({ name }) => name), ["curl", "git", "libgit", "python", "vi"]);
+  assert.deepEqual(all[1].versions, { a: "2.4", b: "2.4", c: "2.5" });
+  assert.equal(all[3].versions.b, "3.1, 3.2");
+  assert.deepEqual(comparable(stocks).map(({ machine }) => machine), ["a", "b"]);
+  assert.deepEqual(all.map((one) => differing(one, stocks)), [["a", "b"], [], [], [], []]);
+  const names = (text: string) => search(all, text).map(({ name }) => name);
+  assert.deepEqual([names(" GIT "), names("i"), names("8.2"), names("nothing")], [["git", "libgit"], ["git", "libgit", "vi"], ["curl"], []]);
+  assert.deepEqual(packages([]), []);
+});
+
+test("proxy links keep keys out of URLs", async () => {
+  const { proxyPage } = await import("./src/lib/inspect.ts");
   assert.equal(proxyPage("https://remuda.example.org/"), "https://remuda.example.org/#/proxy");
   assert.equal(proxyPage("http://127.0.0.1:7429"), "http://127.0.0.1:7429/#/proxy");
   for (const bad of ["", "http://box", "https://user@box", "https://box?key=x", "https://box/#x", "https://box/path", "javascript:void(0)"]) {
