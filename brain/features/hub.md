@@ -36,9 +36,9 @@ Usage and Tools hold several pages, shown as tabs. Each view has its own address
 
 | Address | Shows |
 |---|---|
-| `/` | the totals of all machines, their load, what needs attention, their memory, the state of each service, and every machine side by side. `/machines` opens it too |
+| `/` | the RAM that is free for jobs, every machine side by side, what needs a look, the jobs, the quotas and the load. `/machines` opens it too |
 | `/machines/<name>` | one machine: memory, processor, disks, load, jobs and what is worth cleaning |
-| `/jobs` | the jobs of all machines by project, those that ended in the last day and the room left |
+| `/jobs` | the jobs of all machines, what they asked for and use, why some wait, and those that ended in the last day |
 | `/storage` | the space used by each machine, its disks from the fullest, and what is worth cleaning |
 | `/tokens` | tokens and their cost by day or month, split by model, machine and account |
 | `/quotas` | each quota with its forecast, and how full it was over the last 8 days |
@@ -49,16 +49,19 @@ Usage and Tools hold several pages, shown as tabs. Each view has its own address
 | `/search` | what was said to the agents of every machine that [shares it](search.md) |
 | `/agents` | the [agent setups](setups.md) of all machines. `/setups` opens it too |
 
-Each machine has a colour and a sign, always shown with its name. The mark on a bar is the
-highest use of the last hour, or on a disk the point where the space to keep starts.
-A machine that cannot be read is left out of the totals and shown as such.
+Each machine has a colour and a sign, always shown with its name. The mark on a
+disk is the point where the space to keep starts, and on a quota where an even pace would be.
+A machine that cannot be read is left out of the totals and named. When none can be read,
+the page says so.
 
-The RAM of a machine is a honeycomb: at most 64 cells of 1 GiB or a larger power of
-two, filled from the bottom by jobs, then by what else holds memory. Outlined cells
-were asked for by jobs but not used yet, or stay free. Under the machines, `/` explains
-the colours. Pointing at cells names what they are. The gaps between cells belong to the
+The RAM of a machine is a [honeycomb](../decisions/DEC-20261226-1bd279-page-comb.md). A cell is 1 GiB, or a larger power of two when the
+largest machine would need more than 96 cells, and the same on all machines. Cells fill from
+the left by jobs, then by what else holds memory. Outlined cells were asked for by jobs but
+not used yet, or stay free. Jobs are drawn in the same cells. Pointing at a job shows its
+cells, and pointing at cells shows their job. Under the machines, `/` explains the
+colours. The gaps between cells belong to the
 nearest cell, so moving across the honeycomb keeps the details visible. The page reads the hub every
-5 seconds while it is visible and fades a machine whose figures are over a minute old.
+5 seconds while it is visible and marks a machine whose figures are over a minute old as silent.
 
 Figures and machine names need a session, which lasts 30 days. Setting the
 password again ends them all. After five wrong passwords in a row the next try has
@@ -139,7 +142,7 @@ after 30 days.
 - [web/src/App.svelte](../../web/src/App.svelte)
 - [web/src/lib/hub.svelte.ts](../../web/src/lib/hub.svelte.ts) `hub`
 - [web/src/lib/route.ts](../../web/src/lib/route.ts) `SECTIONS`
-- [web/src/lib/comb.ts](../../web/src/lib/comb.ts) `parts`, `share`
+- [web/src/lib/comb.ts](../../web/src/lib/comb.ts) `parts`, `share`, `places`
 - [.repo/page](../../.repo/page), which builds the page
 - [src/agent.blood](../../src/agent.blood) `join`, `keep_reporting`
 - [src/tools.blood](../../src/tools.blood) `ask`
