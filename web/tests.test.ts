@@ -399,20 +399,20 @@ test("a search shows each machine as it answers", async () => {
 
   finder.text = "parser";
   const finding = finder.find(0);
-  next("/api/search")(200, { id: "7" });
+  next("/api/ask")(200, { id: "7" });
   await settled();
-  next("/api/search?id=7")(200, { machines: { anvil: value(one("a", 5)), forge: null } });
+  next("/api/ask?id=7")(200, { machines: { anvil: value(one("a", 5)), forge: null } });
   await settled();
   assert.deepEqual(sessions(finder.replies!).map(({ machine, session }) => [machine, session]), [["anvil", "a"]]);
   assert.equal(finder.isAsking, true);
   await new Promise((resolve) => setTimeout(resolve, 5));
-  next("/api/search?id=7")(200, { machines: { anvil: value(one("a", 5)), forge: value(one("b", 9)) } });
+  next("/api/ask?id=7")(200, { machines: { anvil: value(one("a", 5)), forge: value(one("b", 9)) } });
   await finding;
   assert.equal(finder.isAsking, false);
   assert.deepEqual(sessions(finder.replies!).map(({ session }) => session), ["b", "a"]);
 
   const failing = finder.find(0);
-  next("/api/search")(500, { error: "no search" });
+  next("/api/ask")(500, { error: "no search" });
   await failing;
   assert.equal(finder.problem, "no search");
   finder.space = "work";
@@ -422,7 +422,7 @@ test("a search shows each machine as it answers", async () => {
   assert.equal(finder.isAsking, true);
   finder.forget();
   assert.deepEqual([finder.space, finder.isAsking], ["", false]);
-  next("/api/search")(200, { id: "8" });
+  next("/api/ask")(200, { id: "8" });
   await late;
   assert.equal(finder.replies, null);
 });

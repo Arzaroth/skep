@@ -11,6 +11,12 @@ pub struct SearchFor { words: std.Vec<str> = std.Vec.new(), space: Option<str> =
 @derive(std.Json)
 pub struct Question { id: str = "", search: Option<SearchFor> = .None }
 
+pub fn Question.is_empty(question: Question) -> bool {
+    let .Some(search) = question.search else { return true }
+    for word in search.words { if word.trim() != "" { return false } }
+    true
+}
+
 @derive(std.Json)
 pub struct Reply { error: Option<str> = .None, value: std.json.Value = std.json.Value.Null }
 

@@ -62,7 +62,7 @@ hub did not confirm it, because the session may then still be open.
 |---|---|
 | `POST /api/report` | takes a report, with the token of the machine |
 | `POST /api/login`, `POST /api/logout` | starts and ends a session |
-| `POST`, `GET /api/search` | asks all machines, and tells what they answered so far |
+| `POST`, `GET /api/ask` | asks all machines, and tells what they answered so far |
 | `GET`, `POST /api/asked` | gives a machine the next question, and takes its answer |
 | `/api/jobs`, `/api/work` | carry [jobs to other machines](remote.md) |
 | `GET /api/state` | the last report of each machine, its peak in the last hour, and what needs attention |

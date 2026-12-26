@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use tiny_http::{Header, Method, Request, Response, Server};
 
 use crate::{
-    asked::{Question, SearchFor},
+    asked::Question,
     machine::Sources,
     report::Report,
     run::now,
@@ -272,8 +272,8 @@ impl Hub {
                 Ok(answer)
             }
             ("GET", "/api/state") => self.state(now()),
-            ("POST", "/api/search") => self.search(ask),
-            ("GET", "/api/search") => Ok(self.asked.so_far(ask.field("id").unwrap_or_default())),
+            ("POST", "/api/ask") => self.ask_all(ask),
+            ("GET", "/api/ask") => Ok(self.asked.so_far(ask.field("id").unwrap_or_default())),
             ("GET", "/api/history") => self.past(ask, now()),
             ("GET", "/api/usage") => self.usage(ask, now()),
             ("GET", "/api/setups") => Ok(Answer::json(200, &json!(self.setups()?.compared()))),
@@ -282,18 +282,14 @@ impl Hub {
         }
     }
 
-    fn search(&self, ask: &Ask) -> Result<Answer, String> {
-        let search: SearchFor = match serde_json::from_str(&ask.body) {
-            Ok(search) => search,
+    fn ask_all(&self, ask: &Ask) -> Result<Answer, String> {
+        let question: Question = match serde_json::from_str(&ask.body) {
+            Ok(question) => question,
             Err(error) => return Ok(Answer::refused(400, &error.to_string())),
         };
-        if search.words.iter().all(|word| word.trim().is_empty()) {
-            return Ok(Answer::refused(400, "say what to look for"));
+        if question.is_empty() {
+            return Ok(Answer::refused(400, "say what to ask"));
         }
-        let question = Question {
-            search: Some(search),
-            ..Question::default()
-        };
         let seen = self.known_machines()?;
         let mut only_report = Vec::new();
         for name in seen.keys() {
@@ -632,7 +628,7 @@ fn read(hub: &Hub, request: &mut Request) -> Result<Ask, u16> {
         body: String::new(),
     };
     let most = match ask.path.as_str() {
-        "/api/login" | "/api/search" => MOST_LOGIN_BYTES,
+        "/api/login" | "/api/ask" => MOST_LOGIN_BYTES,
         "/api/report" | "/api/setup" | "/api/asked" if hub.knows(&ask) => MOST_BYTES,
         _ => return Ok(ask),
     };

@@ -183,8 +183,8 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
             answer
         },
         "GET /api/state" => json(200, hub.state(now)?),
-        "POST /api/search" => hub.search(mut c)?,
-        "GET /api/search" => hub.asked.so_far(ask.field("id") ?? ""),
+        "POST /api/ask" => hub.ask_all(mut c)?,
+        "GET /api/ask" => hub.asked.so_far(ask.field("id") ?? ""),
         "GET /api/history" => json(200, hub.past(ask, now)?),
         "GET /api/usage" => json(200, hub.usage(ask, now)?),
         "GET /api/setups" => json(200, hub.setups()?.compared()),
@@ -195,16 +195,14 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
     }
 }
 
-fn Hub.search(hub: Hub, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
+fn Hub.ask_all(hub: Hub, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
     let text = c.text(MOST_LOGIN)?
-    let search = std.json.decode<skep.asked.SearchFor>(text) catch { std.json.Bad { .. } => return refused(400, "this is not a search") }
-    let is_empty = true
-    for word in search.words { if word.trim() != "" { is_empty = false } }
-    if is_empty { return refused(400, "say what to look for") }
+    let question = std.json.decode<skep.asked.Question>(text) catch { std.json.Bad { .. } => return refused(400, "this is not a question") }
+    if question.is_empty() { return refused(400, "say what to ask") }
     let seen = hub.known_machines()?
     let only_report = std.Vec.new<str>()
     for name in seen.keys() { if skep.auth.only_reports(hub.folder, name)? { only_report.push(name.clone()) } }
-    hub.asked.ask(skep.asked.Question { search: .Some(search) }, seen, only_report)?
+    hub.asked.ask(question, seen, only_report)?
 }
 
 fn Hub.setups(hub: Hub) -> skep.drift.Kept needs { std.sys.Fs } fails { skep.store.BadFile } {
