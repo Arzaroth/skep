@@ -47,7 +47,7 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.o
     skep.checks.a_job_of_a_mac_keeps_the_processes_it_started()
     skep.checks.every_command_in_the_docs_exists()?
     skep.checks.a_command_that_is_gone_is_noticed()?
-    for number in 0..102 {
+    for number in 0..103 {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         match number {
@@ -153,6 +153,7 @@ fn checks() needs { std.sys.Host, std.sys.ProcSys, skep.machine.LibcDisks, std.o
             99 => skep.checks.inspections_keep_settings_private(tmp)?,
             100 => skep.checks.a_secret_is_not_shown_while_it_is_typed(tmp)?,
             101 => skep.checks.a_machine_reports_until_the_hub_refuses_it(tmp)?,
+            102 => skep.checks.strata_models_on_the_disk_are_listed_too(tmp)?,
             _ => assert false,
         }
     }
