@@ -122,9 +122,15 @@ pub fn strata_models_on_the_disk_are_listed_too(tmp: std.r#test.TempDir) needs {
         assert said.ends_with(answer) && said.contains("ollama/a") && said.contains("strata/y") && !said.contains("strata/x")
         kept.asked_at -= 601
     }
+    write(tmp, "code", "127")?
+    assert kiln_said(sources, mut kept).ends_with("cannot list the downloaded Strata models: the command was not found")
     write(tmp, "code", "0")?
-    write(tmp, "answer", "oops")?
-    assert kiln_said(sources, mut kept).contains("cannot read the downloaded Strata models: something is wrong at byte ")
+    for (answer, why) in [("oops", "something is wrong at byte "), ("[{\"id\":\"strata/z\"},{}]", "one has no name")] {
+        write(tmp, "answer", answer)?
+        kept.asked_at -= 601
+        let said = kiln_said(sources, mut kept)
+        assert said.contains("cannot read the downloaded Strata models: ${why}") && said.contains("strata/z") == (why == "one has no name")
+    }
     assert std.text.split(std.sys.Fs.read_text("${folder}/asked") ?? "", "\n")[0] == "catalog installed --data {\"runtime\":\"strata\"}"
 }
 

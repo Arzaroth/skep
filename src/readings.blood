@@ -85,6 +85,9 @@ pub struct Tool { read_at: u64 = 0, error: Option<str> = .None, value: std.json.
 /// The models Strata has on the disk. Kiln starts a program inside Strata to list them, so the answer is kept.
 pub struct Downloaded { asked_at: u64 = 0, beside: str = "", ids: std.Vec<str> = std.Vec.new(), error: Option<str> = .None }
 
+@derive(std.Json)
+struct Listed { id: str = "" }
+
 const ASK_AGAIN: u64 = 3600;
 const RETRY: u64 = 600;
 
@@ -140,20 +143,26 @@ fn Downloaded.renew(mut downloaded: Downloaded, program: str, known: Models) nee
     downloaded.ids = std.Vec.new()
     downloaded.error = .None
     let text = match ask(program, ["catalog", "installed", "--data", "{\"runtime\":\"strata\"}"]) {
-        .Ok(text) => text ?? "[]",
+        .Ok(.Some(text)) => text,
+        .Ok(.None) => {
+            downloaded.error = .Some("cannot list the downloaded Strata models: the command was not found")
+            return ()
+        },
         .Err(why) => {
             let is_old = why.contains("invalid value 'installed'")
             downloaded.error = .Some(if is_old { "update it to 1.10.0 or newer to see every downloaded Strata model" } else { "cannot list the downloaded Strata models: ${why}" })
             return ()
         },
     }
-    let models = std.json.decode<std.Vec<Model>>(text) catch {
+    let models = std.json.decode<std.Vec<Listed>>(text) catch {
         std.json.Bad { at, .. } => {
             downloaded.error = .Some("cannot read the downloaded Strata models: something is wrong at byte ${at}")
             return ()
         },
     }
-    for model in models { downloaded.ids.push(model.id.clone()) }
+    for model in models {
+        if model.id != "" { downloaded.ids.push(model.id.clone()) } else { downloaded.error = .Some("cannot read the downloaded Strata models: one has no name") }
+    }
 }
 
 fn gauges(program: str) -> (Tool, Tool) needs { std.sys.Process, std.sys.Clock } {
