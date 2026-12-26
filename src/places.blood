@@ -23,7 +23,7 @@ pub fn places(sources: skep.Sources, search: skep.settings.Search) -> Places fai
     places
 }
 
-/// The rules as one text, written as the Rust version does since both use the same index.
+/// The rules as one text, written as skep 0.4 does, or its index is made anew.
 pub fn Places.rule(places: Places) -> str { "(${quoted(places.servers)}, ${quoted(places.folders)}, ${quoted(places.keep)})" }
 
 fn quoted(all: std.Vec<str>) -> str {

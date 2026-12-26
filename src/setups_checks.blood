@@ -25,7 +25,7 @@ pub fn a_number_reads_the_same_from_either_version() {
         ("0", "0"), ("-0", "-0.0"), ("1.50", "1.5"), ("1E+2", "100.0"), ("1e15", "1000000000000000.0"), ("1e16", "1e+16"), ("0.00001", "0.00001"),
         ("0.000001", "1e-6"), ("-1.25e-7", "-1.25e-7"), ("18446744073709551615", "18446744073709551615"), ("18446744073709551616", "1.8446744073709552e+19"),
     ]
-    for (number, written) in numbers { assert skep.setups.as_rust_writes(number) == written }
+    for (number, written) in numbers { assert skep.setups.as_old_versions_write(number) == written }
 }
 
 pub fn a_setting_that_may_be_secret_is_only_compared() fails { regex.Refused, std.json.Bad } {
