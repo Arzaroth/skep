@@ -7,7 +7,7 @@ import { compileModule } from "svelte/compiler";
 
 import { rows } from "./src/lib/agents.ts";
 import { ceiling, highest, trace } from "./src/lib/chart.ts";
-import { cellSize, KEY, parts, places, share, short, size, span } from "./src/lib/comb.ts";
+import { cellSize, hexagon, KEY, parts, places, share, short, size, span } from "./src/lib/comb.ts";
 import * as fleet from "./src/lib/fleet.ts";
 import { courseOf, forecast, sampled } from "./src/lib/limits.ts";
 import { GLYPHS, looks, TINTS } from "./src/lib/look.ts";
@@ -77,6 +77,14 @@ test("the key names every colour of a comb", () => {
 test("a comb fills from the bottom", () => {
   const { spots } = places(33);
   assert.ok(spots[0].y > spots[16].y && spots[16].y > spots[32].y);
+});
+
+test("RAM hover targets share edges horizontally and across staggered rows", () => {
+  const { spots } = places(48);
+  const corners = (index: number) => hexagon(spots[index]!).split(" ");
+  for (const [a, b] of [[0, 1], [0, 16], [1, 16], [16, 32], [16, 33]] as const) {
+    assert.equal(corners(a).filter((corner) => corners(b).includes(corner)).length, 2);
+  }
 });
 
 test("a gap in the history stays a gap", () => {
