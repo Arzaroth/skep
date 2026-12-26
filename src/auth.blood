@@ -141,7 +141,7 @@ pub fn random(count: u64) -> str needs { std.sys.Random } fails { skep.run.Refus
     std.enc.hex_str(bytes)
 }
 
-/// The settings the Rust version hashes with, so that both know the same password.
+/// These settings never change, or a hub forgets its password.
 fn stretch(password: str, salt: str) -> str fails { skep.run.Refused } {
     let hash = std.crypto.argon2id(password, salt, 19456, 2, 1, 32) catch { _ => fail refused("cannot hash the password") }
     std.enc.hex_str(hash)

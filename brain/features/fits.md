@@ -39,9 +39,9 @@ machine restarts. A new reservation replaces the one before.
 
 ## Sources
 
-- [src/admission.rs](../../src/admission.rs) `shortfalls`, `KEEP_FREE`
-- [src/settings.rs](../../src/settings.rs) `KeepFree`, `Reservation`, `kept`
-- [src/machine.rs](../../src/machine.rs) `Machine::read`
-- [src/bytes.rs](../../src/bytes.rs)
-- [src/cli.rs](../../src/cli.rs)
-- [tests/cli.rs](../../tests/cli.rs)
+- [src/room.blood](../../src/room.blood) `shortfalls`, `keep_free`
+- [src/settings.blood](../../src/settings.blood) `Settings`, [src/reservation.blood](../../src/reservation.blood) `Reservation`
+- [src/machine.blood](../../src/machine.blood) `memory`, `gpus`, `disks`
+- [src/bytes.blood](../../src/bytes.blood)
+- [src/cli.blood](../../src/cli.blood)
+- [src/room_checks.blood](../../src/room_checks.blood), [src/machine_checks.blood](../../src/machine_checks.blood), [src/cli_checks.blood](../../src/cli_checks.blood)

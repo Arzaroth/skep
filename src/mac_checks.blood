@@ -8,7 +8,7 @@ pub fn a_mac_counts_memory_kept_for_files_as_free() {
     assert skep.mac.free_pages(VM_STAT.replace("purgeable", "gone")) == .None
 }
 
-/// The number is the one the Rust version makes, since both share a queue.
+/// The number is the one skep 0.4 makes, since both can share a queue.
 pub fn a_process_of_a_mac_is_known_by_its_start() {
     let .Some(one) = skep.mac.process(APP) else { assert false; return () }
     assert one.pid == 501 && one.parent == 1 && one.ram == skep.Bytes.mib(20) && one.busy == 3.5 && one.program.ends_with("/A b")

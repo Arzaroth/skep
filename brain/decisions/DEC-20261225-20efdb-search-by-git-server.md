@@ -12,9 +12,9 @@
 
 **Why** A list of folders has to be kept up by hand on each machine, and the first project missing from it is a leak. A project already says where it belongs through its remotes. Work that is only hidden from the answers would still be copied to the index. An agent can move between projects in one session, so the first folder of a session is not enough. A server that is not known is no proof that a project may be shown, so the mistake finds too little and says so.
 
-**Where** `src/places.rs`, `src/search.rs`, `src/transcripts.rs`, `src/settings.rs`, `src/project.rs`, `src/lib.rs`, `brain/impact.json`
+**Where** `src/places.blood`, `src/search.blood`, `src/transcripts.blood`, `src/settings.blood`, `src/project.blood`, `src/act.blood`, `brain/impact.json`
 
-**Tests** `tests/cli/search.rs` makes repositories with remotes, worktrees that are gone and sessions that move between projects, and looks for left out text in the index file. `src/places.rs` reads the server from each kind of address.
+**Tests** `src/search_checks.blood` makes repositories with remotes, worktrees that are gone and sessions that move between projects, looks for left out text in the index file and reads the server from each kind of address.
 
 **Evidence** On the maintainer's machine, one in five of the folders sessions ran in was gone. With these rules 56 sessions, in 4,751 transcripts, had a message whose server could not be told. Reading every transcript again took a minute, as before, and a search 70 ms. Codex changed its folder within a session 66 times in 201 sessions.
 

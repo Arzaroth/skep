@@ -22,18 +22,6 @@ jobs:
           cache: false
       - run: mise run check
       - run: mise x -- .repo/test
-      - run: mise x -- cargo build --locked
-      - run: |
-          sudo loginctl enable-linger "$USER"
-          export XDG_RUNTIME_DIR=/run/user/$(id -u)
-          for _ in {1..50}; do [[ -S $XDG_RUNTIME_DIR/bus ]] && break; sleep 0.2; done
-          timeout 120 .repo/real-job
-      - run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q bubblewrap
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          export XDG_RUNTIME_DIR=/run/user/$(id -u)
-          timeout 120 .repo/remote-job
   blood:
     name: ${{ matrix.name }}
     strategy:
@@ -41,7 +29,7 @@ jobs:
       matrix:
         include:
           - { name: blood, runner: ubuntu-latest, packages: kcov }
-          - { name: blood-arm, runner: ubuntu-24.04-arm, options: target/skep-blood }
+          - { name: blood-arm, runner: ubuntu-24.04-arm, options: target/skep }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -73,13 +61,8 @@ jobs:
         with:
           version: 2026.12.6
           cache: false
-          install_args: rust node github:anomalyco/blood
-      - run: mise x -- cargo test --locked --lib
-      - run: mise x -- cargo build --locked
-      - run: .repo/mac-job
+          install_args: node github:anomalyco/blood
+      - run: mise x -- .repo/test
       - run: |
-          mise x -- .repo/sqlite
-          mise x -- .repo/page
-          mise x -- blood pkg fetch
-          mise x -- blood build skep.main -o target/skep-blood
-          .repo/mac-job target/skep-blood
+          mise x -- blood build skep.main -o target/skep
+          .repo/mac-job target/skep

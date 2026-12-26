@@ -12,7 +12,7 @@ All words must be there. Words quoted together must follow each other. `--folder
   `~/.codex/archived_sessions`.
 - The index has what the user and the agent said, and the commands that ran, each cut at
   1000 characters. Results of tools, thinking, summaries and reminders are left out.
-- [Secrets](../../src/secrets.rs) are replaced by `[hidden]` before they are written.
+- [Secrets](../../src/secrets.blood) are replaced by `[hidden]` before they are written.
   This goes by the names and shapes secrets usually have, so it can miss one that is
   written in a sentence.
 - It stays in `$XDG_STATE_HOME/skep/search`, which only its user can open. The index
@@ -78,9 +78,9 @@ A change of these settings makes the next search read every transcript again.
 
 ## Sources
 
-- [src/transcripts.rs](../../src/transcripts.rs) `find`, `read`, `NOT_SAID`
-- [src/places.rs](../../src/places.rs) `Places`, `remotes`, `stood_for`
-- [src/search.rs](../../src/search.rs) `search`, `update`, `space_of`
-- [src/asked.rs](../../src/asked.rs) `keep_answering`, [src/hub/asked.rs](../../src/hub/asked.rs) `Asked`
-- [src/settings.rs](../../src/settings.rs) `Search`
-- [tests/cli/search.rs](../../tests/cli/search.rs)
+- [src/transcripts.blood](../../src/transcripts.blood) `find`, `read`
+- [src/places.blood](../../src/places.blood) `Places`, `remotes`, `stood_for`
+- [src/search.blood](../../src/search.blood) `search`, `update`, `space_of`
+- [src/asked.blood](../../src/asked.blood) `keep_answering`, [src/hub_asked.blood](../../src/hub_asked.blood) `Asked`
+- [src/settings.blood](../../src/settings.blood) `Search`
+- [src/search_checks.blood](../../src/search_checks.blood)

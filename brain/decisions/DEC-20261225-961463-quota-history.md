@@ -16,9 +16,9 @@ The forecast on the quotas page is the sentence of TokenGauge. skep computes non
 
 **Why** A quota is shared by all machines, so only the hub sees it whole. Writing changes only keeps a day to a few kilobytes. A second forecast next to the one of TokenGauge would disagree with it sooner or later.
 
-**Where** `src/tools.rs`, `src/readings.blood`, `src/hub/mod.rs`, `src/hub/days.rs`, `src/hub/history.rs`, `src/hub/limits.rs`, `src/hub.blood`, `src/days.blood`, `src/history.blood`, `src/limits.blood`, `src/attention.blood`, `src/page.blood`, `src/covered.blood`, `web/src/**`
+**Where** `src/tools.blood`, `src/readings.blood`, `src/hub.blood`, `src/days.blood`, `src/history.blood`, `src/limits.blood`, `src/attention.blood`, `src/page.blood`, `src/covered.blood`, `web/src/**`
 
-**Tests** `tests/cli/hub.rs` reports fake use and reads it back, and checks that the state leaves it out. `src/limits_checks.blood`, `src/hub_checks.blood` and `src/hub_tests.blood` cover what is recorded. `web/tests.test.ts` covers the sums, the split by model, machine and account, the comparison of full days, gaps and the forecast.
+**Tests** `src/hub_checks.blood` reports fake use and reads it back, and checks that the state leaves it out. `src/limits_checks.blood` and `src/hub_tests.blood` cover what is recorded. `web/tests.test.ts` covers the sums, the split by model, machine and account, the comparison of full days, gaps and the forecast.
 
 **Evidence** On the machine of the maintainer the use of four accounts takes one extra field in a run that already happened, and the sums of the page match those TokenGauge prints for 30 days.
 

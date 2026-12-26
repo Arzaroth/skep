@@ -123,22 +123,21 @@ after 30 days.
 
 ## Sources
 
-- [src/inspect.rs](../../src/inspect.rs), [src/inspect.blood](../../src/inspect.blood)
+- [src/inspect.blood](../../src/inspect.blood)
 - [web/src/views/Inspection.svelte](../../web/src/views/Inspection.svelte)
-- [src/hub/events.rs](../../src/hub/events.rs), [src/events.blood](../../src/events.blood)
-- [src/log.rs](../../src/log.rs), [src/log.blood](../../src/log.blood)
-- [web/src/views/Activity.svelte](../../web/src/views/Activity.svelte), [tests/cli/activity.rs](../../tests/cli/activity.rs)
-- [src/hub/mod.rs](../../src/hub/mod.rs) `Hub`, `serve`
-- [src/hub/auth.rs](../../src/hub/auth.rs) `Auth`
-- [src/hub/history.rs](../../src/hub/history.rs) `History`, `peaks`
-- [src/hub/limits.rs](../../src/hub/limits.rs) `limits`, `changed`
-- [src/hub/attention.rs](../../src/hub/attention.rs) `alerts`
+- [src/events.blood](../../src/events.blood)
+- [src/log.blood](../../src/log.blood)
+- [web/src/views/Activity.svelte](../../web/src/views/Activity.svelte), [src/activity_checks.blood](../../src/activity_checks.blood)
+- [src/hub.blood](../../src/hub.blood) `Hub`, `serve`
+- [src/auth.blood](../../src/auth.blood) `log_in`
+- [src/history.blood](../../src/history.blood) `Sample`, `peaks`
+- [src/limits.blood](../../src/limits.blood) `Limit`, `changed`
+- [src/attention.blood](../../src/attention.blood) `alerts`, `send`
 - [web/src/App.svelte](../../web/src/App.svelte)
 - [web/src/lib/hub.svelte.ts](../../web/src/lib/hub.svelte.ts) `hub`
 - [web/src/lib/comb.ts](../../web/src/lib/comb.ts) `parts`, `share`
-- [build.rs](../../build.rs), which builds the page
-- [src/hub/notify.rs](../../src/hub/notify.rs) `notify`
-- [src/agent.rs](../../src/agent.rs) `join`, `keep_reporting`
-- [src/tools.rs](../../src/tools.rs) `tools`
-- [src/report.rs](../../src/report.rs) `report`
-- [tests/cli/hub.rs](../../tests/cli/hub.rs)
+- [.repo/page](../../.repo/page), which builds the page
+- [src/agent.blood](../../src/agent.blood) `join`, `keep_reporting`
+- [src/tools.blood](../../src/tools.blood) `ask`
+- [src/report.blood](../../src/report.blood) `report`
+- [src/hub_checks.blood](../../src/hub_checks.blood)

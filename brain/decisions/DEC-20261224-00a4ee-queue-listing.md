@@ -12,9 +12,9 @@
 
 **Why** Someone looking at the queue has to know which job is which, and arguments can hold secrets. An upgrade replaces the binary while jobs are queued. Without defaults one entry from the older version makes every later command fail.
 
-**Where** `src/queue.rs#Job`, `src/run.rs#list`, `src/run.rs#program`, `src/cli.rs#line`
+**Where** `src/job.blood#Job`, `src/queue.blood`, `src/run.blood#list`, `src/cli.blood`
 
-**Tests** `tests/cli.rs` covers the listing, hidden arguments, entries from an older version and an older version rewriting the queue.
+**Tests** `src/cli_checks.blood` covers the listing and names that could hide the rest. `src/queue_checks.blood` covers the fields of another version.
 
 **Evidence** On 2026-12-24 an entry left by the previous build made the first draft of `skep queue` fail on a real machine.
 

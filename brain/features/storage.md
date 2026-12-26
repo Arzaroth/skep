@@ -34,6 +34,6 @@ priority. The result is kept in `$XDG_STATE_HOME/skep/storage/storage.json`.
 
 ## Sources
 
-- [src/storage.rs](../../src/storage.rs) `read`, `output`, `spent`
-- [src/agent.rs](../../src/agent.rs) `look_for_storage`
-- [tests/cli/storage.rs](../../tests/cli/storage.rs)
+- [src/storage.blood](../../src/storage.blood) `read`, `output`, `spent`
+- [src/agent.blood](../../src/agent.blood) `keep_searching`
+- [src/storage_checks.blood](../../src/storage_checks.blood)

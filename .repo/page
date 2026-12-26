@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the page and puts it in the Blood version as src/page_files.blood.
+# Builds the page and puts it in src/page_files.blood.
 set -euo pipefail
 built=$(mktemp -d)
 trap 'rm -rf "$built"' EXIT

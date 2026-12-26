@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer asked for skep to be rewritten in Blood on 2026-12-25. The agent chose the order, the file names and how both versions are compared. On the same day the maintainer decided that releases ship the Blood version, against the advice of the agent to wait.
 
@@ -12,7 +12,7 @@
 
 **Why** Two versions that share the queue can be compared on a real machine and swapped without losing a job. Blood is pre-alpha and promises no compatibility before 1.0, so its version is pinned and the Rust program is kept. Blood tests carry no line information, so coverage needs a program. TOML and regular expressions come from packages of Blood's own repository, pinned by commit and hash in `package.lock`. Blood's own SQLite package has no `snippet`, `rank` or temporary tables, which search needs, so its C source is linked through a small C file. `.repo/sqlite` gets it from sqlite.org and pins its hash. Its HTTP server holds a whole request in memory, and a project sent to another machine can be 4 GiB, so the hub reads requests itself. Blood has nothing to put files in a program, so a script writes the built page as base64 in a source file that git ignores.
 
-**Where** `package.blood`, `package.lock`, `src/*.blood`, `c/*.c`, `.repo/sqlite`, `.repo/page`
+**Where** `package.blood`, `package.lock`, `src/*.blood`, `c/*.c`, `.repo/sqlite`, `.repo/page`, `src/**/*.rs`, `tests/**`, `Cargo.toml`, `Cargo.lock`, `build.rs`
 
 **Tests** `src/*_checks.blood`, `src/*_tests.blood` and `src/tried.blood`, which tries the static program. `.repo/mac-job` runs real jobs with both versions on a Mac. CI runs `.repo/blood` on x86_64 and, without the coverage, on arm64.
 

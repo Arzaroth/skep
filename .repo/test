@@ -1,4 +1,14 @@
 #!/usr/bin/env bash
+# Tests the page and a development build of skep. .repo/blood tests the static program
+# and measures the line coverage.
 set -euo pipefail
-(cd web && npm ci --no-fund --no-audit --ignore-scripts && npm test)
-exec cargo llvm-cov --locked --fail-under-lines 98
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+.repo/page
+npm --prefix web test
+.repo/sqlite
+blood pkg fetch
+blood test
+blood build skep.main --dev -o "$work/skep"
+blood build skep.tried.main --dev -o "$work/tried"
+"$work/tried" "$work/skep"

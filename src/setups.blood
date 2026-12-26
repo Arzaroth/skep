@@ -211,8 +211,8 @@ pub fn skep.secrets.Rules.flatten(rules: skep.secrets.Rules, name: str, value: s
     }
 }
 
-/// A number the way the Rust version writes it, so that machines on either version agree.
-pub fn as_rust_writes(number: str) -> str {
+/// A number the way skep 0.4 writes it, so that machines on either version agree.
+pub fn as_old_versions_write(number: str) -> str {
     let value = std.json.Value.Number { value: std.json.Number { text: number.clone() } }
     let is_whole = !number.contains(".") && !number.contains("e") && !number.contains("E") && number != "-0"
     if is_whole && (value.as_i64() is .Some(_) || value.as_u64() is .Some(_)) { return number.clone() }
@@ -254,7 +254,7 @@ fn zeros(count: i64) -> str {
 }
 
 fn skep.secrets.Rules.shown(rules: skep.secrets.Rules, value: std.json.Value, is_secret: bool) -> str {
-    if value is .Number { value: number } { return as_rust_writes(number.text) }
+    if value is .Number { value: number } { return as_old_versions_write(number.text) }
     let .Str { value: text } = value else { return value.encode() }
     if !is_secret && text.len <= MOST_SHOWN && rules.hide(text) == text { return skep.on_one_line(text) }
     let hash = digest(text)

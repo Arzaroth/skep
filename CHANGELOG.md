@@ -3,6 +3,7 @@
 ## Unreleased
 
 - When `nvidia-smi` fails, the error gives its exit status in the same words as for other tools.
+- The Rust version is gone from the repository. 0.6.0 is the last one that holds it.
 
 ## 0.6.0 - 2026-12-26
 

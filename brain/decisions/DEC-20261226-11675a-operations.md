@@ -16,9 +16,9 @@ Maintenance asks the installed skep, Remuda, TokenGauge and Kiln versions. It us
 
 **Why** Periodic reports should stay small. A list of installed packages can be long and proxy settings share a file with private keys. Only Remuda can decide how to route requests and grant access.
 
-**Where** `src/inspect.rs`, `src/inspect.blood`, `src/asked.rs`, `src/asked.blood`, `src/lib.rs`, `src/machine.rs`, `src/sources.blood`, `src/hub/mod.rs`, `src/page.blood`, `src/covered.blood`, `web/src/**`
+**Where** `src/inspect.blood`, `src/asked.blood`, `src/act.blood`, `src/machine.blood`, `src/sources.blood`, `src/hub.blood`, `src/page.blood`, `src/covered.blood`, `web/src/**`
 
-**Tests** `tests/cli.rs`, `tests/cli/activity.rs`, `tests/cli/hub.rs`, `src/host_checks.blood`, `src/activity_tests.blood`, `src/activity_checks.blood` and `web/tests.test.ts` exercise missing programs, broken settings, filtering, private fields and links.
+**Tests** `src/host_checks.blood`, `src/hub_checks.blood`, `src/activity_tests.blood`, `src/activity_checks.blood` and `web/tests.test.ts` exercise missing programs, broken settings, filtering, private fields and links.
 
 **Evidence** [Remuda's proxy](https://github.com/Arzaroth/remuda/blob/master/brain/features/proxy.md) documents the settings and authenticated controls. Each tool reports its own version.
 

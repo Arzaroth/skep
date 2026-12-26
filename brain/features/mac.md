@@ -51,9 +51,8 @@ Apple marks `sandbox-exec` as deprecated, but still ships it.
 
 ## Sources
 
-- [src/mac.rs](../../src/mac.rs) `Tree`, `memory`, `processes`, `mounts`
-- [src/mac.blood](../../src/mac.blood), the same in Blood
-- [src/enter.rs](../../src/enter.rs) `follow_tree`
-- [src/sandbox.rs](../../src/sandbox.rs) `MAC_RULES`, `hold_on_mac`
-- [tests/cli/mac.rs](../../tests/cli/mac.rs)
-- [.repo/mac-job](../../.repo/mac-job), run on a Mac by CI with both versions
+- [src/mac.blood](../../src/mac.blood) `Tree`, `memory`, `mounts`
+- [src/enter.blood](../../src/enter.blood) `follow_tree`
+- [src/sandbox.blood](../../src/sandbox.blood) `MAC_RULES`
+- [src/mac_checks.blood](../../src/mac_checks.blood)
+- [.repo/mac-job](../../.repo/mac-job), run on a Mac by CI
