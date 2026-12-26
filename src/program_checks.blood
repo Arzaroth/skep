@@ -1,0 +1,229 @@
+namespace skep.checks
+
+struct Ran { code: str, out: str, err: str }
+
+/// Everything a program is told about a machine whose files are in this folder.
+fn told_of(at: str, path: str) -> std.Vec<str> {
+    ["HOME=${at}/home", "PATH=${path}", "XDG_RUNTIME_DIR=${at}/run", "XDG_STATE_HOME=${at}/state", "XDG_CONFIG_HOME=${at}/config"].to_vec()
+}
+
+fn started(program: str, env: std.Vec<str>, folder: str, words: [str], stdin: std.sys.StdinMode, stdout: std.sys.Stream, stderr: std.sys.Stream) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+    let command = std.sys.command(program)
+    command.env = .Some(env.clone())
+    for word in words { std.sys.arg(mut command, word) }
+    std.sys.in_dir(mut command, folder)
+    std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: stdin.clone(), stdout: stdout.clone(), stderr: stderr.clone(), own_group: true, reset_sigpipe: true })?
+}
+
+/// Runs a program to its end, after typing this.
+fn ran(program: str, env: std.Vec<str>, folder: str, words: [str], typed: str = "") -> Ran needs { std.sys.Process } fails { std.sys.IoError } {
+    let child = started(program, env, folder, words, .Pipe, .Capture, .Capture)?
+    child.write_all(typed) catch { std.sys.IoError { .. } => () }
+    child.close_stdin()
+    let output = std.sys.IoChild.close(move child)?
+    Ran { code: if output.status is .Code { code } { "${code}" } else { "${output.status}" }, out: output.stdout.clone(), err: output.stderr.clone() }
+}
+
+pub fn the_program_says_its_version_and_looks_for_a_newer_one(tmp: std.r#test.TempDir, program: str) needs { std.sys.Host } fails { std.sys.IoError } {
+    script(tmp, "bin/curl", "echo '{\"tag_name\":\"v${skep.cli.version()}\"}'")?
+    let env = told_of(tmp.path(), "${tmp.path()}/bin:/bin")
+    for (option, wanted) in [("--version", "skep ${skep.cli.version()}\n"), ("--check-update", "skep ${skep.cli.version()} is the newest version\n"), ("--update", "skep ${skep.cli.version()} is the newest version\n")] {
+        let said = ran(program, env, tmp.path(), [option.clone()])?
+        assert said.code == "0" && said.out == wanted
+    }
+}
+
+pub fn the_program_separates_a_refusal_from_a_mistake(tmp: std.r#test.TempDir, program: str) needs { std.sys.Host } fails { std.sys.IoError } {
+    let env = told_of(tmp.path(), "")
+    for (line, wanted) in [("fits", "0"), ("fits --ram 9000T", "1"), ("fits --ram lots", "2")] {
+        assert ran(program, env, tmp.path(), std.text.split(line, " "))?.code == wanted
+    }
+    let missing = ran(program, env, tmp.path(), ["machine", "--path", "/nonexistent/folder"])?
+    assert missing.code == "2" && missing.err.starts_with("skep: ")
+}
+
+pub fn the_program_becomes_the_command(tmp: std.r#test.TempDir, program: str) needs { std.sys.Host } fails { std.sys.IoError } {
+    let env = told_of(tmp.path(), "/usr/bin:/bin")
+    env.push("SKEP_JOB=outer")
+    let kept = ran(program, env, tmp.path(), ["run", "--ram", "1G", "--", "/bin/sh", "-c", "echo $$0 kept; exit 37", "$$HOME"])?
+    assert kept.code == "37" && kept.out == "$$HOME kept\n"
+    assert ran(program, env, tmp.path(), ["run", "--ram", "1G", "--", "/bin/sh", "-c", "echo $$SKEP_JOB"])?.out == "outer\n"
+    let missing = ran(program, env, tmp.path(), ["run", "--ram", "1G", "--", "/nonexistent/command"])?
+    assert missing.code == "125" && missing.err.contains("/nonexistent/command")
+}
+
+const BECOME_JOB: str = r#"set -- $(cat /proc/$$/stat)
+printf '[{"pid":%s,"started":%s,"ram":1,"vram":0,"running":true}]' $$ ${22} > "$XDG_RUNTIME_DIR/skep/jobs.json"
+exec "$SKEP" __enter -- sh -c 'cat "$XDG_RUNTIME_DIR/skep/jobs.json"; exit 37'"#;
+
+pub fn the_program_watches_the_job_it_becomes(tmp: std.r#test.TempDir, program: str) needs { std.sys.Host } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("${tmp.path()}/run/skep")?
+    let env = told_of(tmp.path(), "/usr/bin:/bin")
+    env.push("SKEP=${program}")
+    let job = ran("/bin/sh", env, tmp.path(), ["-c", BECOME_JOB])?
+    assert job.code == "37" && job.out.contains("\"watcher\":[") && job.err == ""
+    let pinned = ran("/bin/sh", env, tmp.path(), ["-c", "exec \"$$SKEP\" __enter --threads 0 -- sh -c 'nproc; exit 38'"])?
+    assert pinned.code == "38" && pinned.out == "1\n" && pinned.err.contains("cannot watch this job")
+}
+
+pub fn the_program_finds_its_folders_without_a_session(tmp: std.r#test.TempDir, program: str) needs { std.sys.Host } fails { std.sys.IoError } {
+    write(tmp, ".config/skep/config.toml", "nonsense")?
+    let said = ran(program, ["HOME=${tmp.path()}"].to_vec(), tmp.path(), ["fits"])?
+    assert said.code == "2" && said.err.contains(".config/skep/config.toml")
+}
+
+/// What skep answers on the machine in this folder of `tmp`.
+fn on(tmp: std.r#test.TempDir, program: str, machine: str, line: str, typed: str = "") -> Ran needs { std.sys.Process } fails { std.sys.IoError } {
+    let at = "${tmp.path()}/${machine}"
+    ran(program, told_of(at, "${at}/bin:/usr/bin:/bin"), at, std.text.split(line, " "), typed)?
+}
+
+/// Makes a machine with one card that has a home and none of the tools of this one.
+fn furnish(tmp: std.r#test.TempDir, machine: str) needs { std.sys.Host } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("${tmp.path()}/${machine}/home")?
+    script(tmp, "${machine}/bin/nvidia-smi", "case $$1 in *gpu=*) echo '16384, 8192, GPU-1, Card' ;; esac")?
+    for tool in ["kiln", "remuda", "tokengauge"] { script(tmp, "${machine}/bin/${tool}", "exit 127")? }
+}
+
+/// Starts the program as a hub on the machine `server`. What it says is left in `hub.log`.
+fn serving(tmp: std.r#test.TempDir, program: str) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+    let at = "${tmp.path()}/server"
+    started(program, told_of(at, "/usr/bin:/bin"), at, ["hub", "serve", "--listen", "127.0.0.1:0"], .Null, .Null, .File { path: "${at}/hub.log" })?
+}
+
+/// The port that hub answers on, once it says so.
+fn port_of(tmp: std.r#test.TempDir) -> u16 needs { std.sys.Host } {
+    for _ in 0..1500 {
+        let said = text_of(tmp, "server/hub.log")
+        if said.ends_with("\n") && skep.project.halves(said, "http://127.0.0.1:") is .Some(two) { return std.num.parse_u16(std.text.trim(two.after)) ?? 0 }
+        std.sys.Clock.sleep(std.time.Duration { ns: 20000000 })
+    }
+    assert false
+    0
+}
+
+pub fn the_program_is_a_hub(tmp: std.r#test.TempDir, program: str) needs { std.sys.Host } fails { std.sys.IoError } {
+    furnish(tmp, "server")?
+    let early = on(tmp, program, "server", "hub serve")?
+    assert early.code == "2" && early.err.contains("set a password first")
+    let password = on(tmp, program, "server", "hub password", "${OWNER}\n")?
+    assert password.code == "0" && password.out == "the password is set\n"
+    let added = on(tmp, program, "server", "hub add tower")?
+    let token = std.text.trim(added.out).clone()
+    assert added.code == "0" && token.len == 64
+    let again = on(tmp, program, "server", "hub add tower")?
+    assert again.code == "2" && again.err.contains("tower is already known")
+    assert on(tmp, program, "server", "hub baseline tower")?.code == "0"
+    let silent = on(tmp, program, "server", "hub notify")?
+    assert silent.code == "2" && silent.err.contains("notify_url")
+
+    let hub = serving(tmp, program)?
+    defer std.sys.IoChild.abort(move hub)
+    let port = port_of(tmp)
+    let cookie = logged_in(port)
+    assert call(port, "POST /api/report", bearer(token), "{\"processor\":0.5}").status == "200"
+    let state = call(port, "GET /api/state", cookie).body
+    assert state.contains("\"name\":\"tower\"") && state.contains("\"processor\":0.5")
+    assert call(port, "GET /api/setups", cookie).body.contains("\"baseline\":\"tower\"")
+    assert call(port, "GET /").status == "200"
+    assert on(tmp, program, "server", "hub remove tower")?.code == "0"
+    assert call(port, "POST /api/report", bearer(token), "{\"processor\":0.5}").status == "401"
+}
+
+/// Lets a hub on `server` know these machines, and links each of them to it.
+fn link(tmp: std.r#test.TempDir, program: str, port: u16, machines: [str]) needs { std.sys.Host } fails { std.sys.IoError } {
+    for machine in machines {
+        let added = on(tmp, program, "server", "hub add ${machine}")?
+        assert added.code == "0" && on(tmp, program, machine, "join http://127.0.0.1:${port}", added.out)?.code == "0"
+    }
+}
+
+const NO_LIMIT: str = r#"while [ "$1" != -- ]; do shift; done; shift; exec "$@""#;
+const SAME_FOLDERS: str = r#"while [ "$1" != -- ]; do case $1 in --bind) code=$2 ;; --chdir) folder=${2#/work/} ;; esac; shift; done
+shift; cd "$code/../$folder" && exec "$@""#;
+
+/// Sends one command from the project of `laptop` to `tower`.
+fn sent_to_tower(tmp: std.r#test.TempDir, program: str, more: [str], command: str) -> Ran needs { std.sys.Process } fails { std.sys.IoError } {
+    let at = "${tmp.path()}/laptop"
+    let env = told_of(at, "${at}/bin:/usr/bin:/bin")
+    env.push("GIT_DIR=/nowhere")
+    let words = ["run", "--on", "tower", "--ram", "1M", "--max-wait", "60s"].to_vec()
+    for word in more { words.push(word.clone()) }
+    for word in ["--", "sh", "-c", command.clone()] { words.push(word.clone()) }
+    ran(program, env, "${at}/app/web", words)?
+}
+
+pub fn the_program_runs_jobs_of_another_machine(tmp: std.r#test.TempDir, program: str) needs { std.sys.Host } fails { std.sys.IoError } {
+    for machine in ["server", "tower", "laptop"] { furnish(tmp, machine)? }
+    script(tmp, "tower/bin/systemd-run", NO_LIMIT)?
+    script(tmp, "tower/bin/bwrap", SAME_FOLDERS)?
+    write(tmp, "tower/config/skep/config.toml", "${TAKES}[keep_free]\nram = \"1M\"\n")?
+    write(tmp, "laptop/app/.gitignore", "cache\n")?
+    write(tmp, "laptop/app/web/kept", "one")?
+    for words in ["init -q", "remote add origin https://a:b@example.com/me/app", "add -A", "commit -qm first"] { git(tmp, "laptop/app", words)? }
+    write(tmp, "laptop/app/web/kept", "two")?
+    assert on(tmp, program, "server", "hub password", "${OWNER}\n")?.code == "0"
+
+    let hub = serving(tmp, program)?
+    defer std.sys.IoChild.abort(move hub)
+    let port = port_of(tmp)
+    link(tmp, program, port, ["tower", "laptop"])?
+    let at = "${tmp.path()}/tower"
+    let agent = started(program, told_of(at, "${at}/bin:/usr/bin:/bin"), at, ["agent"], .Null, .Null, .Null)?
+    defer std.sys.IoChild.abort(move agent)
+    let first = sent_to_tower(tmp, program, ["--bring", "made"], "cat kept; echo oops >&2; echo warm > ../cache; mkdir made; echo it > made/it")?
+    assert first.code == "0" && first.out == "two"
+    assert first.err.contains("sent to tower with 1 changed file") && first.err.contains("oops\n")
+    assert text_of(tmp, "laptop/app/web/made/it") == "it\n"
+    std.sys.Fs.remove_tree("${tmp.path()}/laptop/app/web/made")?
+
+    let second = sent_to_tower(tmp, program, [], "ls; cat ../cache; git status --short; exit 9")?
+    assert second.code == "9" && second.out == "kept\nwarm\n M kept\n"
+    let outside = sent_to_tower(tmp, program, ["--bring", "../out"], "true")?
+    assert outside.code == "125" && outside.err.contains("is not a path inside the project")
+}
+
+pub fn the_program_searches_the_same_index(tmp: std.r#test.TempDir, program: str) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError } {
+    let sources = talks(tmp)?
+    let rules = "[search]\nkeep = [\"~/a \\\"b\\\" é\"]\nexclude = [\"Git.Client.example\"]\n[search.apart]\nwork = [\"/work\"]\n"
+    for name in ["config.toml", "config/skep/config.toml"] { write(tmp, name, rules)? }
+    let env = told_of(tmp.path(), "/usr/bin:/bin")
+    assert ran(program, env, tmp.path(), ["search", "parser", "--in", "work", "--json"])?.code == "1"
+    std.sys.Fs.make_dir_all("${tmp.path()}/home/app")?
+    git(tmp, "home/app", "init -q")?
+    claude(tmp, "three", "${tmp.path()}/home/app", "one  more\n\tparser\u{1b}[2J")?
+    let answer = ran(program, env, tmp.path(), ["search", "parser", "--json"])?
+    let shown = ran(program, env, tmp.path(), ["search", "parser"])?
+    assert answer.code == "0" && shown.code == "0" && shown.out.contains(": one more [parser]?[2J\n")
+
+    let index = "${tmp.path()}/state/skep/search/index.db"
+    let made = std.sys.Fs.stat(index)?.inode
+    assert shown.out == "${skep_says(sources, "search parser")}\n" && answer.out == "${skep_says(sources, "search parser --json")}\n"
+    assert std.text.split(answer.out, "\"session\":").len() == 2 && std.sys.Fs.stat(index)?.inode == made
+}
+
+pub fn the_program_reports_and_compares_through_the_hub(tmp: std.r#test.TempDir, program: str) needs { std.sys.Host } fails { std.sys.IoError } {
+    for machine in ["server", "tower", "laptop"] { furnish(tmp, machine)? }
+    write(tmp, "tower/home/.claude/CLAUDE.md", "Be brief.\nLook in ${tmp.path()}/tower/home/repos.\n")?
+    write(tmp, "laptop/home/.claude/CLAUDE.md", "Be brief.\n")?
+    for machine in ["tower", "laptop"] {
+        write(tmp, "${machine}/home/.claude/settings.json", "{\"model\":\"opus\",\"env\":{\"REGION\":\"eu\"},\"permissions\":{\"allow\":[\"Read\"]}}")?
+        write(tmp, "${machine}/home/.agents/skills/build/SKILL.md", "Build it.")?
+        std.sys.Fs.make_dir_all("${tmp.path()}/${machine}/home/.claude/skills")?
+        std.sys.Fs.symlink("${tmp.path()}/${machine}/home/.agents/skills/build", "${tmp.path()}/${machine}/home/.claude/skills/build")?
+    }
+    assert on(tmp, program, "server", "hub password", "${OWNER}\n")?.code == "0"
+
+    let hub = serving(tmp, program)?
+    defer std.sys.IoChild.abort(move hub)
+    let port = port_of(tmp)
+    link(tmp, program, port, ["tower", "laptop"])?
+    assert on(tmp, program, "server", "hub baseline tower")?.code == "0"
+    assert on(tmp, program, "tower", "agent --once")?.code == "0"
+    let told = on(tmp, program, "laptop", "drift --lines")?.out
+    assert told.starts_with("compared with tower, read ") && told.contains("  CLAUDE.md differs\n      - Look in ~/repos.")
+    let state = call(port, "GET /api/state", logged_in(port)).body
+    let .Some(two) = skep.project.halves(state, "\"name\":\"tower\"") else { assert false; return () }
+    assert two.after.contains("\"error\":null") && two.after.contains("\"name\":\"Card\"") && two.after.contains("\"ram_free\":") && !two.after.contains("\"ram_free\":null")
+    assert on(tmp, program, "laptop", "join http://127.0.0.1:${port}", "made-up\n")?.code == "2"
+}

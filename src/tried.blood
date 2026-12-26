@@ -1,0 +1,27 @@
+namespace skep.tried
+
+/// Runs the checks of a built program, named by the first argument. The others name checks to leave out.
+pub fn main() needs { std.sys.Host } fails { std.sys.IoError } {
+    let words = std.os.args()
+    assert words.len() > 0
+    let program = words[0].clone()
+    provide { skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.PoolTasks } {
+        for name in ["version", "refusal", "becomes", "watches", "folders", "hub", "jobs", "search", "setups"] {
+            if words.contains(name) { continue }
+            let tmp = std.r#test.TempDir.with_prefix("skep")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            std.sys.Stdio.write_out("${name}\n") ?? ()
+            match name {
+                "version" => skep.checks.the_program_says_its_version_and_looks_for_a_newer_one(tmp, program)?,
+                "refusal" => skep.checks.the_program_separates_a_refusal_from_a_mistake(tmp, program)?,
+                "becomes" => skep.checks.the_program_becomes_the_command(tmp, program)?,
+                "watches" => skep.checks.the_program_watches_the_job_it_becomes(tmp, program)?,
+                "folders" => skep.checks.the_program_finds_its_folders_without_a_session(tmp, program)?,
+                "hub" => skep.checks.the_program_is_a_hub(tmp, program)?,
+                "jobs" => skep.checks.the_program_runs_jobs_of_another_machine(tmp, program)?,
+                "search" => skep.checks.the_program_searches_the_same_index(tmp, program)?,
+                _ => skep.checks.the_program_reports_and_compares_through_the_hub(tmp, program)?,
+            }
+        }
+    }
+}

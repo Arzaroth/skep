@@ -1,0 +1,61 @@
+namespace skep.checks
+
+const PAGES: [str; 7] = ["README.md", "skills/skep/SKILL.md", "brain/features/run.md", "brain/features/fits.md", "brain/features/hub.md", "brain/features/storage.md", "brain/features/remote.md"];
+
+/// Every use of skep in a page: the lines of its code blocks and what stands between backquotes.
+fn commands(text: str) -> std.Vec<str> {
+    let is_fenced = false
+    let parts = std.Vec.new<str>()
+    for line in std.text.lines(text) {
+        if std.text.trim(line).starts_with("```") { is_fenced = !is_fenced } else if is_fenced { parts.push(line.clone()) } else {
+            let is_code = false
+            for part in std.text.split(line, "`") {
+                if is_code { parts.push(part.clone()) }
+                is_code = !is_code
+            }
+        }
+    }
+    let found = std.Vec.new<str>()
+    for part in parts {
+        if skep.project.halves(part, "skep ") is .Some(two) {
+            if !two.after.starts_with("-s ") && !two.after.starts_with("-g") && !two.after.contains(": ") { found.push("skep ${two.after}") }
+        }
+    }
+    found
+}
+
+/// What is wrong with a command, according to the help of the program, or nothing.
+fn mistake(command: str) -> str needs { std.sys.Host, std.sys.ProcSys, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks, std.os.Libc } fails { std.Malformed } {
+    let words = std.text.split_whitespace(std.text.split(command, " -- ")[0])
+    let path = ""
+    let help = program([("PATH", "")], "--help")?
+    for at in 1..words.len() {
+        let word = words[at]
+        if word.starts_with("--") {
+            let option = std.text.split(word, "=")[0]
+            if !std.text.split_whitespace(help).contains(option) && !help.contains("`skep ${option}`") { return "no `${option}` in `${command}`" }
+        } else if help.contains("\nCommands:\n") {
+            path = "${path}${word} "
+            help = program([("PATH", "")], "${path}--help")?
+            if !help.starts_with("0: ") { return "no `${word}` in `${command}`" }
+        }
+    }
+    ""
+}
+
+pub fn every_command_in_the_docs_exists() needs { std.sys.Host, std.sys.ProcSys, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks, std.os.Libc } fails { std.sys.IoError, std.Malformed } {
+    let seen = 0u64
+    for page in PAGES {
+        for command in commands(std.sys.Fs.read_text(page)?) {
+            assert mistake(command)? == ""
+            seen += 1
+        }
+    }
+    assert seen > 30
+}
+
+pub fn a_command_that_is_gone_is_noticed() needs { std.sys.Host, std.sys.ProcSys, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks, std.os.Libc } fails { std.Malformed } {
+    let gone = std.Vec.new<str>()
+    for command in commands("Use `skep nap` or `skep hub nap` or `skep run --rma 1G -- make --all` or `skep --updat` or `skep fits --ram 1G`.\n```\n$$ skep queue --jsn\n```\n") { gone.push(mistake(command)?) }
+    assert std.text.join(gone, "|") == "no `nap` in `skep nap`|no `nap` in `skep hub nap`|no `--rma` in `skep run --rma 1G -- make --all`|no `--updat` in `skep --updat`||no `--jsn` in `skep queue --jsn`"
+}
