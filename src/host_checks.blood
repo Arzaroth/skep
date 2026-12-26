@@ -1,8 +1,9 @@
 namespace skep.checks
 
-/// 60 GiB of 100 GiB are free everywhere.
+/// 60 GiB of 100 GiB are free everywhere but in `/nonexistent`.
 pub layer RoomyDisks: skep.machine.Disks {
-    fn space(_folder: str) -> skep.machine.Space fails { skep.store.BadFile } {
+    fn space(folder: str) -> skep.machine.Space fails { skep.store.BadFile } {
+        if folder.starts_with("/nonexistent") { fail skep.store.BadFile.Unusable { path: folder.clone(), why: "it is gone" } }
         skep.machine.Space { total: skep.Bytes.gib(100), free: skep.Bytes.gib(60) }
     }
 }

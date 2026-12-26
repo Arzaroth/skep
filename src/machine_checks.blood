@@ -80,6 +80,8 @@ pub fn a_card_that_cannot_be_read_is_an_error_and_not_a_free_one(tmp: std.r#test
 }
 
 pub fn a_disk_is_named_after_its_shortest_folder(tmp: std.r#test.TempDir) needs { std.sys.Fs, std.sys.Process, skep.machine.Disks } fails { std.sys.IoError, skep.store.BadFile } {
+    let said = try { "${skep.machine.disks(synthetic(tmp))?.len()}" } catch { skep.store.BadFile.Unusable { path, .. } => path }
+    assert said == "${tmp.path()}/mounts"
     write(tmp, "mounts", "1 0 0:1 / /home rw - btrfs /dev/sda rw\n1 0 0:1 / / rw - btrfs /dev/sda rw\n1 0 0:1 / /data rw - ext4 /dev/sdc rw\n1 0 0:1 / /boot rw - vfat /dev/sdb rw\n1 0 0:1 / /tmp rw - tmpfs tmpfs rw\nnonsense\n1 - x\n")?
     let all = ""
     for one in skep.machine.disks(synthetic(tmp))? { all = "${all}${one.disk.folder} ${if one.space is .Some(space) { "${space.free}" } else { one.error.clone() }};" }
@@ -90,6 +92,8 @@ pub fn a_folder_is_on_the_deepest_disk_that_holds_it(tmp: std.r#test.TempDir) ne
     let base = std.sys.Fs.resolve(tmp.path())?
     std.sys.Fs.make_dir_all("${base}/my home/x")?
     std.sys.Fs.make_dir_all("${base}/my homes")?
+    let said = try { skep.machine.disk_of(synthetic(tmp), "/")?.device } catch { skep.store.BadFile.Unusable { path, .. } => path }
+    assert said == "${tmp.path()}/mounts"
     write(tmp, "mounts", "1 0 0:1 / / rw - btrfs /dev/sda rw\n30 1 0:26 /@home ${base}/my\\040home rw shared:2 - btrfs /dev/mapper/home rw\n")?
     assert skep.machine.disk_of(synthetic(tmp), "${base}/my home/x")? == skep.queue.Disk { device: "/dev/mapper/home", folder: "${base}/my home" }
     assert skep.machine.disk_of(synthetic(tmp), "${base}/my homes")?.device == "/dev/sda"

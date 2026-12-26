@@ -90,7 +90,7 @@ pub fn a_mistake_in_the_file_is_an_error_that_names_it(tmp: std.r#test.TempDir) 
 
 pub fn durations_have_a_unit() fails { BadSetting } {
     assert duration("90s")? == 90 && duration("30m")? == 1800 && duration("2h")? == 7200 && duration("7d")? == 604800
-    for text in ["", "h", "5", "-1h", "1.5h", "18446744073709551615d"] {
+    for text in ["", "h", "5", "-1h", "1.5h", "18446744073709551615d", "99999999999999999999h"] {
         let is_refused = false
         let _ = duration(text) catch { BadSetting.Wrong { .. } => { is_refused = true; 0u64 } }
         assert is_refused

@@ -77,6 +77,8 @@ pub fn a_job_on_a_mac_starts_without_systemd(tmp: std.r#test.TempDir) needs { st
     provide { RoomyDisks } {
         assert skep.machine.disks(sources)?.len() == 1 && skep.machine.memory(sources)?.free == skep.Bytes.gib(4)
         assert skep.machine.threads_busy(sources)? <= 1.0
+        let report = skep.report.report(sources, std.Map.new())
+        assert report.error is .None && report.disks.len() == 1 && report.disks[0].device == "/dev/disk3"
     }
     script(tmp, "tools/ps", "echo '1 0 786432 0.0 S Thu Dec 25 03:24:17 2026 /Applications/A b.app/x/one'; echo '2 0 786432 0.0 S Thu Dec 25 03:24:17 2026 /Applications/A b.app/two'; echo '3 0 917504 0.0 S Thu Dec 25 03:24:17 2026 /usr/bin/tool'")?
     provide { RoomyDisks } {
@@ -133,7 +135,7 @@ fn follow(tmp: std.r#test.TempDir, sources: skep.Sources, pid: u32, ram: u64, co
 
 pub fn a_job_over_its_memory_is_killed_with_all_it_started(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, std.Malformed, skep.store.BadFile } {
     let sources = mac(tmp)?
-    assert followed(tmp, sources, "sleep 60 & echo $$! > sleeper; touch started; wait", 1, false)? == ""
+    assert followed(tmp, sources, "sleep 60 & echo $$! > sleeper; touch started; wait; touch outlived", 1, false)? == "" && !std.sys.Fs.exists("${tmp.path()}/outlived")?
     assert skep.sizes.known(sources)?[0].killed_at() == .Some(skep.Bytes { count: 1 })
     let sleeper = std.num.parse_u32(std.text.trim(std.sys.Fs.read_text("${tmp.path()}/sleeper")?)) catch { _ => 0 }
     assert sleeper > 0

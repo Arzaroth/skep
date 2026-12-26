@@ -51,7 +51,9 @@ pub fn a_job_may_use_everything_above_the_reserve() {
     let free = skep.room.Amounts { ram: gib(12), vram: gib(8), disk: gib(100) }
     assert skep.room.shortfalls(skep.room.Amounts { ram: gib(8) }, free, skep.room.keep_free().amounts(gib(400))).len() == 0
     assert skep.room.shortfalls(skep.room.Amounts { ram: gib(8).plus(skep.Bytes { count: 1 }) }, free, skep.room.keep_free().amounts(gib(400))).len() == 1
-    assert skep.room.shortfalls(skep.room.Amounts { ram: gib(30), vram: gib(12), disk: gib(90) }, free, skep.room.keep_free().amounts(gib(400))).len() == 3
+    let names = ""
+    for short in skep.room.shortfalls(skep.room.Amounts { ram: gib(30), vram: gib(12), disk: gib(90) }, free, skep.room.keep_free().amounts(gib(400))) { names = "${names}${short.resource} " }
+    assert names == "RAM VRAM disk "
     assert skep.room.shortfalls(skep.room.Amounts { ram: gib(18446744073709551615) }, free, skep.room.keep_free().amounts(gib(400))).len() == 1
     assert skep.room.shortfalls(skep.room.Amounts { disk: gib(1) }, skep.room.Amounts { disk: gib(100) }, skep.room.keep_free().amounts(gib(400))).len() == 0
 }

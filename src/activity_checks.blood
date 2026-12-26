@@ -55,6 +55,8 @@ pub fn the_logs_of_a_machine_are_read_without_addresses(tmp: std.r#test.TempDir)
     let said = a_log(sources, 5)
     assert said.contains("\"entries\":[{\"at\":9,\"from\":\"Remuda codex\",\"text\":\"refused @scope/tool\",\"is_bad\":true},{\"at\":8,\"from\":\"skep-agent\",\"text\":\"reporting to the hub\",\"is_bad\":false},{\"at\":7,\"from\":\"Remuda claude work\",\"text\":\"switched Claude Code to work\",\"is_bad\":false},{\"at\":6,\"from\":\"skep\",\"text\":\"a line that is not text\",\"is_bad\":false}]")
     assert a_log(sources, 6).contains("the log of Remuda: ")
+    script(tmp, "bin/remuda", "echo '[{\"message\":\"work (a.b@example.com) for a page\"},{\"message\":\"installed @scope/tool@2 at 5\"}]'")?
+    for text in ["work for a page", "installed @scope/tool@2 at 5"] { assert a_log(sources, 5).contains("\"text\":\"${text}\"") }
     for (remuda, journal, wanted) in [("echo {", "echo '{}'", "a line has no time"), ("echo '[]'", "echo {", "the log of skep: cannot read it"), ("echo {", "exit 3", "the log of Remuda: cannot read it"), ("echo me@example.com >&2; exit 3", "echo {}", "the log of Remuda:")] {
         script(tmp, "bin/remuda", remuda)?
         script(tmp, "bin/journalctl", journal)?
