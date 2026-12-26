@@ -39,16 +39,17 @@ export function ends(lines: Line[], gap: number): { name: string; at: number }[]
   const known = lines
     .flatMap(({ name, values }) => {
       const last = values.findLast((value) => value !== null);
-      return last == null ? [] : [{ name, at: 1 - last }];
+      return last === null || last === undefined ? [] : [{ name, at: 1 - last }];
     })
     .sort((a, b) => a.at - b.at);
+  const apart = Math.min(gap, 1 / Math.max(1, known.length - 1));
   known.forEach((end, index) => {
-    if (index) end.at = Math.max(end.at, known[index - 1]!.at + gap);
+    if (index) end.at = Math.max(end.at, known[index - 1]!.at + apart);
   });
   let most = 1;
   for (const end of known.toReversed()) {
     end.at = Math.min(end.at, most);
-    most = end.at - gap;
+    most = end.at - apart;
   }
   return known;
 }

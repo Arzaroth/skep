@@ -1,10 +1,11 @@
 <script lang="ts">
   import { router } from "../lib/router.svelte.ts";
-  import { finder } from "../lib/search.svelte.ts";
+  import { finder, phrases } from "../lib/search.svelte.ts";
   import Icon from "./Icon.svelte";
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
+    if (!phrases(finder.text).length) return;
     router.open("/search");
     finder.find();
   }

@@ -348,6 +348,9 @@ test("the signs at the end of the lines of a chart keep apart and inside it", ()
   assert.deepEqual(at(line("a", 0.2, 0.5), line("b", 0.9, null), line("c", null)), [["b", 0.1], ["a", 0.5]]);
   assert.deepEqual(at(line("a", 0.5), line("b", 0.52)), [["b", 0.48], ["a", 0.58]]);
   assert.deepEqual(at(line("a", 0), line("b", 0.01), line("c", 0.02)), [["c", 0.8], ["b", 0.9], ["a", 1]]);
+  const many = at(...Array.from({ length: 12 }, (_, index) => line(String(index), 0.5)));
+  assert.equal(many.length, 12);
+  assert.ok(many.every(([, place]) => Number(place) >= 0 && Number(place) <= 1));
 });
 
 test("the top of a chart is a round figure above the highest one", () => {

@@ -15,10 +15,20 @@
     : router.route.view === "nowhere" ? "" : pagePath(router.route.view),
   );
 
+  const at = $derived(tabs.findIndex((tab) => tab.path === path));
+
   let list = $state<HTMLElement>();
+  function show(index: number) {
+    const tab = list?.children[index];
+    if (!list || !tab) return;
+    const [seen, own] = [list.getBoundingClientRect(), tab.getBoundingClientRect()];
+    if (own.left < seen.left) list.scrollLeft -= seen.left - own.left;
+    else if (own.right > seen.right) list.scrollLeft += own.right - seen.right;
+  }
   $effect(() => {
-    void [path, tabs.length];
-    list?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const index = at;
+    show(index);
+    void document.fonts.ready.then(() => show(index));
   });
 </script>
 
