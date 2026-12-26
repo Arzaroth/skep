@@ -1417,6 +1417,10 @@ summary {
 }
 
 @media (max-width: 44rem) {
+  .head .field {
+    display: none;
+  }
+
   .events li {
     grid-template-columns: auto auto minmax(0, 1fr);
     gap: 0.25rem 0.5rem;

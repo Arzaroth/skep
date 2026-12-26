@@ -30,6 +30,22 @@
     past.forget();
   });
 
+  let pageMenu = $state<HTMLElement>();
+  $effect(() => {
+    void route.view;
+    const menu = pageMenu;
+    const link = menu?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!menu || !link) return;
+    const observer = new ResizeObserver(() => {
+      if (menu.scrollWidth <= menu.clientWidth) return;
+      const left = link.getBoundingClientRect().left - menu.getBoundingClientRect().left;
+      menu.scrollLeft += left - (menu.clientWidth - link.offsetWidth) / 2;
+    });
+    observer.observe(menu);
+    for (const item of menu.querySelectorAll("a")) observer.observe(item);
+    return () => observer.disconnect();
+  });
+
   const isOn = (page: Page) => route.view === page || (page === "machines" && route.view === "machine");
 </script>
 
@@ -45,7 +61,7 @@
   <div class="bar">
     <div>
       <a class="name" href="/"><img src="/icon.svg" alt="" width="28" height="28" />skep</a>
-      <nav aria-label="Pages">
+      <nav aria-label="Pages" bind:this={pageMenu}>
         {#each GROUPS as pages, index}
           <div>
             {#if index === 0}
