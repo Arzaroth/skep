@@ -14,9 +14,9 @@ A signed-in browser can ask for recent skep journal entries on Linux and Remuda 
 
 **Why** Short jobs and resolved alerts disappear from live reports. Keeping their summaries lets the owner look back without copying logs to disk on the hub.
 
-**Where** `src/hub/events.rs`, `src/hub/attention.rs`, `src/hub/mod.rs`, `src/asked.rs`, `src/log.rs`, `src/machine.rs`, `src/lib.rs`, `src/events.blood`, `src/attention.blood`, `src/hub.blood`, `src/asked.blood`, `src/log.blood`, `src/sources.blood`, `src/report.blood`, `src/page.blood`, `src/covered.blood`, `web/src/**`
+**Where** `src/events.blood`, `src/attention.blood`, `src/hub.blood`, `src/asked.blood`, `src/log.blood`, `src/machine.blood`, `src/act.blood`, `src/sources.blood`, `src/report.blood`, `src/page.blood`, `src/covered.blood`, `web/src/**`
 
-**Tests** `tests/cli.rs`, `tests/cli/activity.rs`, `tests/cli/hub.rs`, `tests/cli/search.rs`, `src/activity_tests.blood`, `src/activity_checks.blood`, `src/asked_checks.blood`, `src/host_checks.blood` and `web/tests.test.ts` cover retention, permissions, redaction, ordering and late replies.
+**Tests** `src/activity_tests.blood`, `src/activity_checks.blood`, `src/asked_checks.blood`, `src/hub_checks.blood`, `src/host_checks.blood` and `web/tests.test.ts` cover retention, permissions, redaction, ordering and late replies.
 
 **Evidence** Reports already carry ended jobs without arguments. Remuda provides dated events through `remuda log --json`. Its messages and account names can include email addresses.
 

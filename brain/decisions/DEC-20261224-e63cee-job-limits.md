@@ -12,9 +12,9 @@
 
 **Why** A size nobody enforces is a guess that can still exhaust the machine. Swapping would slow everything else down. Killing the whole job hides which part failed. systemd logs descriptions, and a command can hold secrets. A job that queued behind itself would never finish. The command keeps its own exit codes, so skep needs ones that commands rarely use.
 
-**Where** `src/run.rs#held`, `src/run.rs#start`, `src/main.rs`, `src/cli.rs#RUN_FAILED`
+**Where** `src/run.blood#held`, `src/run.blood#start`, `src/main.blood`, `src/cli.blood`
 
-**Tests** `tests/cli.rs` covers the options, the refusals, nested commands and exit codes. The effect of the limit itself needs systemd and was checked by hand.
+**Tests** `src/cli_checks.blood` and `src/run_checks.blood` cover the options, the refusals, nested commands and exit codes. `.repo/real-job` runs jobs under systemd.
 
 **Evidence** On 2026-12-24, with systemd 262, a process asking for 200 MiB in a 64 MiB job was killed and its shell carried on. The journal held no command.
 

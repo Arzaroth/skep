@@ -12,9 +12,9 @@
 
 **Why** 20 GiB on every disk told that partitions of 45 GiB with 18 GiB free were almost full, and refused jobs that fit. A disk of 200 GiB or more keeps the amount it had.
 
-**Where** `src/settings.rs#disk_of`, `src/admission.rs#KEEP_FREE`, `src/report.rs`, `src/room.rs`, `src/run.rs`, `src/worker.rs`, `src/machine.rs`, `src/cli.rs`, `src/hub/attention.rs`, `web/src/lib/types.ts`, `web/src/parts/Facts.svelte`, `tests/cli.rs`, `tests/cli/hub.rs`
+**Where** `src/settings.blood`, `src/room.blood#keep_free`, `src/report.blood`, `src/room.blood`, `src/run.blood`, `src/worker.blood`, `src/machine.blood#disk_of`, `src/cli.blood`, `src/attention.blood`, `web/src/lib/types.ts`, `web/src/parts/Facts.svelte`, `src/cli_checks.blood`, `src/run_checks.blood`, `src/host_checks.blood`, `src/hub_checks.blood`
 
-**Tests** `src/settings.rs` covers small, large and set amounts. `src/hub/attention.rs` covers a disk above its reserve, one below and one from an older skep. `tests/cli.rs` covers a job on a small disk and a set amount, and `tests/cli/hub.rs` the amount in a report.
+**Tests** `src/room_checks.blood` covers small, large and set amounts, `src/run_checks.blood` a job on a small disk. `src/hub_checks.blood` covers a disk above its reserve, one below and one from an older skep.
 
 **Evidence** On 2026-12-25 the hub showed three alerts for one server: 2.3 of 9.1 GiB, 20 of 45.5 GiB and 18.2 of 45.5 GiB free.
 

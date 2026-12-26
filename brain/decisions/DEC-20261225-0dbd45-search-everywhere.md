@@ -16,9 +16,9 @@ A question names what it asks for in a field of its own. An older agent says tha
 
 **Why** Conversations are more private than figures, so an update must not start to pass them on. Asking the machines costs a second and leaves every transcript where it was said. An index on the hub would answer sooner but hold them all in one place.
 
-**Where** `src/asked.rs`, `src/hub/asked.rs`, `src/hub/mod.rs`, `src/agent.rs`, `src/search.rs`, `src/settings.rs`, `src/lib.rs`, `src/asked.blood`, `src/hub_asked.blood`, `src/hub_jobs.blood`, `src/hub.blood`, `src/agent.blood`, `src/search.blood`, `src/settings.blood`, `src/sql.blood`, `src/act.blood`, `src/page.blood`, `src/covered.blood`, `web/src/**`
+**Where** `src/asked.blood`, `src/hub_asked.blood`, `src/hub.blood`, `src/agent.blood`, `src/search.blood`, `src/settings.blood`, `src/act.blood`, `src/hub_jobs.blood`, `src/sql.blood`, `src/page.blood`, `src/covered.blood`, `web/src/**`
 
-**Tests** `tests/cli/search.rs` asks a machine that shares, one that does not and one that is too old. `src/hub/asked.rs`, `src/asked_checks.blood` and `src/asked_tests.blood` cover questions asked once, late answers and strangers. `web/tests.test.ts` covers answers that come one by one and a log out during a search.
+**Tests** `src/asked_checks.blood` and `src/asked_tests.blood` ask a machine that shares and one that does not, and cover questions asked once, late answers and strangers. `web/tests.test.ts` covers answers that come one by one and a log out during a search.
 
 **Evidence** On the machine of the maintainer an answer took 1.7 seconds with an index of 5000 transcripts, most of it to read what was new.
 

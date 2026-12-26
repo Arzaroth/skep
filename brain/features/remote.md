@@ -86,10 +86,10 @@ Each needs the token of a machine, and a job is open to its two machines only.
 
 ## Sources
 
-- [src/remote.rs](../../src/remote.rs) `send`
-- [src/project.rs](../../src/project.rs) `snapshot`, `pack`, `unpack`, `identity`
-- [src/hub/jobs.rs](../../src/hub/jobs.rs) `Jobs`, `choose`
-- [src/worker.rs](../../src/worker.rs) `keep_working`, `takes`
-- [src/sandbox.rs](../../src/sandbox.rs) `Sandbox`
-- [tests/cli/remote.rs](../../tests/cli/remote.rs)
+- [src/remote.blood](../../src/remote.blood) `send`
+- [src/project.blood](../../src/project.blood) `snapshot`, `pack`, `unpack`, `identity`
+- [src/hub_jobs.blood](../../src/hub_jobs.blood) `Jobs`, `choose`
+- [src/worker.blood](../../src/worker.blood) `keep_working`, `takes`
+- [src/sandbox.blood](../../src/sandbox.blood) `Sandbox`
+- [src/remote_checks.blood](../../src/remote_checks.blood)
 - [.repo/remote-job](../../.repo/remote-job), real jobs in a real sandbox

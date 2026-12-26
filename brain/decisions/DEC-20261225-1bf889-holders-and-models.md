@@ -12,9 +12,9 @@
 
 **Why** Counting per process misses memory shared by a container, which cannot be read from outside. Control groups count it. A file in `/tmp` counts for the group that wrote it as well, so the amounts are not added up. An agent cannot know whether the owner is about to use a model, and unloading one at work breaks an answer. Kiln does not report whether a model is in use.
 
-**Where** `src/holders.rs`, `src/kiln.rs`, `src/settings.rs#unload_idle_after`, `src/machine.rs#ram_folders`
+**Where** `src/holders.blood`, `src/kiln.blood`, `src/settings.blood#unload_idle_after`, `src/machine.blood#ram_folders`
 
-**Tests** `src/holders.rs` covers the names. `tests/cli.rs` covers an idle model, one at work, the setting and a failing Kiln.
+**Tests** `src/holders_checks.blood` covers the names. `src/kiln_checks.blood` covers an idle model, one at work, the setting and a failing Kiln.
 
 **Evidence** On 2026-12-25 a model server in a container held 31.2 GiB, of which its processes showed 2.5 GiB. It used a full processor while the GPU was at 97%.
 

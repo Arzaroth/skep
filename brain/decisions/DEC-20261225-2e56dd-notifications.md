@@ -12,9 +12,9 @@
 
 **Why** ntfy can be self-hosted, has apps for phones and needs one HTTP request. A minute hides a machine that restarts or memory that is short for a moment. An alert that repeats gets ignored. The message names machines, programs and projects, so where it goes is for the owner to choose.
 
-**Where** `src/hub/notify.rs`, `src/hub/attention.rs`, `src/hub/mod.rs`, `src/web.rs`, `src/agent.rs`, `src/settings.rs`, `src/cli.rs`, `src/lib.rs`
+**Where** `src/hub.blood`, `src/attention.blood`, `src/web.blood`, `src/agent.blood`, `src/settings.blood`, `src/cli.blood`, `src/act.blood`
 
-**Tests** `tests/cli/hub.rs` follows one alert through a failed attempt, a restart and the next alert.
+**Tests** `src/hub_checks.blood` follows one alert through a failed attempt, a restart and the next alert.
 
 **Evidence** [How ntfy reads a request](https://docs.ntfy.sh/publish/).
 

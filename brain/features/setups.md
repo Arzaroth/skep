@@ -32,7 +32,7 @@ every agent on every machine: the same, different, not set up, or only there.
 last one in `setups.json` until the machine is removed. A machine only gets its own
 comparison back.
 
-- The text of instructions, with [secrets](../../src/secrets.rs) replaced by `[hidden]`.
+- The text of instructions, with [secrets](../../src/secrets.blood) replaced by `[hidden]`.
 - The names of settings. Numbers and switches are sent as they are, and so are short texts
   that do not look secret. Everything under `env` and `headers`, under a name such as
   `token`, or that looks random is sent as eight digits of a checksum.
@@ -49,8 +49,9 @@ share = false
 
 ## Sources
 
-- [src/setups.rs](../../src/setups.rs) `AGENTS`, `read`, `compare`, `shown`
-- [src/secrets.rs](../../src/secrets.rs) `hide`
-- [src/agent.rs](../../src/agent.rs) `share_setup`
-- [src/hub/mod.rs](../../src/hub/mod.rs) `take_setup`, `own_setup`
-- [tests/cli/setups.rs](../../tests/cli/setups.rs)
+- [src/setups.blood](../../src/setups.blood) `agents`, `read`
+- [src/drift.blood](../../src/drift.blood) `compare`
+- [src/secrets.blood](../../src/secrets.blood) `rules`
+- [src/agent.blood](../../src/agent.blood) `share_setup`
+- [src/hub.blood](../../src/hub.blood) `set_baseline`
+- [src/drift_checks.blood](../../src/drift_checks.blood), [src/setups_checks.blood](../../src/setups_checks.blood)

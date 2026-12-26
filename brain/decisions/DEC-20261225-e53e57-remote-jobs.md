@@ -12,9 +12,9 @@
 
 **Why** Git sends only what is missing, keeps the dates of unchanged files and leaves ignored build output in place, so the second build is as fast as at home. The queue of the worker stays the only judge of its room.
 
-**Where** `src/remote.rs`, `src/project.rs`, `src/worker.rs`, `src/hub/jobs.rs`, `src/hub/mod.rs`, `src/hub/auth.rs`, `src/agent.rs`, `src/report.rs`, `src/settings.rs`, `src/cli.rs`, `src/main.rs`, `src/lib.rs`, `.github/workflows/ci.yml`, `brain/impact.json`
+**Where** `src/remote.blood`, `src/project.blood`, `src/worker.blood`, `src/hub_jobs.blood`, `src/hub.blood`, `src/auth.blood`, `src/agent.blood`, `src/report.blood`, `src/settings.blood`, `src/cli.blood`, `src/main.blood`, `src/act.blood`, `.github/workflows/ci.yml`, `brain/impact.json`
 
-**Tests** `tests/cli/remote.rs` runs a hub, a sender and a worker with a stand-in for the sandbox. `.repo/remote-job` does the same with real systemd scopes and bubblewrap. `tests/cli.rs`, `tests/cli/hub.rs`, `tests/docs.rs`.
+**Tests** `src/remote_checks.blood` runs a hub, a sender and a worker with a stand-in for the sandbox. `.repo/remote-job` does the same with real systemd scopes and bubblewrap. `src/hub_jobs_checks.blood`, `src/hub_checks.blood`, `src/program_checks.blood` and `src/docs_checks.blood`.
 
 **Evidence** hostler was read again at 7c5d2bf on 2026-12-25, its newest commit. It still sets no limits. On the maintainer's machine a tiny job took 0.4 seconds from start to end through the hub. A copy of the git index with a new date hid an edit made in the second of the last commit, so the copy keeps the date.
 

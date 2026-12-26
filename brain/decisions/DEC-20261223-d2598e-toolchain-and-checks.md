@@ -12,7 +12,7 @@
 
 **Why** The same versions locally and in CI make a failure reproducible. The licence matches the other small tools of the maintainer.
 
-**Where** `.mise.toml`, `.gitignore`, `LICENSE`, `icon.svg`, `Cargo.toml`, `Cargo.lock`, `.agents/skills/*`, `.claude/skills/brain/SKILL.md`, `.github/workflows/*`, `mise-tasks/*`, `.repo/*`, `.opencodereview/rule.json`
+**Where** `.mise.toml`, `.gitignore`, `LICENSE`, `icon.svg`, `.agents/skills/*`, `.claude/skills/brain/SKILL.md`, `.github/workflows/*`, `mise-tasks/*`, `.repo/*`, `.opencodereview/rule.json`
 
 **Tests** `.repo/test` enforces coverage. `.repo/blood` does so for Blood with kcov, which comes from the system because mise has none, and runs the program tests and the real jobs on the Blood program. `.repo/real-job` runs real jobs under systemd in CI, since the tests use a synthetic machine. `.repo/lint` checks format and lints. `.repo/scenario.py` builds the compared workload.
 

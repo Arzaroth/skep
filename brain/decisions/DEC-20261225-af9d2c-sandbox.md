@@ -12,9 +12,9 @@
 
 **Why** A job is code from elsewhere on a machine that also holds keys and serves other things, so it sees what it needs and nothing else. A private home folder keeps package caches without showing the real one, and tools find it at the usual path. `.git` cannot be written, because skep later runs git there outside the sandbox and would obey its hooks and settings. Variables are allowed by name, since an agent started from a shell can carry any secret.
 
-**Where** `src/sandbox.rs`, `src/run.rs`, `src/machine.rs`, `src/cli.rs`, `src/main.rs`, `src/lib.rs`
+**Where** `src/sandbox.blood`, `src/run.blood`, `src/machine.blood`, `src/cli.blood`, `src/main.blood`, `src/act.blood`
 
-**Tests** `src/sandbox.rs` checks the order of the mounts, `tests/cli.rs` the command that is started.
+**Tests** `src/remote_checks.blood` covers the mounts and the command that is started. `.repo/remote-job` runs real sandboxed jobs.
 
 **Evidence** Tried on Linux 7.3 with bubblewrap 0.13.1. A job saw an empty home, four processes, no session bus and no `/run`. It could not write to `/usr` or move `.git`. An earlier version removed four variables by name and passed on the cloud keys of the shell. A job killed for memory in the sandbox still ends with 137.
 

@@ -12,9 +12,9 @@
 
 **Why** Whoever is root on a machine can read its token. An ordinary token can read lines of the baseline's instructions and settings, and send jobs to machines that take the project it names. The right is kept on the hub, since a setting on the machine would bind nobody who holds the token.
 
-**Where** `src/hub/auth.rs`, `src/hub/mod.rs`, `src/cli.rs`
+**Where** `src/auth.blood`, `src/hub.blood`, `src/cli.blood`
 
-**Tests** `tests/cli/setups.rs` joins such a machine and asks for the comparison and for jobs with its token.
+**Tests** `src/hub_checks.blood` asks for the comparison and for jobs with the token of such a machine.
 
 **Evidence** Before this, `GET /api/setup` answered any known token with the lines that differ from the baseline.
 

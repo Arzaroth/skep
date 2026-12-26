@@ -105,14 +105,14 @@ exit codes it describes.
 
 ## Sources
 
-- [src/room.rs](../../src/room.rs) `verdict`
-- [src/queue.rs](../../src/queue.rs) `update`
-- [src/holders.rs](../../src/holders.rs) `holders`
-- [src/kiln.rs](../../src/kiln.rs) `Relief`
-- [src/sandbox.rs](../../src/sandbox.rs) `Sandbox`
-- [src/run.rs](../../src/run.rs) `start`, `held`, `list`
-- [src/cli.rs](../../src/cli.rs) `line`
-- [src/enter.rs](../../src/enter.rs) `enter`, `watch`, `follow`
-- [src/sizes.rs](../../src/sizes.rs) `Size`, `project`
-- [src/main.rs](../../src/main.rs)
-- [tests/cli.rs](../../tests/cli.rs)
+- [src/room.blood](../../src/room.blood) `verdict`
+- [src/queue.blood](../../src/queue.blood) `update`
+- [src/holders.blood](../../src/holders.blood) `holders`
+- [src/kiln.blood](../../src/kiln.blood) `Relief`
+- [src/sandbox.blood](../../src/sandbox.blood) `Sandbox`
+- [src/run.blood](../../src/run.blood) `start`, `held`, `list`
+- [src/cli.blood](../../src/cli.blood)
+- [src/enter.blood](../../src/enter.blood) `enter`, `watch`, `follow`
+- [src/sizes.blood](../../src/sizes.blood) `Size`, `project`
+- [src/main.blood](../../src/main.blood)
+- [src/run_checks.blood](../../src/run_checks.blood), [src/program_checks.blood](../../src/program_checks.blood), [src/cli_checks.blood](../../src/cli_checks.blood)
