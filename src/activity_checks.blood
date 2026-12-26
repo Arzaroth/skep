@@ -45,6 +45,50 @@ pub fn what_happened_is_kept_once_and_shown_newest_first(tmp: std.r#test.TempDir
     assert listed(skep.events.of_report("tower", .Some(before), 20, after)) == "15 job /r/skep cargo ended: ${told}, 20 skep  skep changed its version: 0.6.0 to 0.7.0"
 }
 
+fn ended_run(at: u64, command: u64, killed: bool) -> skep.report.Ended {
+    skep.report.Ended { program: "p${command}", project: "/r/skep", command, at, seconds: 5, asked: skep.Bytes.gib(4), peak: skep.Bytes.gib(3), killed }
+}
+
+fn jobs_in(body: str) -> u64 { std.text.split(body, "\"machine\":").len() - 1 }
+
+pub fn ended_jobs_are_read_a_page_at_a_time(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
+    let events = "${tmp.path()}/state/skep/hub/events"
+    let now = skep.settings.now()
+    with_hub(tmp, 20000000, 100, { port, tower, _leaf =>
+        for number in 0..150u64 {
+            let at = now - 3600 - (if number == 99 { 98u64 } else { number }) * 1200
+            skep.days.add(events, at, std.json.encode(skep.events.Event { at, machine: "tower", kind: "job", run: .Some(ended_run(at, number, number % 50 == 0)) })) ?? ()
+        }
+        skep.days.add(events, now - 60, "{\"at\":${now - 60},\"machine\":\"tower\",\"kind\":\"job\",\"title\":\"told before its figures were kept\"}") ?? ()
+        skep.days.add(events, now - 90000, std.json.encode(skep.events.Event { at: now - 90000, machine: "tower", kind: "missed" })) ?? ()
+        assert call(port, "GET /api/ended").status == "401"
+        let session = logged_in(port)
+        let first = call(port, "GET /api/ended", session).body
+        assert jobs_in(first) == 101 && first.contains("\"p0\"") && first.contains("\"p98\"") && first.contains("\"p99\"") && !first.contains("\"p100\"") && first.contains("\"run\":null")
+        let next = now - 3600 - 98 * 1200
+        assert first.ends_with("\"next\":${next}}")
+        let second = call(port, "GET /api/ended?before=${next}", session).body
+        assert jobs_in(second) == 50 && second.contains("\"p100\"") && second.contains("\"p149\"") && second.ends_with("\"next\":null}")
+        assert jobs_in(call(port, "GET /api/ended?killed=1&machine=tower", session).body) == 4
+        for nobody in ["leaf", "gone"] { assert jobs_in(call(port, "GET /api/ended?machine=${nobody}", session).body) == 0 }
+
+        let report = "{\"version\":\"0.6.0\",\"ended\":[${std.json.encode(ended_run(now - 60, 900, false))},${std.json.encode(ended_run(now + 600, 901, false))}]}"
+        assert call(port, "POST /api/report", bearer(tower), report).status == "200"
+        let newest = call(port, "GET /api/ended", session).body
+        assert std.text.split(newest, "\"p900\"").len() == 2 && !newest.contains("\"p901\"")
+    })?
+
+    let known = skep.attention.Seen { at: 10, report: skep.report.Report { version: skep.cli.version(), ended: [ended_run(1, 1, false)].to_vec() } }
+    for (count, commands, may_miss) in [(9u64, 1u64, false), (10, 1, true), (99, 99, false), (100, 100, true)] {
+        let ended = std.Vec.new<skep.report.Ended>()
+        for number in 0..count { ended.push(ended_run(20 + number, 5 + number % commands, false)) }
+        let report = skep.report.Report { version: skep.cli.version(), ended }
+        let told = skep.events.of_report("tower", .Some(known.clone()), 200, report)
+        assert (told[told.len() - 1].kind == "missed") == may_miss && told.len() == count + (if may_miss { 1u64 } else { 0 })
+        assert skep.events.of_report("tower", .None, 200, report).len() == count
+    }
+}
+
 /// Which alerts of `tower` are over now that only these are left, with the time since when.
 fn over(kinds: str, mut known: std.Map<str, skep.attention.Known>, now: u64) -> str {
     let alerts = std.Vec.new<skep.attention.Alert>()

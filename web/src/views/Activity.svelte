@@ -11,7 +11,7 @@
   import Name from "../parts/Name.svelte";
 
   const DAYS = [[1, "Last day"], [7, "7 days"], [30, "30 days"]] as const;
-  const ICONS: Record<Kind, IconName> = { job: "jobs", killed: "jobs", alert: "alert", setup: "agents", skep: "skep" };
+  const ICONS: Record<Kind, IconName> = { job: "jobs", killed: "jobs", missed: "alert", alert: "alert", setup: "agents", skep: "skep" };
   const GROUPS = { jobs: "Jobs", killed: "Killed", alert: "Alerts", setup: "Agents", skep: "skep" } as const;
   type Group = keyof typeof GROUPS;
   const WHEN: Record<number, string> = { 1: "day", 7: "7 days", 30: "30 days" };
@@ -25,7 +25,7 @@
   let shown = $state(STEP);
 
   const only = $derived(machines.some(({ name }) => name === machine) ? machine : "");
-  const isIn = (event: Event, group: Group) => event.kind === group || (group === "jobs" && (event.kind === "job" || event.kind === "killed"));
+  const isIn = (event: Event, group: Group) => event.kind === group || (group === "jobs" && ["job", "killed", "missed"].includes(event.kind));
   const here = $derived((past.activity?.events ?? []).filter((event) => !only || event.machine === only));
   const groups = $derived(
     (Object.keys(GROUPS) as Group[])

@@ -1,5 +1,5 @@
 import { parts } from "./comb.ts";
-import type { Disk, Ended, Job, Machine, Place, Report } from "./types.ts";
+import type { Disk, Job, Machine, Place, Report } from "./types.ts";
 
 export const LATE = 60;
 
@@ -39,11 +39,6 @@ export type Row<Value> = Value & { machine: string };
 
 export const jobs = (machines: Machine[]): Row<Job>[] =>
   readable(machines).flatMap(({ name, report }) => report.jobs.map((job) => ({ ...job, machine: name })));
-
-export const ended = (machines: Machine[]): Row<Ended>[] =>
-  readable(machines)
-    .flatMap(({ name, report }) => report.ended.map((run) => ({ ...run, machine: name })))
-    .sort((a, b) => b.at - a.at);
 
 export function projectOf(folder: string): string {
   const [project = folder] = folder.split(/\/?\.worktrees(?:\/|$)/);

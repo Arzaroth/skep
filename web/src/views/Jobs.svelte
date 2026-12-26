@@ -41,7 +41,7 @@
 
 {#if picked.length}
   <Queue machines={picked} {isFleet} />
-  <Ended machines={picked} {isFleet} />
 {:else}
   <Unread isLinked={machines.length > 0} />
 {/if}
+{#if machines.length}<Ended machines={chosen} {only} isLast />{/if}

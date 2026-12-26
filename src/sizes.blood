@@ -3,6 +3,8 @@ namespace skep.sizes
 @derive(Copy, Eq, std.Json)
 pub struct Run { peak: skep.Bytes, asked: skep.Bytes, killed: bool, seconds: u64, ended: u64 }
 
+pub const RUNS_KEPT: u64 = 10;
+
 /// What one command used in its last runs, the newest first.
 @derive(Eq, std.Json)
 pub struct Size { program: str, project: str, command: u64, runs: std.Vec<Run> }
@@ -61,7 +63,7 @@ pub fn record(sources: skep.Sources, job: skep.queue.Job, run: Run) needs { std.
             is_known = true
         }
         let runs = [run].to_vec()
-        for index in 0..std.num.min(known.runs.len(), 9) { runs.push(known.runs[index]) }
+        for index in 0..std.num.min(known.runs.len(), RUNS_KEPT - 1) { runs.push(known.runs[index]) }
         known.runs = runs.clone()
         sizes.clear()
         sizes.push(known.clone())

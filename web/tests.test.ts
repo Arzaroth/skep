@@ -599,3 +599,35 @@ test("proxy links keep keys out of URLs", async () => {
     assert.equal(proxyPage(bad), null);
   }
 });
+
+test("older ended jobs stay listed only while the newest page reaches them", async () => {
+  const { renew } = await import("./src/lib/ended.svelte.ts");
+  const page = (next: number | null, ...ats: number[]) => ({ next, jobs: ats.map((at) => ({ at, machine: "a", run: null })) });
+  const ats = (list: { jobs: { at: number }[]; next: number | null }) => [list.next, ...list.jobs.map(({ at }) => at)];
+  assert.deepEqual(ats(renew(null, page(8, 9, 8))), [8, 9, 8]);
+  assert.deepEqual(ats(renew(page(3, 9, 8, 5, 3), page(9, 10, 9))), [3, 10, 9, 8, 5, 3]);
+  assert.deepEqual(ats(renew(page(3, 9, 8, 3), page(10, 11, 10))), [10, 11, 10]);
+  assert.deepEqual(ats(renew(page(3, 9, 3), page(null, 9))), [null, 9]);
+  assert.deepEqual(ats(renew(page(8, 9, 8), page(8, 9, 8))), [8, 9, 8]);
+  assert.deepEqual(ats(renew(page(3, 9), page(null))), [null]);
+});
+
+test("ended jobs are read on from where the list stops", async () => {
+  const { EndedJobs } = await import("./src/lib/ended.svelte.ts");
+  const asked: string[] = [];
+  let answer: () => Response = () => Response.json({ jobs: [{ at: 9, machine: "a", run: null }], next: 9 });
+  globalThis.fetch = (async (url: string) => (asked.push(url), answer())) as typeof fetch;
+  const past = new EndedJobs();
+  await past.open("a", true);
+  answer = () => Response.json({ jobs: [{ at: 4, machine: "a", run: null }], next: null });
+  await past.more();
+  await past.more();
+  assert.deepEqual(asked, ["/api/ended?machine=a&killed=1", "/api/ended?machine=a&killed=1&before=9"]);
+  assert.deepEqual(past.list?.jobs.map(({ at }) => at), [9, 4]);
+  answer = () => Response.json({ error: "no" }, { status: 500 });
+  await past.open("a", true);
+  assert.equal(past.list?.jobs.length, 2);
+  assert.ok(past.lost);
+  await past.open("", false);
+  assert.equal(past.list, null);
+});

@@ -7,6 +7,7 @@ const HOUR: u64 = 3600;
 const DAY: u64 = 86400;
 const POINTS: u64 = 240;
 const MOST_EVENTS: u64 = 500;
+const MOST_ENDED: u64 = 100;
 const COOKIE: str = "skep_session";
 const SETTLED_AFTER: u64 = 60;
 
@@ -197,6 +198,7 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
         "GET /api/history" => json(200, hub.past(ask, now)?),
         "GET /api/usage" => json(200, hub.usage(ask, now)?),
         "GET /api/activity" => json(200, hub.activity(ask, now)?),
+        "GET /api/ended" => json(200, hub.ended(ask, now)?),
         "GET /api/setups" => json(200, hub.setups()?.compared()),
         _ => {
             let page: Option<skep.page.File> = if ask.method == "GET" { skep.page.at(ask.path) } else { .None }
@@ -383,6 +385,57 @@ fn Hub.activity(hub: Hub, ask: skep.listen.Ask, now: u64) -> Activity needs { st
     let events = std.Vec.new<skep.events.Event>()
     for index in 0..std.num.min(known.len(), MOST_EVENTS) { events.push(known[index].clone()) }
     Activity { now, events, left_out: known.len() - events.len() }
+}
+
+/// A job that ended, or no job where some may be missing.
+@derive(std.Json)
+struct Ending { at: u64, machine: str, run: Option<skep.report.Ended> }
+
+/// `next` is what to ask for with `before` to read on.
+@derive(std.Json)
+struct Endings { now: u64, jobs: std.Vec<Ending>, next: Option<u64> }
+
+struct Wanted { machines: std.Vec<str>, killed: bool, before: u64, now: u64, told: std.Map<str, bool>, found: std.Vec<Ending> }
+
+fn Wanted.take(mut wanted: Wanted, move one: Ending) {
+    if one.at >= wanted.before || one.at > wanted.now || !wanted.machines.contains(one.machine) { return () }
+    if wanted.killed { if one.run is .Some(run) { if !run.killed { return () } } }
+    let key = std.json.encode(one)
+    if wanted.told.lookup(key) is .Some(_) { return () }
+    wanted.told.insert(key, true)
+    wanted.found.push(move one)
+}
+
+/// The jobs that ended, the newest first. The last reports count too, for a hub that did not record their figures yet.
+fn Hub.ended(hub: Hub, ask: skep.listen.Ask, now: u64) -> Endings needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let machines = skep.auth.machines(hub.folder)?
+    if ask.field("machine") is .Some(only) { machines = if machines.contains(only) { [only].to_vec() } else { std.Vec.new() } }
+    let before = ask.number("before") ?? now + 1
+    let wanted = Wanted { machines, killed: ask.field("killed") == .Some("1"), before, now, told: std.Map.new(), found: std.Vec.new() }
+    let seen = hub.known_machines()?
+    for name in seen.keys() {
+        let .Some(one) = seen.lookup(name) else { continue }
+        for run in one.report.ended { wanted.take(Ending { at: run.at, machine: name.clone(), run: .Some(run.clone()) }) }
+    }
+    let day = std.num.min(before, now) / DAY
+    let oldest = std.u64.saturating_sub(now / DAY, skep.days.DAYS_KEPT)
+    loop {
+        for event in skep.events.since(hub.events(), day * DAY, day * DAY + DAY - 1)? {
+            if event.run is .Some(_) || event.kind == "missed" { wanted.take(Ending { at: event.at, machine: event.machine.clone(), run: event.run.clone() }) }
+        }
+        let whole = 0u64
+        for one in wanted.found { if one.at >= day * DAY { whole += 1 } }
+        if whole > MOST_ENDED || day <= oldest { break }
+        day -= 1
+    }
+    let found = wanted.found
+    found.sort_by_key({ one => 18446744073709551615 - one.at })
+    let jobs = std.Vec.new<Ending>()
+    for one in found {
+        if jobs.len() >= MOST_ENDED && one.at != jobs[jobs.len() - 1].at { return Endings { now, next: .Some(jobs[jobs.len() - 1].at), jobs } }
+        jobs.push(one.clone())
+    }
+    Endings { now, jobs, next: .None }
 }
 
 const HANDLERS: u64 = 64;

@@ -1,7 +1,7 @@
 import { ask, reason } from "./api.ts";
 import { Asking, type Replies } from "./asking.svelte.ts";
 
-export type Kind = "job" | "killed" | "alert" | "setup" | "skep";
+export type Kind = "job" | "killed" | "missed" | "alert" | "setup" | "skep";
 export interface Event {
   at: number;
   machine: string;
