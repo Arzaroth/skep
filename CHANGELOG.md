@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-26
+
 - The page is a dashboard. The overview adds up all machines and shows their load and services,
   and there are new pages for the machines side by side, one queue for all of them, their
   storage and their agents. Each machine has its own colour and sign.
