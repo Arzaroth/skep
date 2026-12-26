@@ -39,7 +39,10 @@
         onpointerenter={() => (picked = group.key)}
         onpointerleave={() => (picked = null)}
       >
-        {#each group.spots as spot}<polygon points={hexagon(spot, 8.4)} />{/each}
+        {#each group.spots as spot}
+          <path d="M{hexagon(spot)}Z" fill="transparent" stroke="transparent" stroke-width="0.05" />
+          <polygon points={hexagon(spot, 8.4)} pointer-events="none" />
+        {/each}
       </g>
     {/each}
   </svg>

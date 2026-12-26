@@ -63,6 +63,19 @@ pub fn the_logs_of_a_machine_are_read_without_addresses(tmp: std.r#test.TempDir)
     }
 }
 
+pub fn a_broken_event_log_does_not_block_reports_or_setups(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
+    write(tmp, "state/skep/hub/events", "")?
+    with_hub(tmp, 20000000, 100, { port, tower, _leaf =>
+        let run = a_run(skep.settings.now(), "make", false)
+        assert call(port, "POST /api/report", bearer(tower), "{\"ended\":[${run}]}").status == "200"
+        assert call(port, "POST /api/setup", bearer(tower), "{}").status == "200"
+        assert call(port, "POST /api/setup", bearer(tower), "{\"Codex\":{\"new\":{}}}").status == "200"
+        assert call(port, "POST /api/ask", logged_in(port), "{\"log\":{},\"search\":{\"words\":[\"hello\"]}}").status == "400"
+    })?
+    assert text_of(tmp, "state/skep/hub/seen.json").contains("tower")
+    assert text_of(tmp, "state/skep/hub/setups.json").contains("new")
+}
+
 pub fn inspections_keep_settings_private(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError } {
     let sources = host(tmp)?
     let router = skep.asked.Question { inspect: .Some("router") }

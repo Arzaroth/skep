@@ -5,6 +5,7 @@
 - The page is a dashboard. The overview adds up all machines and shows their load and services,
   and there are new pages for the machines side by side, one queue for all of them, their
   storage and their agents. Each machine has its own colour and sign.
+- RAM details stay visible as the pointer crosses the space between hexagons.
 - A tokens page shows what TokenGauge counts by day or month, as tokens or cost, split by
   model, machine and account.
 - The quotas page shows how full each quota was over the last 8 days, and TokenGauge's

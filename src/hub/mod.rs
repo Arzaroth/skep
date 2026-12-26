@@ -177,8 +177,14 @@ impl Hub {
         let mut alerts = alerts(&seen, now);
         let mut past = Vec::new();
         self.change_known(|known| past = date(&mut alerts, known, now))?;
-        self.keep_events(&over(past, now))?;
+        self.record(&over(past, now));
         Ok(alerts)
+    }
+
+    fn record(&self, events: &[Event]) {
+        if let Err(error) = self.keep_events(events) {
+            eprintln!("skep: could not record activity: {error}");
+        }
     }
 
     fn keep_events(&self, events: &[Event]) -> Result<(), String> {
@@ -354,7 +360,7 @@ impl Hub {
             kept.machines.insert(machine, ReadSetup { at, setup });
             Ok(event)
         })?;
-        self.keep_events(event.as_slice())?;
+        self.record(event.as_slice());
         Ok(Answer::json(200, &json!({})))
     }
 
@@ -391,7 +397,7 @@ impl Hub {
             .tools
             .get("TokenGauge")
             .map(|tool| limits(&machine, tool));
-        self.keep_events(&of_report(&machine, before.as_ref(), at, &last.report))?;
+        self.record(&of_report(&machine, before.as_ref(), at, &last.report));
         if before.is_none_or(|before| before.at / 60 != at / 60) {
             if let Some(sample) = &sample {
                 self.history.add(sample)?;

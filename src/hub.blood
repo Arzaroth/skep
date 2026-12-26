@@ -78,12 +78,16 @@ fn Hub.known_machines(hub: Hub) -> std.Map<str, skep.attention.Seen> needs { std
 
 fn Hub.events(hub: Hub) -> str { "${hub.folder}/events" }
 
+fn Hub.record(hub: Hub, events: std.Vec<skep.events.Event>) needs { std.sys.Fs, std.sys.Stdio } {
+    skep.events.keep(hub.events(), events) catch { skep.store.BadFile.Unusable { path, why } => skep.run.say("could not record activity: ${path}: ${why}") }
+}
+
 /// What needs attention now, each with the time since when.
-pub fn Hub.attention(hub: Hub, now: u64) -> std.Vec<skep.attention.Alert> needs { std.sys.Fs } fails { skep.store.BadFile } {
+pub fn Hub.attention(hub: Hub, now: u64) -> std.Vec<skep.attention.Alert> needs { std.sys.Fs, std.sys.Stdio } fails { skep.store.BadFile } {
     let alerts = skep.attention.alerts(hub.known_machines()?, now)
     let past = std.Vec.new<skep.attention.Known>()
     hub.change_known({ mut known => past = skep.attention.date(mut alerts, mut known, now) })?
-    skep.events.keep(hub.events(), skep.events.over(past, now))?
+    hub.record(skep.events.over(past, now))
     alerts
 }
 
@@ -113,7 +117,7 @@ fn kept(folder: str, known: std.Map<str, skep.attention.Known>) -> Option<skep.s
 }
 
 /// Tells the owner once of what lasts.
-pub fn Hub.notify(hub: Hub, sources: skep.Sources, now: u64) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused, skep.store.BadFile } {
+pub fn Hub.notify(hub: Hub, sources: skep.Sources, now: u64) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process } fails { skep.run.Refused, skep.store.BadFile } {
     let wanted = skep.settings.settings(sources)?
     let alerts = hub.attention(now)?
     if wanted.notify_url is .None { return () }
@@ -157,7 +161,7 @@ fn failed(ask: skep.listen.Ask, why: str) -> skep.listen.Answer needs { std.sys.
     refused(500, "the hub failed, its log says why")
 }
 
-fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, std.tasks.Tasks, skep.enter.LibcThreads } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
+fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Random, std.tasks.Tasks, skep.enter.LibcThreads } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
     if skep.hub_jobs.is_about_jobs(ask.path) {
         return match hub.trusted(ask)? {
             .Err(refused) => refused.clone(),
@@ -223,7 +227,7 @@ pub fn set_baseline(folder: str, name: str) needs { std.sys.Fs } fails { skep.st
     skep.store.update<skep.drift.Kept, ()>(folder, "setups", skep.drift.Kept {}, { mut kept => kept.baseline = .Some(name.clone()) })?
 }
 
-fn Hub.take_setup(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock } fails { skep.listen.Unread, skep.store.BadFile } {
+fn Hub.take_setup(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Clock } fails { skep.listen.Unread, skep.store.BadFile } {
     let .Some(machine) = skep.auth.machine(hub.folder, token(ask))? else { return refused(401, "this token is not known") }
     let text = c.text(MOST_BYTES)?
     let setup = std.json.decode<std.Map<str, std.Map<str, skep.setups.Item>>>(text) catch { std.json.Bad { .. } => return refused(400, "this is not a setup") }
@@ -235,7 +239,7 @@ fn Hub.take_setup(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection)
         if kept.machines.lookup(machine) is .Some(before) { if skep.events.of_setup(machine, before.setup, setup, at) is .Some(event) { events.push(event) } }
         kept.machines.insert(machine.clone(), skep.drift.Read { at, setup: setup.clone() })
     })?
-    skep.events.keep(hub.events(), events)?
+    hub.record(events)
     json(200, Done {})
 }
 
@@ -255,7 +259,7 @@ fn Hub.own_setup(hub: Hub, ask: skep.listen.Ask) -> skep.listen.Answer needs { s
 @derive(std.Json)
 struct Heard { every: u64 }
 
-fn Hub.take_report(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock } fails { skep.listen.Unread, skep.store.BadFile } {
+fn Hub.take_report(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Clock } fails { skep.listen.Unread, skep.store.BadFile } {
     let .Some(machine) = skep.auth.machine(hub.folder, token(ask))? else { return refused(401, "this token is not known") }
     let text = c.text(MOST_BYTES)?
     let report = std.json.decode<skep.report.Report>(text) catch { std.json.Bad { .. } => return refused(400, "this is not a report") }
@@ -266,7 +270,7 @@ fn Hub.take_report(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection
         seen.insert(machine.clone(), last.clone())
         before
     })
-    skep.events.keep(hub.events(), skep.events.of_report(machine, before, at, last.report))?
+    hub.record(skep.events.of_report(machine, before, at, last.report))
     let is_kept = if before is .Some(before) { before.at / 60 == at / 60 } else { false }
     if !is_kept {
         if last.report.error is .None { skep.history.add("${hub.folder}/history", skep.history.sample(machine, at, last.report))? }
@@ -314,7 +318,7 @@ struct Machine { name: str, seen: Option<u64>, report: Option<skep.report.Report
 @derive(std.Json)
 struct State { now: u64, machines: std.Vec<Machine>, attention: std.Vec<skep.attention.Alert> }
 
-fn Hub.state(hub: Hub, now: u64) -> State needs { std.sys.Fs } fails { skep.store.BadFile } {
+fn Hub.state(hub: Hub, now: u64) -> State needs { std.sys.Fs, std.sys.Stdio } fails { skep.store.BadFile } {
     let start = std.u64.saturating_sub(now, HOUR)
     let last_hour = skep.history.since("${hub.folder}/history", start, now)?
     let seen = hub.known_machines()?
@@ -419,7 +423,7 @@ pub fn Hub.keep_answering(hub: Hub, listener: std.os.Fd) needs { std.sys.Fs, std
 
 fn Hub.keep_notifying(hub: Hub, sources: skep.Sources) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     let last: Option<str> = .None
-    skep.events.keep(hub.events(), [skep.events.started(skep.settings.now())]) catch { skep.store.BadFile.Unusable { path, why } => skep.run.say("${path}: ${why}") }
+    hub.record([skep.events.started(skep.settings.now())])
     loop {
         let error: Option<str> = try { hub.notify(sources, skep.settings.now())?; .None } catch {
             skep.run.Refused { why } => .Some(why),
