@@ -31,7 +31,7 @@ fn heard(text: str) -> Heard {
 
 fn bearer(token: str) -> str { "Authorization: Bearer ${token}\r\n" }
 
-/// Runs `check` beside a hub that knows `tower` and `leaf`, which only reports.
+/// Runs `check` beside a hub that knows `tower` and `leaf`, which only reports. What it says is left in `hub.log`.
 fn with_hub(tmp: std.r#test.TempDir, poll: u64, most_log: u64, check: |u16, str, str| -> ()) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
     let sources = skep.Sources { poll, ..host(tmp)? }
     let folder = skep.hub.folder(sources)?
@@ -54,6 +54,7 @@ fn with_hub(tmp: std.r#test.TempDir, poll: u64, most_log: u64, check: |u16, str,
             std.tasks.Task.join_ok(move one)
             std.tasks.Task.join_ok(move other)
         }
+        write(tmp, "hub.log", std.sys.Stdio.CaptureControl.stderr_text() ?? "")?
     }
 }
 
@@ -69,27 +70,47 @@ pub fn only_who_is_known_is_answered(tmp: std.r#test.TempDir) needs { std.sys.Ho
         for (what, headers, body, wanted) in [
             ("GET /api/state", "", "", "401"), ("GET /api/history", "Cookie: skep_session=wrong\r\n", "", "401"), ("GET /api/usage", "", "", "401"), ("POST /api/logout", "", "", "401"),
             ("POST /api/report", bearer("wrong"), "{}", "401"), ("POST /api/setup", bearer("wrong"), "{}", "401"), ("GET /api/setup", "", "", "401"),
-            ("GET /api/work", "", "", "401"), ("GET /api/work", bearer(leaf), "", "403"), ("GET /api/setup", bearer(leaf), "", "403"),
-            ("POST /api/login", "", "not json", "403"), ("POST /api/login", "", " ".repeat(5000), "413"), ("POST /api/report", bearer(tower), "[", "400"),
+            ("PUT /api/state", "", "", "401"), ("GET /api/setups", "", "", "401"), ("GET /api/work", "", "", "401"), ("GET /api/work", bearer(leaf), "", "403"), ("GET /api/setup", bearer(leaf), "", "403"),
+            ("POST /api/login", "", "not json", "403"), ("POST /api/login", "", "{\"password\":\"wrong\"}", "403"), ("POST /api/login", "", " ".repeat(5000), "413"), ("POST /api/report", bearer(tower), "[", "400"),
             ("POST /api/setup", bearer(tower), "[", "400"), ("GET /nothing", "", "", "404"), ("POST /", "", "", "404"), ("GET /machines/a/b", "", "", "404"),
+            ("GET /machines/", "", "", "404"), ("GET /app.map", "", "", "404"),
         ] {
             let answer = call(port, what, headers, body)
             assert answer.status == wanted && answer.head.contains("Content-Security-Policy: default-src 'none'")
         }
+        assert call(port, "POST /api/report", bearer("wrong"), "{}").body == "{\"error\":\"this token is not known\"}"
         let page = call(port, "GET /")
-        assert page.head.contains("Content-Type: text/html") && page.body.contains("app.js") && call(port, "GET /machines/a").body == page.body
+        assert page.head.contains("Content-Type: text/html") && page.body.contains("</html>")
+        for view in ["machines", "jobs", "storage", "tokens", "quotas", "models", "agents", "search", "activity", "router", "maintenance", "setups", "machines/a%20b"] {
+            let answer = call(port, "GET /${view}")
+            assert answer.status == "200" && answer.body == page.body
+        }
+        let used = "${page.body}${call(port, "GET /app.js").body}${call(port, "GET /app.css").body}"
         for (path, kind) in [("/app.js", "text/javascript"), ("/app.css", "text/css"), ("/icon.svg", "image/svg+xml"), ("/familjen-grotesk.woff2", "font/woff2")] {
             let file = call(port, "GET ${path}")
-            assert file.status == "200" && file.head.contains("Content-Type: ${kind}\r\n") && file.body.len > 100
+            assert file.status == "200" && file.head.contains("Content-Type: ${kind}\r\n") && file.body.len > 100 && used.contains(path)
         }
         let cookie = logged_in(port)
         assert call(port, "GET /api/state", cookie).body.contains("\"machines\":[{\"name\":\"leaf\",\"seen\":null,")
         assert call(port, "POST /api/logout", cookie).head.contains("Max-Age=0") && call(port, "GET /api/state", cookie).status == "401"
         for _ in 0..5 { let _ = call(port, "POST /api/login", "", "{}") }
-        assert call(port, "POST /api/login", "", "{\"password\":\"${OWNER}\"}").body.starts_with("{\"error\":\"too many tries, wait ")
+        let paused = call(port, "POST /api/login", "", "{\"password\":\"${OWNER}\"}")
+        assert paused.status == "429" && paused.body.starts_with("{\"error\":\"too many tries, wait ")
         write(tmp, "state/skep/hub/secrets.json", "{") ?? ()
         assert call(port, "GET /api/state", cookie).status == "500"
+        std.sys.Fs.remove("${tmp.path()}/state/skep/hub/secrets.json") ?? ()
+        assert call(port, "GET /api/state", cookie).status == "401"
     })?
+}
+
+/// Answers one request with whether its body could be kept in this file.
+fn keep_one(listener: std.os.Fd, path: str, most: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Fs, skep.enter.LibcThreads } {
+    let c = skep.listen.accept(listener) catch { std.sys.IoError { .. } => return () }
+    let status = try {
+        let _ = c.ask()?
+        if c.save(path, most)? { 200u64 } else { 413u64 }
+    } catch { skep.listen.Unread { status } => status, std.sys.IoError { .. } => 500u64 }
+    c.answer(skep.hub.refused(status, ""))
 }
 
 pub fn a_request_is_read_however_it_is_sent(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
@@ -113,9 +134,47 @@ pub fn a_request_is_read_however_it_is_sent(tmp: std.r#test.TempDir) needs { std
         assert call(port, "POST /api/report", bearer("wrong"), " ".repeat(3000000)).status == "401"
         assert call(port, "POST /api/report", bearer(tower), " ".repeat(4194305)).status == "413"
     })?
+    let listener = std.sys.Net.listen(.V4 { ip: std.sys.Ipv4Addr.LOCALHOST, port: 0 }, std.sys.ListenOptions {})?
+    defer std.sys.Net.close(move listener) ?? ()
+    let port = std.sys.Net.local_port(listener)?
+    for (path, most, wanted) in [("files", 4u64, "200"), ("files", 3u64, "413"), ("missing/files", 4u64, "500")] {
+        let file = "${tmp.path()}/${path}"
+        scope {
+            let hand = fork { keep_one(listener, file, most) }
+            assert call(port, "POST /", "", "four").status == wanted
+            std.tasks.Task.join_ok(move hand)
+        }
+    }
+}
+
+fn alerts(seen: str, now: u64) -> std.Vec<skep.attention.Alert> {
+    let alerts = skep.attention.alerts(std.json.decode<std.Map<str, skep.attention.Seen>>(seen) catch { std.json.Bad { .. } => { assert false; std.Map.new() } }, now)
+    let _ = skep.attention.date(mut alerts, mut std.Map.new<str, skep.attention.Known>(), now)
+    alerts
+}
+
+/// What needs attention on `tower`, which told this at 10000.
+fn titles(report: str, now: u64) -> str {
+    let titles = std.Vec.new<str>()
+    for alert in alerts("{\"tower\":{\"at\":10000,\"report\":{${report}}}}", now) { titles.push(alert.title.clone()) }
+    std.text.join(titles, ", ")
 }
 
 pub fn what_machines_tell_is_shown(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
+    let short = "\"ram_free\":3221225472,\"ram_kept\":4294967296"
+    for (report, now, wanted) in [
+        ("\"ram_free\":5368709120,\"ram_kept\":4294967296,\"jobs\":[{\"state\":\"waiting\",\"since\":9000}],\"ended\":[{\"program\":\"cargo\",\"at\":5,\"killed\":true},{\"program\":\"cargo\",\"at\":9}]", 10000u64, ""),
+        ("\"disk_kept\":21474836480,\"disks\":[{\"folder\":\"/usr\",\"free\":2147483648,\"kept\":1073741824},{\"folder\":\"/opt\",\"free\":3221225472,\"kept\":4294967296},{\"folder\":\"/old\",\"free\":20401094656}]", 10000, "/opt is almost full on tower, /old is almost full on tower"),
+        ("${short},\"disk_kept\":21474836480,\"disks\":[{\"folder\":\"/\",\"free\":20401094656}],\"jobs\":[{\"program\":\"make\",\"state\":\"waiting\",\"since\":2000}],\"ended\":[{\"program\":\"cargo\",\"at\":5},{\"program\":\"cargo\",\"at\":9,\"killed\":true}],\"tools\":{\"Kiln\":{\"error\":\"no answer\"}}", 10000, "tower is short of memory, / is almost full on tower, Kiln fails on tower, make has waited 2h on tower, cargo was killed on tower"),
+        ("${short},\"error\":\"nvidia-smi: exit status: 9\"", 10000, "tower cannot be read"),
+        ("\"disks\":[{\"folder\":\"/data\",\"error\":\"denied\"}]", 10000, "/data cannot be read on tower"),
+        (short.clone(), 10120, "tower is short of memory"), (short, 10121, "tower stopped reporting"),
+    ] { assert titles(report, now) == wanted }
+
+    let quotas = "{\"read_at\":9990,\"value\":{\"rows\":[{\"label\":\"Codex\",\"overview\":[{\"label\":\"Weekly\",\"fraction\":1.0,\"reset\":\"2d\"},{\"fraction\":null}]}]}}"
+    let found = alerts("{\"mini\":{\"at\":10000,\"report\":{\"tools\":{\"TokenGauge\":{\"read_at\":9999}}}},\"tower\":{\"at\":10000,\"report\":{\"tools\":{\"TokenGauge\":${quotas}}}}}", 10000)
+    assert found.len() == 1 && found[0].detail == "Weekly, resets in 2d"
+
     with_hub(tmp, 1000000, 100, { port, tower, leaf =>
         let now = skep.settings.now()
         let job = "{\"pid\":7,\"program\":\"cargo\",\"folder\":\"/r\",\"state\":\"waiting\",\"since\":${now - 7200},\"why\":\"RAM\"}"
@@ -124,7 +183,7 @@ pub fn what_machines_tell_is_shown(tmp: std.r#test.TempDir) needs { std.sys.Host
         let disks = "{\"device\":\"a\",\"folder\":\"/\",\"total\":1099511627776,\"free\":1024,\"kept\":2048}, {\"device\":\"b\",\"folder\":\"/b\",\"error\":\"denied\"}, {\"device\":\"c\",\"free\":9}"
         let report = "{\"processor\":7.0,\"ram_total\":4096,\"ram_free\":1024,\"ram_kept\":2048,\"cards\":[{\"total\":3000,\"free\":2000}],\"disks\":[${disks}],\"jobs\":[${job},{\"state\":\"running\"}],\"ended\":[${ended}],\"tools\":{\"TokenGauge\":${quotas},\"Usage\":{\"read_at\":6},\"Kiln\":{\"error\":\"no docker\"}}}"
         write(tmp, "state/skep/hub/limits", "") ?? ()
-        assert call(port, "POST /api/report", bearer(tower), report).status == "500"
+        assert call(port, "POST /api/report", bearer(tower), report).status == "500" && (std.sys.Fs.exists("${tmp.path()}/state/skep/hub/seen.json") ?? false)
         std.sys.Fs.remove("${tmp.path()}/state/skep/hub/limits") ?? ()
         for _ in 0..2 { assert call(port, "POST /api/report", bearer(tower), report).body == "{\"every\":10}" }
         assert call(port, "POST /api/report", bearer(leaf), "{\"error\":\"cannot\"}").status == "200"
@@ -137,6 +196,8 @@ pub fn what_machines_tell_is_shown(tmp: std.r#test.TempDir) needs { std.sys.Host
         assert std.text.split(state, "\"title\":").len() == 9 && state.contains("\"processor\":1.0") && state.contains("\"ram\":0.75,\"vram\":0.333,\"running\":1,\"waiting\":1")
         let past = call(port, "GET /api/history?machine=tower&hours=0", cookie).body
         assert std.text.split(past, "null").len() == 60 && past.contains("\"ram\":0.75")
+        let longer = call(port, "GET /api/history?machine=tower&hours=2", cookie).body
+        assert std.text.split(longer, "null").len() == 120 && longer.ends_with("}]}")
         assert !call(port, "GET /api/history?hours=x&machine=leaf", cookie).body.contains("ram")
 
         assert !state.contains("\"Usage\"")
@@ -149,6 +210,8 @@ pub fn what_machines_tell_is_shown(tmp: std.r#test.TempDir) needs { std.sys.Host
         let own = call(port, "GET /api/setup", bearer(tower)).body
         assert own.contains("\"baseline\":\"leaf\"") && own.contains("\"tower\":{") && own.contains("\"what\":\"extra\"")
         assert call(port, "GET /api/setups", cookie).body == own
+        for name in ["tower", "leaf"] { skep.auth.remove_machine("${tmp.path()}/state/skep/hub", name) ?? () }
+        assert call(port, "GET /api/state", cookie).body.contains("\"machines\":[],\"attention\":[]")
     })?
     let missing = try { skep.hub.set_baseline("${tmp.path()}/state/skep/hub", "nobody")?; "" } catch { skep.run.Refused { why } => why, _ => "" }
     assert missing == "there is no machine named `nobody`"
@@ -193,6 +256,12 @@ fn told(sources: skep.Sources, what: str, given: str) -> str needs { std.sys.Hos
             "test" => skep.attention.send_test(sources)?,
             "serve" => skep.hub.serve(sources, given)?,
             "password" => skep.auth.set_password(folder, given)?,
+            "machines" => { let _ = skep.auth.machines(folder)? },
+            "login" => {
+                let tries = std.sync.Mutex.new(skep.auth.Tries {})
+                defer forget(move tries)
+                let _ = skep.auth.log_in(folder, tries, given)?
+            },
             "remove" => skep.auth.remove_machine(folder, given)?,
             "add" => { let _ = skep.auth.add_machine(folder, given, true)? },
             _ => assert what == "",
@@ -207,20 +276,36 @@ pub fn a_hub_knows_its_owner_and_its_machines(tmp: std.r#test.TempDir) needs { s
     let sources = host(tmp)?
     let folder = skep.hub.folder(sources)?
     assert !skep.auth.has_password(folder)? && told(sources, "password", "too short") == "a password needs 12 characters or more"
+    let tries = std.sync.Mutex.new(skep.auth.Tries {})
+    defer forget(move tries)
+    assert skep.auth.log_in(folder, tries, "")? is .Wrong
+    write(tmp, "file", "")?
+    for what in ["add", "machines", "login"] { assert told(skep.Sources { state: .Some("${tmp.path()}/file"), ..sources.clone() }, what, "tower").contains("/file") }
+    assert told(skep.Sources { state: .None, ..sources.clone() }, "", "").contains("XDG_STATE_HOME")
     let token = skep.auth.add_machine(folder, "tower", true)?
     assert token.len == 64 && skep.auth.machine(folder, token)? == .Some("tower") && skep.auth.machine(folder, "")? == .None && skep.auth.only_reports(folder, "tower")?
     assert told(sources, "add", "tower") == "tower is already known, remove it first"
-    for name in ["", "a b", "../a", "a".repeat(65)] { assert told(sources, "add", name).contains("is not a name") }
+    for name in ["", "a b", "../a", "\u{e9}", "a".repeat(65)] { assert told(sources, "add", name).contains("is not a name") }
+    assert std.text.join(skep.auth.machines(folder)?, ",") == "tower"
     skep.auth.remove_machine(folder, "tower")?
     assert skep.auth.machines(folder)?.is_empty() && !skep.auth.only_reports(folder, "tower")? && told(sources, "remove", "tower") == "tower is not known"
+    assert skep.auth.machine(folder, token)? == .None
+    write(tmp, "state/skep/hub/secrets.json", "{\"machines\":{\"tower\":\"9028ea0d15decaa35b2da21c0290af3b1a5ba0a30a591906f89b5074e209ea72\"}}")?
+    assert skep.auth.machine(folder, OWNER)? == .Some("tower")
 
+    skep.auth.set_password(folder, "another long password")?
+    let .Open { session } = skep.auth.log_in(folder, tries, "another long password")? else { assert false; return () }
+    let kept = text_of(tmp, "state/skep/hub/secrets.json")
+    assert skep.auth.is_logged_in(folder, session)? && !kept.contains(session) && !kept.contains("another")
     skep.auth.set_password(folder, OWNER)?
-    let tries = std.sync.Mutex.new(skep.auth.Tries {})
-    defer forget(move tries)
+    assert !skep.auth.is_logged_in(folder, session)?
+    for _ in 0..4 { assert skep.auth.log_in(folder, tries, "wrong")? is .Wrong }
+    assert skep.auth.log_in(folder, tries, OWNER)? is .Open { .. }
     for pause in [0u64, 0, 0, 0, 3] {
         let given = skep.auth.log_in(folder, tries, "wrong")?
         assert if given is .Paused { seconds } { seconds == pause } else { pause == 0 }
     }
+    assert skep.auth.log_in(folder, tries, OWNER)? is .Paused { .. }
     write(tmp, "state/skep/hub/secrets.json", "{")?
     let others = std.sync.Mutex.new(skep.auth.Tries {})
     defer forget(move others)
@@ -232,27 +317,32 @@ fn at_tower(at: u64, ram: f64) -> skep.history.Sample { skep.history.Sample { at
 
 pub fn thirty_days_are_kept(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { std.sys.IoError, skep.store.BadFile } {
     let folder = "${tmp.path()}/history"
+    assert skep.history.since(folder, 0, 86400)?.is_empty()
     for day in 0u64..32 { skep.history.add(folder, at_tower(day * 86400 + 5, 0.5))? }
     assert std.sys.Fs.list(folder)?.len() == 31 && !std.sys.Fs.exists("${folder}/0.jsonl")?
     write(tmp, "history/31.jsonl", "{\"at\":2678405,\"machine\":\"tower\"}\n{\"at\":26784\n{\"at\":2678407,\"machine\":\"tower\"}\n")?
-    assert skep.history.since(folder, 2592005, 2678406)?.len() == 2
+    assert skep.history.since(folder, 2592005, 2678406)?.len() == 2 && skep.history.since(folder, 2592006, 2678406)?.len() == 1
     std.sys.Fs.make_dir_all("${folder}/40.jsonl")?
-    let failed = 0u64
-    skep.history.add(folder, at_tower(3456000, 0.0)) catch { _ => failed += 1 }
-    let _ = skep.history.since(folder, 3456000, 3456001) catch { _ => { failed += 1; std.Vec.new<skep.history.Sample>() } }
-    assert failed == 2
+    write(tmp, "file", "")?
+    for (broken, at) in [(folder, 3456000u64), ("${tmp.path()}/file", 5u64)] {
+        let failed = 0u64
+        skep.history.add(broken, at_tower(at, 0.0)) catch { _ => failed += 1 }
+        let _ = skep.history.since(broken, at, at + 1) catch { _ => { failed += 1; std.Vec.new<skep.history.Sample>() } }
+        assert failed == 2
+    }
 
     let peaks = skep.history.peaks([at_tower(10, 0.2), at_tower(12, 0.7), at_tower(19, 0.1), at_tower(99, 0.3)].to_vec(), 0, 40, 4)
     assert peaks[0] is .None && peaks[2] is .None
     if peaks[1] is .Some(peak) { assert peak.ram == 0.7 && peak.at == 19 } else { assert false }
     if peaks[3] is .Some(peak) { assert peak.ram == 0.3 } else { assert false }
+    assert skep.history.sample("tower", 5, skep.report.Report {}) == at_tower(5, 0.0)
 }
 
 pub fn a_hub_is_served_until_it_is_stopped(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
     let sources = host(tmp)?
     assert told(sources, "serve", "127.0.0.1:0") == "set a password first with `skep hub password`"
     skep.auth.set_password(skep.hub.folder(sources)?, OWNER)?
-    assert told(sources, "serve", "nowhere").contains("this is not an address and a port") && told(sources, "serve", "192.0.2.1:1").starts_with("192.0.2.1:1: ")
+    assert told(sources, "serve", "nowhere").starts_with("nowhere: this is not an address and a port") && told(sources, "serve", "192.0.2.1:1").starts_with("192.0.2.1:1: ")
     write(tmp, "config.toml", "[hub]\nnotify = 1\n")?
     provide { std.sys.Stdio.Capture } {
         scope {
@@ -261,10 +351,115 @@ pub fn a_hub_is_served_until_it_is_stopped(tmp: std.r#test.TempDir) needs { std.
             for _ in 0..1000 { if !said.contains("config.toml") { std.sys.Clock.sleep(std.time.Duration { ns: 10000000 }); said = std.sys.Stdio.CaptureControl.stderr_text() ?? "" } }
             assert said.starts_with("skep: the hub listens on http://127.0.0.1:") && said.contains("config.toml")
             let port = std.num.parse_u64(std.text.split(std.text.lines(said)[0], ":")[3]) ?? 0
-            let _ = logged_in(port.to_u16())
+            let happened = call(port.to_u16(), "GET /api/activity", logged_in(port.to_u16())).body
+            assert happened.contains("\"title\":\"The hub started\"") && happened.contains("\"detail\":\"skep ${skep.cli.version()}\"")
             std.tasks.scope_token().cancel()
             wake(port.to_u16(), 64)
             std.tasks.Task.join_ok(move hub)
         }
     }
+}
+
+fn joined(sources: skep.Sources, url: str, token: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
+    provide { RoomyDisks } { try { skep.agent.join(sources, url, token)?; "" } catch { skep.agent.Unlinked { why } => why } }
+}
+
+fn titles_in(state: str) -> str {
+    let titles = std.Vec.new<str>()
+    let parts = std.text.split(state, "\"title\":\"")
+    for index in 1..parts.len() { titles.push(std.text.split(parts[index], "\"")[0].clone()) }
+    std.text.join(titles, ", ")
+}
+
+/// Waits up to ten seconds until skep says this.
+fn says(wanted: str) -> bool needs { std.sys.Clock, std.sys.Stdio.CaptureControl } {
+    for _ in 0..1000 {
+        if (std.sys.Stdio.CaptureControl.stderr_text() ?? "").contains(wanted) { return true }
+        std.sys.Clock.sleep(std.time.Duration { ns: 10000000 })
+    }
+    false
+}
+
+const GAUGES: str = r#"echo '{"rows": [{"label": "Codex", "provider": "Codex", "overview": [{"label": "Weekly", "fraction": 1.0, "value": "100%", "reset": "2d"}, {"label": "Session", "fraction": 0.5, "value": "50%", "reset": "1h"}],
+"cost": {"today_usd": 2, "monthly_models": null, "weekly_history": [{"date": "2026-01-02", "tokens": 9, "usd": 2.5, "by_model": [{"model": "gpt", "tokens": 9, "usd": 2.5}], "by_device": [{"label": "tower", "deviceId": "secret-id", "tokens": 9, "usd": 2.5}]}]},
+"history": {"series": [{"id": "90d", "total_usd": "$2", "points": [{"key": "2026-01-02", "fraction": 1.0, "usd": "$2", "tokens": "9"}]}]}}], "errors": [{"provider": "x", "display": "not signed in", "raw": "secret-id"}]}'"#;
+
+pub fn a_machine_reports_until_the_hub_refuses_it(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
+    let scripted = skep.Sources { poll: 20000000, ..host(tmp)? }
+    let sources = skep.Sources { curl: "curl", ..scripted.clone() }
+    let now = skep.settings.now()
+    script(tmp, "bin/remuda", "echo '{\"store\":\"/x\",\"credentials\":[{\"provider\":\"claude\",\"name\":\"work\",\"email\":\"me@example.com\",\"accountId\":\"secret-id\",\"active\":true}]}'")?
+    script(tmp, "bin/tokengauge", GAUGES)?
+    script(tmp, "bin/kiln", "echo no docker >&2; exit 3")?
+    queued(tmp, "[{\"pid\":${std.sys.Process.pid()},\"started\":7,\"ram\":99999999999,\"vram\":0,\"running\":false,\"since\":${now - 7200},\"program\":\"cargo\",\"folder\":\"/repo\"}]")?
+    write(tmp, "state/skep/sizes.json", "[{\"program\":\"make\",\"project\":\"/repo\",\"command\":7,\"runs\":[{\"asked\":5,\"peak\":5,\"seconds\":3,\"ended\":${now - 60},\"killed\":true}]}]")?
+    write(tmp, "cgroup/search.service/cgroup.procs", "900\n")?
+    write(tmp, "cgroup/search.service/memory.stat", "anon 3221225472\nshmem 0\n")?
+    write(tmp, "proc/900/comm", "search\n")?
+    skep.settings.reserve(sources, .Some(skep.settings.Reservation { until: now + 7200, ram: skep.Bytes.gib(8), vram: skep.Bytes { count: 0 }, cpus: 0 }))?
+    assert skep_says(sources, "agent --once").contains("skep join")
+    let folder = skep.hub.folder(sources)?
+    skep.auth.set_password(folder, OWNER)?
+    let tower = skep.auth.add_machine(folder, "tower", false)?
+    let leaf = skep.auth.add_machine(folder, "leaf", true)?
+    provide { RoomyDisks, WholeFiles, std.sys.Stdio.Capture } {
+        scope {
+            let hub = fork { skep.hub.serve(sources, "127.0.0.1:0") catch { _ => () } }
+            assert says("skep: the hub listens on ")
+            let said = std.text.lines(std.sys.Stdio.CaptureControl.stderr_text() ?? "")[0].clone()
+            let port = (std.num.parse_u64(std.text.split(said, ":")[3]) ?? 0).to_u16()
+            let url = "http://127.0.0.1:${port}"
+            assert joined(sources, url, "wrong").ends_with(": this token is not known") && joined(sources, "file:///etc/passwd", tower).contains("is not an address")
+            assert joined(sources, "${url}/", tower) == ""
+            let cookie = logged_in(port)
+            let state = call(port, "GET /api/state", cookie).body
+            for part in [
+                "\"error\":null,\"threads\":8", "\"ram_free\":12884901888", "\"cards\":[{\"name\":\"Card\"", "\"folder\":\"/\",\"total\"", "\"kept\":10737418240", "\"held\":[{\"name\":\"search\"", "\"ram\":8589934592",
+                "\"folder\":\"/repo\",\"state\":\"waiting\"", "\"killed\":true", "\"ram\":0.813", "\"name\":\"work\"", "\"label\":\"Codex\"",
+            ] { assert state.contains(part) }
+            assert titles_in(state) == "Kiln fails on tower, Codex has no quota left, make was killed on tower, cargo has waited 2h on tower"
+            let usage = call(port, "GET /api/usage", cookie).body
+            for part in ["\"by_model\":[{\"model\":\"gpt\"", "\"by_device\":[{\"label\":\"tower\"", "\"points\":[{\"key\":\"2026-01-02\",\"fraction\":1.0,\"usd\":\"$$2\""] { assert usage.contains(part) }
+            assert std.text.split(usage, "\"window\":").len() == 3 && std.text.split(usage, "\"window\":\"Weekly\"")[1].contains("\"used\":1.0}")
+            for private in ["secret-id", "me@example.com"] { assert !state.contains(private) && !usage.contains(private) }
+
+            script(tmp, "bin/remuda", "[ $$1 = log ] && echo '[{\"at\":7000,\"provider\":\"claude\",\"name\":\"work\",\"by\":\"cli\",\"ok\":true,\"message\":\"switched to work me@example.com\"}]' || echo oops") ?? ()
+            std.sys.Fs.remove("${tmp.path()}/bin/kiln") ?? ()
+            assert joined(sources, url, tower) == ""
+            let changed = call(port, "GET /api/state", cookie).body
+            assert changed.contains("\"error\":\"cannot read it: ") && titles_in(changed).starts_with("Remuda fails on tower, Codex") && !titles_in(changed).contains("Kiln")
+
+            let agent = fork { skep.agent.keep_reporting(sources) catch { _ => () } }
+            assert says("skep: reporting to the hub\n")
+            for _ in 0..500 {
+                if state.contains("\"storage\":{\"read_at\":") { break }
+                std.sys.Clock.sleep(std.time.Duration { ns: 20000000 })
+                state = call(port, "GET /api/state", cookie).body
+            }
+            assert state.contains("\"storage\":{\"read_at\":")
+            let answer = ""
+            for _ in 0..200 {
+                if answer.contains("switched to work") { break }
+                let id = std.text.split(call(port, "POST /api/ask", cookie, "{\"log\":{\"most\":5}}").body, "\"")[3].clone()
+                for _ in 0..50 {
+                    answer = call(port, "GET /api/ask?id=${id}", cookie).body
+                    if !answer.contains("\"tower\":null") { break }
+                    std.sys.Clock.sleep(std.time.Duration { ns: 20000000 })
+                }
+            }
+            assert answer.contains("\"text\":\"switched to work\"") && !answer.contains("me@example.com")
+            skep.auth.remove_machine(folder, "tower") ?? ()
+            assert says(": this token is not known\n")
+            std.sys.Fs.remove("${tmp.path()}/state/skep/link.json") ?? ()
+            std.sys.Fs.make_dir_all("${tmp.path()}/state/skep/link.json") ?? ()
+            assert joined(sources, url, leaf).ends_with(": Is a directory")
+            std.tasks.scope_token().cancel()
+            wake(port, 64)
+            std.tasks.Task.join_ok(move agent)
+            std.tasks.Task.join_ok(move hub)
+        }
+    }
+    script(tmp, "bin/curl", "cat > \"$$0.sent\"")?
+    write(tmp, "config.toml", "[hub]\nnotify_url = \"https://example.com/topic\"\n")?
+    assert skep_says(scripted, "hub notify") == "sent"
 }

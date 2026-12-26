@@ -80,13 +80,26 @@ pub fn a_hub_that_cannot_keep_a_job_says_so(tmp: std.r#test.TempDir) needs { std
             assert answer.status == "500" && answer.body.contains("error")
         }
     })?
+    assert std.text.split(text_of(tmp, "hub.log"), ": ${folder}/jobs").len() == 7
+    let jobs = skep.hub_jobs.open(folder, 1)
+    defer skep.hub_jobs.Jobs.close(move jobs)
+    std.sys.Fs.remove("${folder}/jobs")?
+    std.sys.Fs.make_dir_all("${folder}/jobs/7")?
+    for (mode, is_refused) in [("555", true), ("755", false)] {
+        let command = std.sys.command("chmod")
+        std.sys.arg(mut command, mode)
+        std.sys.arg(mut command, "${folder}/jobs")
+        assert std.sys.Process.run_status(command)?.status is .Code { code: 0 }
+        let unusable = try { jobs.forget_all()?; "" } catch { skep.store.BadFile.Unusable { path, .. } => path }
+        assert unusable.contains("/jobs") == is_refused && std.sys.Fs.exists("${folder}/jobs")? == is_refused
+    }
 }
 
 /// The choice between `large` and `small`, whose report has this text in place of another.
 fn choice(on: str, asked: str, known: str, changed: str) -> str {
     let order = "{\"on\":\"${on}\",\"snapshot\":{\"project\":\"example.com/me/app\"}${asked}}"
-    let small = WORKER.replace("21474836480", "8589934592").replace(known, changed)
-    let seen = "{\"large\":{\"at\":1000,\"report\":${WORKER}},\"small\":{\"at\":1000,\"report\":${small}}}"
+    let small = "{\"at\":1000,\"report\":${WORKER.replace("21474836480", "8589934592")}}".replace(known, changed)
+    let seen = "{\"large\":{\"at\":1000,\"report\":${WORKER}},\"small\":${small}}"
     try { skep.hub_jobs.choose(std.json.decode<skep.orders.Order>(order)?, std.json.decode<std.Map<str, skep.attention.Seen>>(seen)?, 1010)? } catch { skep.run.Refused { why } => why, std.json.Bad { .. } => "not json" }
 }
 
@@ -103,6 +116,7 @@ pub fn the_machine_with_the_most_room_is_chosen() {
         ("small", TWO, "\"takes\"", "\"other\"", "small takes no jobs"), ("small", TWO, FREE, "\"error\":\"no meminfo\"", "small fails to read itself: no meminfo"),
         ("small", TWO, PROJECTS, "${PROJECTS},\"ram\":1073741824", "small gives a job 1 GiB of RAM at most"),
         ("any", ",\"cpus\":9", "-", "", "large gives a job 8 processor threads at most, small gives a job 8 processor threads at most"),
+        ("small", TWO, "\"at\":1000", "\"at\":900", "small stopped reporting"),
         ("other", TWO, "-", "", "the hub knows no machine named other"),
     ] { assert choice(on, asked, known, changed) == wanted }
 }

@@ -30,6 +30,9 @@ pub fn the_output_comes_in_whole_frames() {
     let .Some(second) = skep.orders.next_frame(all, mut at) else { assert false; return () }
     assert second.kind == 2 && second.bytes.len() == 0 && at == 14
     assert skep.orders.next_frame(all, mut at) is .None && at == 14
+    all.push_bytes(half.view_range(6, half.len()))
+    let .Some(third) = skep.orders.next_frame(all, mut at) else { assert false; return () }
+    assert third.kind == 3 && std.text.from_utf8_lossy(third.bytes.view_of()) == "{}" && at == all.len()
     let short = std.bytes.Bytes.new()
     short.push_byte(1)
     assert skep.orders.next_frame(short, mut 0u64) is .None
