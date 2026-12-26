@@ -15,9 +15,13 @@ class Router {
     const link = event.target instanceof Element ? event.target.closest("a") : null;
     if (!link || link.target || link.origin !== location.origin) return;
     event.preventDefault();
-    if (link.pathname === this.path) return;
-    history.pushState(null, "", link.pathname);
-    this.path = link.pathname;
+    this.open(link.pathname);
+  }
+
+  open(path: string) {
+    if (path === this.path) return;
+    history.pushState(null, "", path);
+    this.path = path;
     scrollTo(0, 0);
   }
 }

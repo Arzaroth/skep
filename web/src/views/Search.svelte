@@ -11,11 +11,6 @@
   const replies = $derived(Object.entries(finder.replies ?? {}));
   const found = $derived(sessions(finder.replies ?? {}));
   const spaces = $derived([...new Set(replies.flatMap(([, reply]) => reply?.value?.spaces ?? []))]);
-
-  function submit(event: SubmitEvent) {
-    event.preventDefault();
-    finder.find();
-  }
 </script>
 
 <Head title="Search">
@@ -28,16 +23,6 @@
     />
   {/if}
 </Head>
-
-<form class="find" role="search" onsubmit={submit}>
-  <input
-    type="search"
-    aria-label="What was said to an agent"
-    placeholder={'Words said to an agent, or "a phrase"'}
-    bind:value={finder.text}
-  />
-  <button disabled={!finder.text.trim()}>Search</button>
-</form>
 
 {#if finder.problem}<p class="error" role="status">{finder.problem}</p>{/if}
 {#if finder.replies}

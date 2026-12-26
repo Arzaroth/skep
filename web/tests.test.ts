@@ -6,12 +6,12 @@ import { fileURLToPath } from "node:url";
 import { compileModule } from "svelte/compiler";
 
 import { rows } from "./src/lib/agents.ts";
-import { ceiling, highest, trace } from "./src/lib/chart.ts";
+import { ceiling, ends, highest, trace } from "./src/lib/chart.ts";
 import { cellSize, hexagon, KEY, parts, places, share, short, size, span } from "./src/lib/comb.ts";
 import * as fleet from "./src/lib/fleet.ts";
 import { courseOf, forecast, sampled } from "./src/lib/limits.ts";
 import { GLYPHS, looks, TINTS } from "./src/lib/look.ts";
-import { GROUPS, machinePath, PAGES, read } from "./src/lib/route.ts";
+import { machinePath, pagePath, PAGES, read, sectionOf, SECTIONS, type Page } from "./src/lib/route.ts";
 import { services } from "./src/lib/services.ts";
 import { problems, quotas, readings } from "./src/lib/tools.ts";
 import * as usage from "./src/lib/usage.ts";
@@ -105,16 +105,25 @@ test("figures are short", () => {
 });
 
 test("every address opens its own view", () => {
-  assert.deepEqual(read("/"), { view: "overview" });
+  assert.deepEqual(read("/"), { view: "machines" });
   assert.deepEqual(read("/setups"), { view: "agents" });
   for (const page of Object.keys(PAGES)) assert.deepEqual(read(`/${page}`), { view: page });
-  assert.deepEqual(GROUPS.flat().sort(), Object.keys(PAGES).sort());
+  for (const page of Object.keys(PAGES) as Page[]) assert.deepEqual(read(pagePath(page)), { view: page });
   for (const name of ["forge", "a b", "50%", "a/b", "é"]) {
     assert.deepEqual(read(machinePath(name)), { view: "machine", name });
   }
   for (const path of ["/nothing", "/toString", "/machines/", "/machines/a/b", "/machines/%", "/quotas/a"]) {
     assert.deepEqual(read(path), { view: "nowhere" }, path);
   }
+});
+
+test("every page but the search is in one part of the menu", () => {
+  const listed = SECTIONS.flatMap(({ pages }) => pages);
+  assert.deepEqual([...listed, "search"].sort(), Object.keys(PAGES).sort());
+  assert.equal(sectionOf("machine")?.name, "Machines");
+  assert.equal(sectionOf("tokens")?.name, "Usage");
+  assert.equal(sectionOf("search"), undefined);
+  assert.equal(sectionOf("nowhere"), undefined);
 });
 
 const built = (own: object = {}) => ({
@@ -331,6 +340,14 @@ test("full days are compared with the full days before them", () => {
   const all = usage.accounts(reported({ forge: [account("Codex", ["1K", "1K", "2K", "1K", "9K"])] }));
   assert.equal(usage.change(all, 2, "tokens"), 0.5);
   assert.equal(usage.change(all, 3, "tokens"), null);
+});
+
+test("the signs at the end of the lines of a chart keep apart and inside it", () => {
+  const line = (name: string, ...values: (number | null)[]) => ({ name, look: "", values });
+  const at = (...lines: ReturnType<typeof line>[]) => ends(lines, 0.1).map(({ name, at }) => [name, Number(at.toFixed(2))]);
+  assert.deepEqual(at(line("a", 0.2, 0.5), line("b", 0.9, null), line("c", null)), [["b", 0.1], ["a", 0.5]]);
+  assert.deepEqual(at(line("a", 0.5), line("b", 0.52)), [["b", 0.48], ["a", 0.58]]);
+  assert.deepEqual(at(line("a", 0), line("b", 0.01), line("c", 0.02)), [["c", 0.8], ["b", 0.9], ["a", 1]]);
 });
 
 test("the top of a chart is a round figure above the highest one", () => {

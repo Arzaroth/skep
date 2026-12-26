@@ -2,27 +2,34 @@ export const PAGES = {
   machines: "Machines",
   jobs: "Jobs",
   storage: "Storage",
-  tokens: "Tokens",
   quotas: "Quotas",
-  models: "Models",
+  tokens: "Tokens",
   agents: "Agents",
-  search: "Search",
-  activity: "Activity",
+  models: "Models",
   router: "Router",
-  maintenance: "Maintenance",
+  maintenance: "Versions",
+  activity: "Activity",
+  search: "Search",
 } as const;
 export type Page = keyof typeof PAGES;
-export const GROUPS: Page[][] = [["machines", "jobs", "storage"], ["tokens", "quotas", "models", "agents"], ["search", "activity", "router", "maintenance"]];
 
-export type Route = { view: "overview" | "nowhere" | Page } | { view: "machine"; name: string };
+export const SECTIONS: { name: string; pages: [Page, ...Page[]] }[] = [
+  { name: "Machines", pages: ["machines"] },
+  { name: "Jobs", pages: ["jobs"] },
+  { name: "Storage", pages: ["storage"] },
+  { name: "Usage", pages: ["quotas", "tokens"] },
+  { name: "Tools", pages: ["agents", "models", "router", "maintenance"] },
+  { name: "Activity", pages: ["activity"] },
+];
 
-const MOVED: Record<string, Page> = { setups: "agents" };
+export type Route = { view: "nowhere" | Page } | { view: "machine"; name: string };
+
+const MOVED: Record<string, Page> = { "": "machines", setups: "agents" };
 
 const isPage = (text: string): text is Page => Object.hasOwn(PAGES, text);
 
 export function read(path: string): Route {
   const [first = "", second, ...rest] = path.split("/").slice(1);
-  if (first === "" && second === undefined) return { view: "overview" };
   if (first === "machines" && second && rest.length === 0) {
     try {
       return { view: "machine", name: decodeURIComponent(second) };
@@ -36,3 +43,6 @@ export function read(path: string): Route {
 }
 
 export const machinePath = (name: string) => `/machines/${encodeURIComponent(name)}`;
+export const pagePath = (page: Page) => (page === "machines" ? "/" : `/${page}`);
+export const sectionOf = (view: Route["view"]) =>
+  SECTIONS.find(({ pages }) => pages.some((page) => page === (view === "machine" ? "machines" : view)));

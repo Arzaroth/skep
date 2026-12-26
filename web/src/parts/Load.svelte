@@ -24,6 +24,7 @@
   const lines = $derived(
     known.map(({ name, history }) => ({
       name,
+      isMachine: true,
       look: `tint-${hub.looks.get(name)?.tint ?? 1}`,
       values: history.points.map((point) => point?.[series] ?? null),
     })),

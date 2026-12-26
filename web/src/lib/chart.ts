@@ -1,6 +1,7 @@
 export interface Line {
   name: string;
   look: string;
+  isMachine?: boolean;
   values: (number | null)[];
 }
 
@@ -32,4 +33,22 @@ export function ceiling(value: number): number {
 export function highest(values: (number | null)[]): number | null {
   const known = values.filter((value) => value !== null);
   return known.length ? Math.max(...known) : null;
+}
+
+export function ends(lines: Line[], gap: number): { name: string; at: number }[] {
+  const known = lines
+    .flatMap(({ name, values }) => {
+      const last = values.findLast((value) => value !== null);
+      return last == null ? [] : [{ name, at: 1 - last }];
+    })
+    .sort((a, b) => a.at - b.at);
+  known.forEach((end, index) => {
+    if (index) end.at = Math.max(end.at, known[index - 1]!.at + gap);
+  });
+  let most = 1;
+  for (const end of known.toReversed()) {
+    end.at = Math.min(end.at, most);
+    most = end.at - gap;
+  }
+  return known;
 }
