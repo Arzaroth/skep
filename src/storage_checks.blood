@@ -81,7 +81,7 @@ pub fn a_folder_that_cannot_be_searched_is_an_error(tmp: std.r#test.TempDir) nee
 /// A file takes its blocks and not its length, once however many names it has.
 pub fn a_file_counts_once_for_what_it_takes_on_the_disk(tmp: std.r#test.TempDir) needs { std.sys.Host, std.os.Libc } fails { std.sys.IoError } {
     fill(tmp, "a")?
-    script(tmp, "links", "cd ${tmp.path()}; ln a/large a/again; ln a/large b; ln -s large a/link; truncate -s 1G a/hollow; mkdir a/inside; du -s --block-size=1 a | cut -f1 > size")?
+    script(tmp, "links", "cd ${tmp.path()}; ln a/large a/again; ln a/large b; ln -s large a/link; dd if=/dev/null of=a/hollow bs=1 seek=1073741824 2>/dev/null; mkdir a/inside; echo $$(($$(BLOCKSIZE=512 du -s a | cut -f1) * 512)) > size")?
     let _ = std.sys.Process.run_status(std.sys.command("${tmp.path()}/links"))?
     let expected = std.text.trim(std.sys.Fs.read_text("${tmp.path()}/size") ?? "").clone()
     provide { skep.storage.Files.Live } {

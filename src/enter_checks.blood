@@ -51,13 +51,15 @@ pub fn a_job_leaves_the_size_it_reached_for_the_next_one(tmp: std.r#test.TempDir
 
 pub fn a_job_that_cannot_be_watched_still_runs(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads } fails { std.sys.IoError, std.Malformed, skep.store.BadFile } {
     let sources = host(tmp)?
-    for (program, told) in [("/bin/true", ""), ("/bin/false", "skep: cannot watch this job, its size will not be recorded\n"), ("/nonexistent/skep", "skep: cannot watch this job, its size will not be recorded\n")] {
+    for (program, told) in [("/usr/bin/true", ""), ("/usr/bin/false", "skep: cannot watch this job, its size will not be recorded\n"), ("/nonexistent/skep", "skep: cannot watch this job, its size will not be recorded\n")] {
         provide { std.sys.Stdio.Capture } {
             let next = skep.enter.enter(skep.Sources { program: program.clone(), ..sources.clone() }, std.Vec.new(), ["make", "all"].to_vec())
             assert std.text.join(next.words, " ") == "make all"
             assert std.sys.Stdio.CaptureControl.stderr_text()? == told
         }
     }
+    // A Mac cannot hold a job to some threads.
+    if on_mac() { return () }
     provide { std.sys.Stdio.Capture } {
         let mine = skep.machine.threads(skep.Sources { processes: "/proc" })?
         let _ = skep.enter.enter(skep.Sources { program: "/bin/true", ..sources.clone() }, mine, ["make"].to_vec())
@@ -75,7 +77,8 @@ fn refused(sources: skep.Sources, pid: u32) -> str needs { std.sys.Host } {
 }
 
 pub fn a_watched_job_names_its_watcher(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.run.Refused, skep.store.BadFile } {
-    let sources = skep.Sources { processes: "/proc", program: "/bin/sleep", ..host(tmp)? }
+    let tools: Option<str> = if on_mac() { .Some(skep.mac.TOOLS) } else { .None }
+    let sources = skep.Sources { mac: tools, processes: "/proc", program: "/bin/sleep", ..host(tmp)? }
     let me = std.sys.Process.pid()
     assert refused(sources, 4194305) == "cannot read when the job started"
     assert refused(sources, me) == "the job is not in the queue"

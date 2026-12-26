@@ -4,7 +4,7 @@ const NEW: str = "7aa7a5359173d05b63cfd682e3c38487f3cb4f7f1d60659fe59fab1505977d
 
 /// A made-up place of releases that offers this version, with this checksum.
 fn publishes(tmp: std.r#test.TempDir, version: str, sum: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
-    script(tmp, "bin/curl", "case $$* in *latest) echo '{\"tag_name\":\"v${version}\"}' ;; */v${version}/SHA256SUMS) printf '%s\\n' '${sum}  skep-linux-x86_64' '${sum}  skep-linux-aarch64' ;;\n*/v${version}/skep-linux-*) for file; do :; done; echo new > \"$$file\" ;; *) exit 22 ;; esac")?
+    script(tmp, "bin/curl", "case $$* in *latest) echo '{\"tag_name\":\"v${version}\"}' ;; */v${version}/SHA256SUMS) printf '%s\\n' '${sum}  skep-linux-x86_64' '${sum}  skep-linux-aarch64' '${sum}  skep-macos-aarch64' ;;\n*/v${version}/skep-*) for file; do :; done; echo new > \"$$file\" ;; *) exit 22 ;; esac")?
 }
 
 fn renewed(sources: skep.Sources, is_wanted: bool) -> str needs { std.sys.Host, skep.enter.LibcThreads } {
@@ -29,7 +29,7 @@ pub fn an_update_replaces_the_program_only_with_what_was_published(tmp: std.r#te
     publishes(tmp, "next", NEW)?
     assert renewed(sources, true) == "cannot read version `next`"
     script(tmp, "bin/curl", "echo '{\"tag_name\":\"v99.0.0\"}'")?
-    assert renewed(sources, true).starts_with("version 99.0.0 has no skep-linux-")
+    assert renewed(sources, true).starts_with("version 99.0.0 has no skep-${if on_mac() { "macos" } else { "linux" }}-")
     script(tmp, "bin/curl", "echo offline >&2; exit 6")?
     assert renewed(sources, true).ends_with("exit status: 6 offline")
     std.sys.Fs.remove("${tmp.path()}/bin/curl")?
