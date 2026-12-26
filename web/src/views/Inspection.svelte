@@ -1,14 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Asking } from "../lib/asking.svelte.ts";
-  import { stateOf } from "../lib/fleet.ts";
+  import { count, stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
-  import { hasInventory, packages, proxyPage, tools, type Inspection } from "../lib/inspect.ts";
+  import { packages, proxyPage, tools, type Inspection } from "../lib/inspect.ts";
   import type { Machine } from "../lib/types.ts";
   import Ago from "../parts/Ago.svelte";
   import Head from "../parts/Head.svelte";
   import Name from "../parts/Name.svelte";
-  import Stat from "../parts/Stat.svelte";
+  import Unread from "../parts/Unread.svelte";
 
   let { machines, view }: { machines: Machine[]; view: "router" | "maintenance" } = $props();
   const router = $derived(view === "router");
@@ -27,6 +27,7 @@
   }));
   const read = $derived(rows.flatMap(({ value }) => value ? [value] : []));
   const installed = $derived(read.filter((one) => one.installed));
+  const up = $derived(installed.filter((one) => one.service === "ok").length);
   const enabled = $derived(installed.filter((one) => one.proxy?.enabled));
   const versions = $derived(tools.filter((tool) => new Set(read.map((one) => one.tools?.[tool]).filter((v) => v && /^\d/.test(v))).size > 1));
 
@@ -41,30 +42,25 @@
   });
 </script>
 
-<Head title={router ? "Router" : "Maintenance"}>
+<Head title={router ? "Router" : "Versions"}>
   <button disabled={check.isAsking} onclick={refresh}>{check.isAsking ? "Reading…" : "Read again"}</button>
-  {#if started}<span class="none">Requested <Ago at={started} /></span>{/if}
+  {#snippet says()}
+    {#if machines.length}
+      <b>{read.length}</b> of {count(machines.length, "machine")} answered{#if router}. Remuda is installed on <b>{installed.length}</b> and up on <b>{up}</b>. Its proxy is on for <b>{enabled.length}</b>{#if enabled.some((one) => one.proxy?.lan)}, open to the LAN on <b>{enabled.filter((one) => one.proxy?.lan).length}</b>{/if}.{:else}.
+        {#if versions.length}<strong class="warn">{versions.join(", ")} {versions.length === 1 ? "differs" : "differ"} between machines.</strong>{:else if read.length > 1}The known versions are the same everywhere.{/if}
+      {/if}
+      {#if started}<span class="none">Asked <Ago at={started} />.</span>{/if}
+    {/if}
+  {/snippet}
 </Head>
 {#if check.problem}<p class="error" role="status">{check.problem}</p>{/if}
 {#if !machines.length}
-  <p class="none">No machine is linked yet.</p>
+  <Unread isLinked={false} />
 {:else}
-  <div class="strip">
-    <Stat label="Replies" value={String(read.length)} of="/ {machines.length}" note="machines read" />
-    {#if router}
-      <Stat label="Remuda" value={String(installed.length)} note="installed" />
-      <Stat label="Proxy enabled" value={String(enabled.length)} note="in settings" />
-      <Stat label="LAN access" value={String(enabled.filter((one) => one.proxy?.lan).length)} note="configured" />
-    {:else}
-      <Stat label="Tools" value={String(tools.length)} note="checked per machine" />
-      <Stat label="Version differences" value={String(versions.length)} note={versions.join(", ") || "among known versions"} />
-      <Stat label="Inventories" value={String(read.filter(hasInventory).length)} note="package lists read" />
-    {/if}
-  </div>
-  <section class="block">
+  <section>
     <div class="over"><h2>{router ? "Proxy settings" : "Installed versions"}</h2></div>
     <div class="scroll">
-      <table class="cards">
+      <table class="rows checks">
         <thead><tr>
           <th>Machine</th>
           {#each router ? ["Remuda service", "Proxy", "Port", "Access"] : tools as label}
@@ -78,7 +74,7 @@
               {#if !value || (router && !value.installed)}
                 <td colspan="4" class="wide none">{error || "Remuda is not installed"}</td>
               {:else if router}
-                <td data-label="Remuda service"><span class="dot {value.service === 'ok' ? 'good' : 'absent'}">{value.service ?? "Unknown"}</span></td>
+                <td data-label="Remuda service"><span class="dot {value.service === 'ok' ? 'good' : 'absent'}">{value.service === "ok" ? "up" : (value.service ?? "unknown")}</span></td>
                 <td data-label="Proxy">{value.proxy?.enabled ? "Enabled" : "Off"}</td>
                 <td data-label="Port">{value.proxy?.port ?? "Default"}</td>
                 <td data-label="Access">{value.proxy?.lan ? "LAN" : "Local only"}</td>
@@ -95,8 +91,8 @@
   </section>
   {#if router && installed.length}
     <section class="block">
-      <h2>Active logins</h2>
-      <p class="none">Service checks come from Remuda doctor. Open the machine’s Remuda page to manage its proxy, routes and keys.</p>
+      <div class="over"><h2>Logins and proxy pages</h2></div>
+      <p class="none">The logins Remuda uses now. To open the proxy, routes and keys of a machine, enter the address of its Remuda page. The address stays in this page.</p>
       {#each rows as { name, value, accounts } (name)}
         {#if value?.installed}
           {const url = $derived(proxyPage(addresses[name] ?? ""))}
@@ -104,7 +100,7 @@
             <Name {name} />
             <div>
               {#each accounts?.value?.credentials.filter((one) => one.active) ?? [] as login}
-                <p>{login.provider} · <strong>{login.label || login.name}</strong></p>
+                <p>{login.provider} <strong>{login.label || login.name}</strong></p>
               {:else}
                 <p class="none">{accounts?.error || (accounts?.value ? "No active login" : "No login report")}</p>
               {/each}
@@ -112,7 +108,7 @@
             <div class="endpoint">
               <input type="url" autocomplete="off" aria-label="Remuda address for {name}" placeholder="https://remuda.example.org" bind:value={addresses[name]} />
               {#if url}
-                <a href={url} target="_blank" rel="noopener noreferrer">Open API proxy ↗</a>
+                <a href={url} target="_blank" rel="noopener noreferrer">Open its API proxy</a>
               {:else if addresses[name]}
                 <small>Use an HTTPS origin or a local HTTP address without credentials or a path.</small>
               {/if}
@@ -133,8 +129,8 @@
               <span class="error">{value.error}</span>
             {:else}
               <span class="none">
-                {value.manager} · {value.count} installed
-                {#if (value.count ?? 0) > (value.packages?.length ?? 0)}<br />Only the first 5,000 packages were sent.{/if}
+                {value.manager}, {value.count} installed
+                {#if (value.count ?? 0) > (value.packages?.length ?? 0)}<br />Only the first {value.packages?.length ?? 0} were sent.{/if}
               </span>
               <details open={!!filter.trim()}>
                 <summary>{matches.length} {filter.trim() ? "matches" : "packages"}</summary>

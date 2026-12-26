@@ -14,7 +14,6 @@
   import Choice from "../parts/Choice.svelte";
   import Head from "../parts/Head.svelte";
   import Ranks from "../parts/Ranks.svelte";
-  import Stat from "../parts/Stat.svelte";
 
   let { machines }: { machines: Machine[] } = $props();
 
@@ -71,6 +70,13 @@
 <Head title="Tokens">
   <Choice label="Range" options={Object.entries(RANGES) as [Range, string][]} bind:value={range} />
   <Choice label="Measure" options={[["tokens", "Tokens"], ["usd", "Cost"]] as const} bind:value={of} />
+  {#snippet says()}
+    {#if all.length}
+      <b>{tokens(sum.tokens)}</b> tokens in the last {RANGES[range]}, <b>{dollars(sum.usd)}</b> at API prices{#if more !== null}{" "}({compared(more)} than the {days} days before){/if}.
+      <b>{show(today[of])}</b> so far today.
+      {#if busiest}Most {range === "12m" ? "in" : "on"} {date(busiest.key)}: <b>{show(total([busiest])[of])}</b>.{/if}
+    {/if}
+  {/snippet}
 </Head>
 
 {#if !hub.usage}
@@ -78,19 +84,7 @@
 {:else if all.length === 0}
   <p class="none">No machine has reported token use yet. It comes from TokenGauge, on machines with skep 0.6.0 or newer.</p>
 {:else}
-  <div class="strip">
-    <Stat label="Tokens" value={tokens(sum.tokens)} note="in the last {RANGES[range]}" />
-    <Stat label="Cost" value={dollars(sum.usd)} note="at the price of the API" />
-    <Stat label="Today" value={show(today[of])} note="so far, {of === 'usd' ? tokens(today.tokens) : dollars(today.usd)}" />
-    {#if busiest}
-      <Stat label={range === "12m" ? "Busiest month" : "Busiest day"} value={show(total([busiest])[of])} note={date(busiest.key)} />
-    {/if}
-    {#if more !== null}
-      <Stat label="Compared" value={compared(more)} note="last {days} full days against the {days} before" />
-    {/if}
-  </div>
-
-  <section class="block">
+  <section>
     <div class="over">
       <h2>{range === "12m" ? "By month" : "By day"}</h2>
       {#if range === "7d"}
@@ -109,7 +103,9 @@
     <Ranks title="Machines" when={range === "7d" ? "last 7 days" : "this month"} parts={recent("machine")} look={lookIn("machine")} isMachines {of} {show} />
     <Ranks title="Accounts" when="last {RANGES[range]}" parts={together(whole)} look={lookIn("account")} {of} {show} />
   </div>
-  {#if read.length}<p class="none more">Read by TokenGauge <Ago at={Math.max(...read)} />.</p>{/if}
-  {#if hub.usageLost}<p class="none">Newer figures can't be read: {hub.usageLost}</p>{/if}
+  <div class="notes">
+    {#if read.length}<p>Read by TokenGauge <Ago at={Math.max(...read)} />.</p>{/if}
+    {#if hub.usageLost}<p>Newer figures can't be read: {hub.usageLost}</p>{/if}
+  </div>
 {/if}
 {#each problems("TokenGauge", readings(machines, "TokenGauge").filter(({ error }) => error)) as text}<p class="none">{text}</p>{/each}

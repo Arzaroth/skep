@@ -5,6 +5,7 @@ export interface Part {
   name: string;
   bytes: number;
   where?: string;
+  pid?: number;
 }
 
 export interface Spot {
@@ -29,8 +30,7 @@ export const KEY: { looks: string[]; name: string }[] = [
 ];
 
 const GIB = 2 ** 30;
-const MOST_CELLS = 64;
-const COLUMNS = 16;
+const MOST_CELLS = 96;
 const RADIUS = 10;
 const WIDTH = Math.sqrt(3) * RADIUS;
 const ROW = RADIUS * 1.5;
@@ -41,6 +41,7 @@ export function parts(report: Pick<Report, "ram_total" | "ram_free" | "ram_kept"
     kind: "job",
     name: job.program,
     where: job.folder,
+    pid: job.pid,
     bytes: job.ram_used,
   }));
   const promised = running.reduce(
@@ -83,21 +84,20 @@ export function share(parts: Pick<Part, "bytes">[], cells: number): number[] {
   return counts;
 }
 
-export function places(cells: number): { spots: Spot[]; width: number; height: number } {
-  const rows = Math.ceil(cells / COLUMNS);
+export function places(cells: number, rows: number): { spots: Spot[]; columns: number } {
   const spots = Array.from({ length: cells }, (_, index) => {
-    const row = Math.floor(index / COLUMNS);
-    const fromTop = rows - 1 - row;
-    return {
-      x: (index % COLUMNS) * WIDTH + WIDTH / 2 + (row % 2 ? WIDTH / 2 : 0),
-      y: fromTop * ROW + RADIUS,
-    };
+    const row = index % rows;
+    return { x: Math.floor(index / rows) * WIDTH + WIDTH / 2 + (row % 2 ? WIDTH / 2 : 0), y: row * ROW + RADIUS };
   });
-  return {
-    spots,
-    width: COLUMNS * WIDTH + WIDTH / 2,
-    height: (rows - 1) * ROW + 2 * RADIUS,
-  };
+  return { spots, columns: Math.ceil(cells / rows) };
+}
+
+export const fieldWidth = (columns: number) => columns * WIDTH + WIDTH / 2;
+export const fieldHeight = (rows: number) => (rows - 1) * ROW + 2 * RADIUS;
+
+export function askedCells(used: number, asked: number, cell: number): { used: number; all: number } {
+  const all = Math.max(1, Math.round(asked / cell));
+  return { all, used: used > 0 ? Math.min(all, Math.max(1, Math.round(used / cell))) : 0 };
 }
 
 export function hexagon({ x, y }: Spot, radius = RADIUS): string {

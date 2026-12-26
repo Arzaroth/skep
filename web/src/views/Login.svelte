@@ -23,9 +23,8 @@
 </script>
 
 <main class="login">
-  <img src="/icon.svg" alt="" width="72" height="72" />
-  <h1>skep</h1>
   <form onsubmit={enter}>
+    <h1><img src="/icon.svg" alt="" width="40" height="40" />skep</h1>
     <label for="password">Password</label>
     <input
       id="password"

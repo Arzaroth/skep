@@ -1,14 +1,16 @@
 <script lang="ts">
-  import { stateOf } from "../lib/fleet.ts";
+  import { size } from "../lib/comb.ts";
+  import { freeForJobs, stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
   import type { Machine } from "../lib/types.ts";
   import Ago from "../parts/Ago.svelte";
   import Comb from "../parts/Comb.svelte";
+  import Ended from "../parts/Ended.svelte";
   import Facts from "../parts/Facts.svelte";
   import Folders from "../parts/Folders.svelte";
   import Head from "../parts/Head.svelte";
-  import Jobs from "../parts/Jobs.svelte";
   import Past from "../parts/Past.svelte";
+  import Queue from "../parts/Queue.svelte";
   import Reserved from "../parts/Reserved.svelte";
   import StateDot from "../parts/StateDot.svelte";
 
@@ -19,11 +21,14 @@
   const own = $derived([machine]);
 </script>
 
-<section class={["machine", { old: state === "silent" }]}>
+<div class={["machine", { old: state === "silent" }]}>
   <Head title={machine.name} badge={machine.name}>
-    <StateDot {state} />
-    {#if report}<span class="none">read <Ago at={machine.seen} /></span>{/if}
-    <Reserved {machine} />
+    {#snippet says()}
+      <StateDot {state} />
+      {#if report && !report.error}<span><b>{size(freeForJobs(report))}</b> of RAM free for jobs</span>{/if}
+      <Reserved {machine} />
+      {#if report}<span class="none">read <Ago at={machine.seen} /></span>{/if}
+    {/snippet}
   </Head>
   {#if !report}
     <p>It has not reported yet.</p>
@@ -31,11 +36,15 @@
     <p class="error">{report.error}</p>
   {:else}
     <div class="now">
-      <Comb name={machine.name} {report} />
+      <Comb name={machine.name} {report} rows={4} columns={16} hasList />
       <Facts {report} peak={machine.peak} />
     </div>
+    <section class="block current">
+      <div class="over"><h2>Jobs</h2></div>
+      <Queue machines={own} isFleet={false} isOld={state === "silent"} />
+    </section>
     <Past name={machine.name} />
-    <Jobs machines={own} />
+    <Ended machines={own} isFleet={false} />
     <Folders machines={own} />
   {/if}
-</section>
+</div>

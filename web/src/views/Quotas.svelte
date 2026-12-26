@@ -33,66 +33,91 @@
     ),
   );
   const rows = $derived(quotas(gauges));
+  const measured = $derived(rows.filter(({ windows }) => windows.length));
+  const notes = $derived(rows.flatMap(({ label, notes }) => notes.map((note) => `${label}: ${note}.`)));
+  const spent = (key: "today_usd" | "monthly_usd") => rows.reduce((sum, { cost }) => sum + (cost?.[key] ?? 0), 0);
+  const out = $derived(measured.filter(({ windows }) => windows.some(({ fraction }) => fraction >= 1)).map(({ label }) => label));
 
-  const signedIn = (label: string) =>
-    active
-      .filter((login) => login.provider.toLowerCase() === label.toLowerCase())
-      .map((login) => `${login.label ?? login.name} on ${login.machine}`)
-      .join(", ");
+  const end = $derived(hub.usage?.now ?? 0);
+  const start = $derived(end - DAYS * DAY);
+  const courses = $derived(
+    measured
+      .map(({ label, windows }) => ({
+        label,
+        lines: windows.map((window, index) => ({
+          name: window.label,
+          look: `tint-${index + 1}`,
+          values: sampled(courseOf(hub.usage?.limits ?? [], label, window.label), start, end, POINTS),
+        })),
+      }))
+      .map((course) => ({ ...course, lines: course.lines.filter(({ values }) => values.some((value) => value !== null)) }))
+      .filter(({ lines }) => lines.some(({ values }) => values.some((value) => value))),
+  );
+
+  function signedIn(label: string): string[] {
+    const places = new Map<string, string[]>();
+    for (const login of active.filter(({ provider }) => provider.toLowerCase() === label.toLowerCase())) {
+      const name = login.label ?? login.name;
+      places.set(name, [...(places.get(name) ?? []), login.machine]);
+    }
+    return [...places].map(([name, machines]) => `${name} on ${machines.join(", ")}`);
+  }
 </script>
 
-<Head title="Quotas" />
+<Head title="Quotas">
+  {#snippet says()}
+    {#if out.length}<strong class="error">{out.join(" and ")} {out.length === 1 ? "is" : "are"} used up.</strong>{/if}
+    {#if spent("monthly_usd")}<b>{dollars(spent("today_usd"))}</b> today, <b>{dollars(spent("monthly_usd"))}</b> this month at API prices.{/if}
+  {/snippet}
+</Head>
 
 {#if gauges.length + logins.length === 0}<p class="none">No machine has read TokenGauge or Remuda yet.</p>{/if}
-{#each rows as row (row.label)}
-  {const used = $derived(signedIn(row.label))}
-  {const end = $derived(hub.usage?.now ?? 0)}
-  {const lines = $derived(
-    row.windows.map(({ label }, index) => ({
-      name: label,
-      look: `tint-${index + 1}`,
-      values: sampled(courseOf(hub.usage?.limits ?? [], row.label, label), end - DAYS * DAY, end, POINTS),
-    })),
-  )}
-  <section class={["quota", { stale: row.stale }]}>
-    <div class="over">
-      <h2>{row.label} <small>{row.plan_label ?? ""}</small></h2>
-      <span class="none">{row.stale ? `Old, ${row.stale_reason ?? "read"}` : "Read"} <Ago at={row.read_at} /></span>
-    </div>
-    <div class="pair flush">
-      <div>
-        {#each row.windows as window, index (window.label)}
+{#if measured.length}
+  <table class="rows plans">
+    <thead>
+      <tr><th>Quota</th><th>Used, with a mark where an even pace would be</th><th class="number">Used</th><th>Forecast</th><th class="number">Resets in</th></tr>
+    </thead>
+    {#each measured as row (row.label)}
+      {const used = $derived(signedIn(row.label))}
+      <tbody class={{ old: row.stale }}>
+        <tr class="plan">
+          <th colspan="5" scope="rowgroup">
+            <h2>{row.label}</h2>
+            <small>
+              {[row.plan_label, ...used, row.cost?.monthly_usd ? `${dollars(row.cost.monthly_usd)} this month` : ""].filter(Boolean).join(" · ")}
+            </small>
+            <small class={{ error: row.stale }}>{row.stale ? `Old, ${row.stale_reason ?? "read"}` : "Read"} <Ago at={row.read_at} /></small>
+          </th>
+        </tr>
+        {#each row.windows as window (window.label)}
           {const next = $derived(forecast(window))}
-          <div class="window" title={window.tooltip}>
-            <span>{window.label}</span>
-            <b>{window.value} used</b>
-            <Meter
-              name={window.label}
-              share={window.fraction}
-              peak={window.marker}
-              isLow={window.fraction >= 1}
-              tint="tint-{index + 1}"
-              isThick
-            />
-            <span class={["note", { out: next.isOut }]}>{next.text}</span>
-            {#if window.reset}<small>resets in {window.reset}</small>{/if}
-          </div>
+          <tr title={window.tooltip}>
+            <td>{window.label}</td>
+            <td class="wide most"><Meter name="{row.label} {window.label}" share={window.fraction} mark={window.marker} isLow={window.fraction >= 1} /></td>
+            <td class="number" data-label="Used"><b>{window.value}</b></td>
+            <td class={["forecast", { low: next.isOut }]}>{next.text}</td>
+            <td class="number" data-label="Resets in">{window.reset ?? ""}</td>
+          </tr>
         {/each}
-      </div>
-      <div class="about">
-        {#each row.notes as note}<p>{note}</p>{/each}
-        {#if row.cost?.monthly_usd}
-          <p>{dollars(row.cost.today_usd)} today, {dollars(row.cost.monthly_usd)} this month</p>
-        {/if}
-        {#if used}<p>Signed in: {used}</p>{/if}
-      </div>
+      </tbody>
+    {/each}
+  </table>
+{/if}
+
+{#if courses.length}
+  <section class="block">
+    <div class="over"><h2>How full they were</h2></div>
+    <div class="charts">
+      {#each courses as { label, lines } (label)}
+        <div><h3>{label}</h3><Chart {lines} {start} {end} what="{label} quotas" /></div>
+      {/each}
     </div>
-    {#if lines.some(({ values }) => values.some((value) => value !== null))}
-      <Chart {lines} start={end - DAYS * DAY} {end} what="{row.label} quotas" />
-    {/if}
   </section>
-{/each}
-{#if rows.length}<p class="none more">The mark on a bar shows where an even pace would be.</p>{/if}
-{#if hub.usageLost}<p class="none">The history of the quotas can't be read: {hub.usageLost}</p>{/if}
-{#each known[0]?.value.errors ?? [] as { display }}<p class="none">{display}.</p>{/each}
-{#each [...problems("TokenGauge", gauges), ...problems("Remuda", logins)] as text}<p class="none">{text}</p>{/each}
+{/if}
+
+<div class="notes">
+  {#each notes as note}<p>{note}</p>{/each}
+  {#if hub.usageLost}<p>The history of the quotas can't be read: {hub.usageLost}</p>{/if}
+  {#each known[0]?.value.errors ?? [] as { display }}<p>{display}.</p>{/each}
+  {#each [...problems("TokenGauge", gauges), ...problems("Remuda", logins)] as text}<p>{text}</p>{/each}
+</div>

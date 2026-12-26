@@ -7,12 +7,11 @@ import { compileModule } from "svelte/compiler";
 
 import { rows } from "./src/lib/agents.ts";
 import { ceiling, ends, highest, trace } from "./src/lib/chart.ts";
-import { cellSize, hexagon, KEY, parts, places, share, short, size, span } from "./src/lib/comb.ts";
+import { askedCells, cellSize, hexagon, KEY, parts, places, share, short, size, span } from "./src/lib/comb.ts";
 import * as fleet from "./src/lib/fleet.ts";
 import { courseOf, forecast, sampled } from "./src/lib/limits.ts";
 import { GLYPHS, looks, TINTS } from "./src/lib/look.ts";
 import { machinePath, pagePath, PAGES, read, sectionOf, SECTIONS, type Page } from "./src/lib/route.ts";
-import { services } from "./src/lib/services.ts";
 import { problems, quotas, readings } from "./src/lib/tools.ts";
 import * as usage from "./src/lib/usage.ts";
 
@@ -60,9 +59,10 @@ test("cells add up whatever the parts round to", () => {
 });
 
 test("a large machine gets larger cells and not more of them", () => {
-  assert.equal(cellSize(62 * GIB), GIB);
-  assert.equal(cellSize(65 * GIB), 2 * GIB);
+  assert.equal(cellSize(94 * GIB), GIB);
+  assert.equal(cellSize(97 * GIB), 2 * GIB);
   assert.equal(cellSize(512 * GIB), 8 * GIB);
+  assert.equal(cellSize(0), GIB);
 });
 
 test("the key names every colour of a comb", () => {
@@ -74,17 +74,27 @@ test("the key names every colour of a comb", () => {
   }
 });
 
-test("a comb fills from the bottom", () => {
-  const { spots } = places(33);
-  assert.ok(spots[0].y > spots[16].y && spots[16].y > spots[32].y);
+test("a comb fills from the left, one column after the other", () => {
+  const { spots, columns } = places(10, 3);
+  assert.equal(columns, 4);
+  assert.equal(spots[0]!.y, spots[3]!.y);
+  assert.ok(spots[0]!.y < spots[1]!.y && spots[1]!.y < spots[2]!.y);
+  assert.ok(spots[0]!.x < spots[3]!.x && spots[3]!.x < spots[9]!.x);
 });
 
 test("RAM hover targets share edges horizontally and across staggered rows", () => {
-  const { spots } = places(48);
+  const { spots } = places(48, 3);
   const corners = (index: number) => hexagon(spots[index]!).split(" ");
-  for (const [a, b] of [[0, 1], [0, 16], [1, 16], [16, 32], [16, 33]] as const) {
+  for (const [a, b] of [[0, 3], [0, 1], [3, 1], [1, 2], [1, 5]] as const) {
     assert.equal(corners(a).filter((corner) => corners(b).includes(corner)).length, 2);
   }
+});
+
+test("a job is drawn as the RAM it asked for", () => {
+  assert.deepEqual(askedCells(8.3 * GIB, 12 * GIB, GIB), { used: 8, all: 12 });
+  assert.deepEqual(askedCells(0.1 * GIB, 0.2 * GIB, GIB), { used: 1, all: 1 });
+  assert.deepEqual(askedCells(0, 16 * GIB, GIB), { used: 0, all: 16 });
+  assert.deepEqual(askedCells(9 * GIB, 8 * GIB, GIB), { used: 8, all: 8 });
 });
 
 test("a gap in the history stays a gap", () => {
@@ -148,19 +158,25 @@ test("a machine is only ready when it was just read", () => {
 
 test("a machine that cannot be read adds nothing to the totals", () => {
   const machines = [machine("a"), machine("b", { error: "no /proc" }), machine("c", null)];
-  assert.deepEqual(fleet.memory(machines), { total: 32 * GIB, free: 8 * GIB });
+  assert.deepEqual(fleet.readable(machines).map(({ name }) => name), ["a"]);
 });
 
 test("a silent machine is left out of what is counted now", () => {
   const machines = [machine("a", {}, 100), machine("b", {}, 10), machine("c", null)];
   assert.deepEqual(fleet.heard(machines, 100).map(({ name }) => name), ["a", "c"]);
-  assert.deepEqual(fleet.memory(fleet.heard(machines, 100)), { total: 32 * GIB, free: 8 * GIB });
+});
+
+test("what is free for jobs leaves out the reserve and what is promised", () => {
+  const running = { program: "cargo", folder: "/a", state: "running", ram: 5 * GIB, ram_used: 2 * GIB };
+  assert.equal(fleet.freeForJobs(built() as never), 6 * GIB);
+  assert.equal(fleet.freeForJobs(built({ jobs: [running] }) as never), 3 * GIB);
+  assert.equal(fleet.freeForJobs(built({ jobs: [{ ...running, state: "waiting" }] }) as never), 6 * GIB);
+  assert.equal(fleet.freeForJobs(built({ ram_free: GIB }) as never), 0);
 });
 
 test("the jobs of a worktree are listed with their project", () => {
   const folders = ["/r/skep", "/r/skep.worktrees/feat/a", "/r/other", "/r/skep.worktrees", "/r/skep/.worktrees/b"];
-  const groups = fleet.byProject(folders, (folder) => folder);
-  assert.deepEqual(groups.map(([project, rows]) => [project, rows.length]), [["/r/skep", 4], ["/r/other", 1]]);
+  assert.deepEqual(folders.map(fleet.projectOf), ["/r/skep", "/r/skep", "/r/other", "/r/skep", "/r/skep"]);
 });
 
 test("the fullest disk comes first and memory disks are left out", () => {
@@ -203,21 +219,6 @@ test("an agent missing on a machine is not shown as the same", () => {
   assert.deepEqual(states(claude), ["same", "same"]);
   assert.deepEqual(states(codex), ["missing", "differs"]);
   assert.deepEqual(states(pi), ["extra", "absent"]);
-});
-
-test("a service that fails somewhere is not shown as ready", () => {
-  const kiln = (error: string | null, value: object | null) => ({ tools: { Kiln: { read_at: 5, error, value } } });
-  const models = { models: [{ id: "m", loaded: true }], services: {} };
-  const found = (...machines: never[]) => {
-    const all = services(machines, null, null, 100);
-    return Object.fromEntries(all.map(({ name, state, says }) => [name, [state, says]]));
-  };
-  assert.deepEqual(found(machine("a", kiln(null, models)))["Local models"], ["good", "Ready"]);
-  assert.deepEqual(found(machine("a", kiln("no answer", null)))["Local models"], ["bad", "Fails on a"]);
-  assert.deepEqual(found(machine("a", kiln(null, models)), machine("b", kiln("no answer", null)))["Local models"], ["warn", "Fails on b"]);
-  assert.deepEqual(found(machine("a"))["Local models"], ["absent", "Not installed"]);
-  assert.deepEqual(found(machine("a"), machine("b", null))["Queue"], ["warn", "Read on 1 of 2"]);
-  assert.deepEqual(found()["Queue"], ["bad", "Read on 0 of 0"]);
 });
 
 test("a tool that fails or is absent is told apart from one never read", () => {

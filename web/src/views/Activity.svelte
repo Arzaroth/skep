@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { byDay, lines, past, type Event, type Kind } from "../lib/activity.svelte.ts";
   import { short } from "../lib/comb.ts";
+  import { count } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
   import type { Machine } from "../lib/types.ts";
   import Choice from "../parts/Choice.svelte";
@@ -10,9 +11,10 @@
   import Name from "../parts/Name.svelte";
 
   const DAYS = [[1, "Last day"], [7, "7 days"], [30, "30 days"]] as const;
-  const ICONS: Record<Kind, IconName> = { job: "jobs", killed: "jobs", alert: "alert", setup: "agents", skep: "overview" };
+  const ICONS: Record<Kind, IconName> = { job: "jobs", killed: "jobs", alert: "alert", setup: "agents", skep: "skep" };
   const GROUPS = { jobs: "Jobs", killed: "Killed", alert: "Alerts", setup: "Agents", skep: "skep" } as const;
   type Group = keyof typeof GROUPS;
+  const WHEN: Record<number, string> = { 1: "day", 7: "7 days", 30: "30 days" };
   const STEP = 60;
 
   let { machines }: { machines: Machine[] } = $props();
@@ -30,9 +32,12 @@
       .map((group) => [group, GROUPS[group], here.filter((event) => isIn(event, group)).length] as const)
       .filter(([, , count]) => count),
   );
+  const killed = $derived(here.filter(({ kind }) => kind === "killed").length);
+  const alerts = $derived(here.filter(({ kind }) => kind === "alert").length);
   const group = $derived(groups.some(([group]) => group === wanted) ? wanted : "");
   const events = $derived(here.filter((event) => !group || isIn(event, group)));
   const entries = $derived(lines(past.log.replies ?? {}).filter((entry) => !only || entry.machine === only));
+  const bad = $derived(entries.filter((entry) => entry.is_bad).length);
   const total = $derived(view === "events" ? events.length : entries.length);
   const failed = $derived(
     Object.entries(past.log.replies ?? {}).flatMap(([name, reply]) =>
@@ -55,15 +60,22 @@
 </script>
 
 <Head title="Activity">
-  <Choice label="What to show" options={[["events", "What happened"], ["logs", "Logs"]] as const} bind:value={() => view, look} />
+  <Choice label="What to show" options={[["events", "Events"], ["logs", "Logs"]] as const} bind:value={() => view, look} />
   {#if view === "events"}
     <Choice label="When" options={DAYS} bind:value={past.days} />
   {:else}
     <button disabled={past.log.isAsking} onclick={() => past.readLogs()}>{past.log.isAsking ? "Reading" : "Read again"}</button>
   {/if}
+  {#snippet says()}
+    {#if view === "logs"}
+      {#if entries.length}<b>{count(entries.length, "line")}</b>{#if bad}, <strong class="error">{count(bad, "error")}</strong>{/if}.{/if}
+    {:else if past.activity}
+      {past.activity.left_out ? "The newest " : ""}<b>{count(here.length, "event")}</b> of the last {WHEN[past.days]}{#if killed}, <strong class="error">{count(killed, "job")} killed</strong>{/if}{#if alerts}, <b>{count(alerts, "alert")}</b>{/if}.
+    {/if}
+  {/snippet}
 </Head>
 
-<div class="picks">
+<div class="picks filters">
   {#if view === "events" && groups.length > 1}
     <Choice label="Kind" options={[["", "All", here.length] as const, ...groups]} bind:value={() => group, (group) => (wanted = group)} />
   {/if}
@@ -80,7 +92,7 @@
   {#if past.lost}<p class="error" role="status">{past.lost}</p>{/if}
   {#if past.activity}
     {#each byDay(events.slice(0, shown), hub.now) as [day, rows] (day)}
-      <section class="block">
+      <section class="day">
         <h2>{day}</h2>
         <ul class="events">
           {#each rows as event}
@@ -110,7 +122,7 @@
     <p class="none" role="status">Asking {past.log.waiting.join(", ") || "the machines"}.</p>
   {/if}
   {#each byDay(entries.slice(0, shown), hub.now) as [day, rows] (day)}
-    <section class="block">
+    <section class="day">
       <h2>{day}</h2>
       <ul class="events">
         {#each rows as entry}

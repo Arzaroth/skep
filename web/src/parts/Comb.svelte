@@ -1,14 +1,20 @@
 <script lang="ts">
-  import { cellSize, hexagon, parts, places, share, short, size } from "../lib/comb.ts";
+  import { fieldHeight, fieldWidth, hexagon, parts, places, share, short, size } from "../lib/comb.ts";
+  import { hub } from "../lib/hub.svelte.ts";
   import type { Report } from "../lib/types.ts";
 
-  let { name, report, isBrief = false }: { name: string; report: Report; isBrief?: boolean } = $props();
+  interface Props {
+    name: string;
+    report: Report;
+    rows: number;
+    columns: number;
+    hasList?: boolean;
+  }
+  let { name, report, rows, columns, hasList = false }: Props = $props();
 
-  let picked = $state<string | null>(null);
-
-  const cell = $derived(cellSize(report.ram_total));
-  const cells = $derived(Math.max(1, Math.round(report.ram_total / cell)));
-  const field = $derived(places(cells));
+  const cells = $derived(Math.max(1, Math.round(report.ram_total / hub.cell)));
+  const field = $derived(places(cells, rows));
+  const width = $derived(fieldWidth(Math.max(columns, field.columns)));
   const groups = $derived.by(() => {
     const shown = parts(report);
     const counts = share(shown, cells);
@@ -16,29 +22,32 @@
     let next = 0;
     let shade = 0;
     return shown.map((part, index) => {
-      const label = `${part.kind} ${part.name} ${part.where ?? ""}`;
+      const label = part.pid === undefined ? `${part.kind} ${part.name}` : String(part.pid);
       const again = seen.get(label) ?? 0;
       seen.set(label, again + 1);
       const look = part.kind === "held" ? `held held-${Math.min(4, (shade += 1))}` : part.kind;
-      return { ...part, look, key: `${label} ${again}`, spots: field.spots.slice(next, (next += counts[index]!)) };
+      const key = `${name} ${label}${again ? ` ${again}` : ""}`;
+      return { ...part, look, key, spots: field.spots.slice(next, (next += counts[index]!)) };
     });
   });
-  const pointed = $derived(groups.find((group) => group.key === picked));
+  const pointed = $derived(groups.some(({ key }) => key === hub.pointed) ? hub.pointed : null);
+  const point = (key: string | null) => (hub.pointed = key);
 </script>
 
-<figure class={["comb", { picking: picked !== null }]}>
+<figure class={["comb", { picking: pointed !== null }]}>
   <svg
-    viewBox="0 0 {field.width.toFixed(1)} {field.height}"
+    viewBox="0 0 {width.toFixed(1)} {fieldHeight(rows)}"
     role="img"
     aria-label="RAM of {name}, {size(report.ram_free)} free of {size(report.ram_total)}"
   >
     {#each groups as group (group.key)}
       <g
-        class={[group.look, { picked: picked === group.key }]}
+        class={[group.look, { picked: pointed === group.key }]}
         role="presentation"
-        onpointerenter={() => (picked = group.key)}
-        onpointerleave={() => (picked = null)}
+        onpointerenter={() => point(group.key)}
+        onpointerleave={() => point(null)}
       >
+        <title>{group.name}{group.where ? ` in ${short(group.where)}` : ""}: {size(group.bytes)}</title>
         {#each group.spots as spot}
           <path d="M{hexagon(spot)}Z" fill="transparent" stroke="transparent" stroke-width="0.05" />
           <polygon points={hexagon(spot, 8.4)} pointer-events="none" />
@@ -46,25 +55,14 @@
       </g>
     {/each}
   </svg>
-  {#if isBrief}
-    <figcaption class="pointed">
-      {#if pointed}
-        <i class={pointed.look}></i>
-        <span>{pointed.name}{pointed.where ? ` in ${short(pointed.where)}` : ""}</span>
-        <b>{size(pointed.bytes)}</b>
-      {:else}
-        One hexagon is {size(cell)} of RAM
-      {/if}
-    </figcaption>
-  {:else}
+  {#if hasList}
     <figcaption>
-      <p>{size(report.ram_total)} of RAM, one hexagon is {size(cell)}</p>
       <ul>
         {#each groups as group (group.key)}
           <li
-            class={{ picked: picked === group.key }}
-            onpointerenter={() => (picked = group.key)}
-            onpointerleave={() => (picked = null)}
+            class={{ picked: pointed === group.key }}
+            onpointerenter={() => point(group.key)}
+            onpointerleave={() => point(null)}
           >
             <i class={group.look}></i>
             <span title={group.where && short(group.where)}>{group.name}</span>
@@ -72,6 +70,7 @@
           </li>
         {/each}
       </ul>
+      <p>One hexagon is {size(hub.cell)} of RAM.</p>
     </figcaption>
   {/if}
 </figure>
