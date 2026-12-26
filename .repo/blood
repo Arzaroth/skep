@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests the Blood version, as the static program a release would hold, and keeps its
-# line coverage at 98%. It needs kcov, bubblewrap, qemu-user, musl or
+# Tests skep as the static program a release would hold, and keeps the line coverage
+# at 98%. It needs kcov, bubblewrap, qemu-user, musl or
 # BLOOD_MUSL_SYSROOT, a user session and 5 GiB of free RAM. With the name of a file, it
 # puts the tested program there and leaves out the coverage and kcov.
 set -euo pipefail
@@ -30,11 +30,10 @@ fi
 
 blood build skep.tried.main --dev -o "$work/tried"
 "$work/tried" "$work/skep"
-cargo build --locked
 .repo/real-job "$work/skep"
-.repo/remote-job "$work/skep" target/debug/skep
-.repo/remote-job target/debug/skep "$work/skep"
+.repo/remote-job "$work/skep"
 if [[ $# != 0 ]]; then
+  mkdir -p "$(dirname "$1")"
   cp "$work/skep" "$1"
   exit
 fi

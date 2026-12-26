@@ -2,7 +2,7 @@
 # Sends real jobs through a hub to a worker, all on this machine. It needs a user
 # session, bubblewrap and 5 GiB of free RAM. A second program can be named for the hub.
 set -euo pipefail
-skep=$(realpath "${1:-target/debug/skep}")
+skep=$(realpath "${1:?usage: .repo/remote-job PROGRAM [HUB]}")
 hub=$(realpath "${2:-$skep}")
 work=$(mktemp -d)
 trap 'kill $(jobs -p) 2>/dev/null || true; wait; rm -rf "$work"' EXIT

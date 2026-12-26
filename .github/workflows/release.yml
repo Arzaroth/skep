@@ -11,8 +11,7 @@ on:
       - .mise.toml
       - package.blood
       - package.lock
-      - Cargo.toml
-      - Cargo.lock
+      - src/act.blood
 permissions:
   contents: read
 concurrency:
@@ -38,7 +37,7 @@ jobs:
         with:
           version: 2026.12.6
           cache: false
-          install_args: rust node github:anomalyco/blood
+          install_args: node github:anomalyco/blood
       - run: |
           sudo apt-get update -q
           sudo apt-get install -y -q bubblewrap musl-dev qemu-user
@@ -72,7 +71,7 @@ jobs:
         with:
           version: 2026.12.6
           cache: false
-          install_args: rust node github:anomalyco/blood
+          install_args: node github:anomalyco/blood
       - run: |
           mise x -- .repo/sqlite
           mise x -- .repo/page
@@ -104,7 +103,7 @@ jobs:
           merge-multiple: true
       - run: |
           (cd dist && sha256sum skep-* > SHA256SUMS && cat SHA256SUMS)
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          version=$(sed -n 's/^pub fn version() -> str { "\(.*\)" }$/\1/p' src/act.blood)
           .repo/notes "$version" | tee notes.md
           [[ -s notes.md && $(wc -l < dist/SHA256SUMS) == 3 ]]
       - if: github.ref_type == 'tag'
