@@ -8,7 +8,7 @@ pub fn at(path: str) -> Option<File> {
         "/app.js" => file("text/javascript", script()),
         "/app.css" => file("text/css", style()),
         "/icon.svg" => file("image/svg+xml", icon()),
-        "/familjen-grotesk.woff2" => file("font/woff2", font()),
+        "/red-hat-text.woff2" => file("font/woff2", font()),
         _ => if is_view(path) { file("text/html", index()) } else { .None },
     }
 }

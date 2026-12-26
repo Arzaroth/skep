@@ -1,6 +1,6 @@
 @font-face {
-  font-family: "Familjen Grotesk";
-  src: url("/familjen-grotesk.woff2") format("woff2");
+  font-family: "Red Hat Text";
+  src: url("/red-hat-text.woff2") format("woff2");
   font-weight: 400 700;
   font-display: swap;
 }
@@ -81,7 +81,7 @@ html {
 body {
   background: var(--ground);
   color: var(--ink);
-  font: 400 1rem/1.5 "Familjen Grotesk", system-ui, sans-serif;
+  font: 400 1rem/1.5 "Red Hat Text", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
 }
 

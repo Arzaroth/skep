@@ -86,7 +86,7 @@ pub fn only_who_is_known_is_answered(tmp: std.r#test.TempDir) needs { std.sys.Ho
             assert answer.status == "200" && answer.body == page.body
         }
         let used = "${page.body}${call(port, "GET /app.js").body}${call(port, "GET /app.css").body}"
-        for (path, kind) in [("/app.js", "text/javascript"), ("/app.css", "text/css"), ("/icon.svg", "image/svg+xml"), ("/familjen-grotesk.woff2", "font/woff2")] {
+        for (path, kind) in [("/app.js", "text/javascript"), ("/app.css", "text/css"), ("/icon.svg", "image/svg+xml"), ("/red-hat-text.woff2", "font/woff2")] {
             let file = call(port, "GET ${path}")
             assert file.status == "200" && file.head.contains("Content-Type: ${kind}\r\n") && file.body.len > 100 && used.contains(path)
         }

@@ -233,5 +233,5 @@ npx skills add Arzaroth/skep -s skep -g
 [AGENTS.md](AGENTS.md) before changing anything. To work on the page with live reload, run
 `npm run dev` in `web/` with `SKEP_HUB` set to the address of a hub.
 
-[MIT](LICENSE). The page uses Familjen Grotesk under the
-[SIL Open Font License](web/public/familjen-grotesk-license.txt).
+[MIT](LICENSE). The page uses Red Hat Text under the
+[SIL Open Font License](web/public/red-hat-text-license.txt).
