@@ -14,6 +14,8 @@
 - The page searches what was said to the agents of every machine at once. A machine only
   answers with `share = true` under `[search]` in its `config.toml`. The hub writes nothing
   of it down.
+- Router shows Remuda service health and proxy settings. Maintenance compares tool
+  versions and finds installed packages across the machines.
 - Activity shows ended jobs, resolved alerts, changes to agents and skep versions,
   and recent Remuda and skep logs. The menu moves to the side on wide screens.
 - The page of a machine no longer stays empty when one folder holds two kinds of build output.
