@@ -280,6 +280,11 @@ fn jobs_of_one_project_take_turns() {
     let (freed, waits) = mpsc::channel();
     thread::scope(|scope| {
         scope.spawn(|| {
+            let is_here = || fs::read_dir(place.join("jobs")).is_ok_and(|jobs| jobs.count() > 0);
+            let since = Instant::now();
+            while !is_here() && since.elapsed() < Duration::from_secs(30) {
+                thread::sleep(Duration::from_millis(10));
+            }
             thread::sleep(Duration::from_millis(500));
             freed.send(()).unwrap();
             lock.unlock().unwrap();
