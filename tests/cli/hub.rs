@@ -417,6 +417,9 @@ fn the_page_comes_with_all_it_needs() {
         assert!(answer.contains(&format!("Content-Type: {kind}")), "{path}");
         assert!(sources.contains(path), "{path} is not used");
     }
+    let overview = load("/");
+    let (_, document) = overview.split_once("\r\n\r\n").unwrap();
+    assert!(document.contains("</html>"));
     for view in [
         "/machines",
         "/jobs",
@@ -429,7 +432,9 @@ fn the_page_comes_with_all_it_needs() {
         "/setups",
         "/machines/a%20b",
     ] {
-        assert_eq!(load(view), load("/"), "{view}");
+        let answer = load(view);
+        assert!(answer.starts_with("HTTP/1.1 200"), "{view}");
+        assert!(answer.ends_with(document), "{view}");
     }
     for nowhere in ["/nothing", "/machines/", "/machines/a/b", "/app.map"] {
         assert!(load(nowhere).starts_with("HTTP/1.1 404"), "{nowhere}");
