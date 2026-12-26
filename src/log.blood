@@ -14,14 +14,19 @@ struct Unreadable { why: str }
 
 pub fn log(sources: skep.Sources, most: u64) -> Log needs { std.sys.Process } {
     let log = Log {}
-    let changed = changes(sources, most) catch { Unreadable { why } => { log.notes.push("the log of Remuda: ${why}"); std.Vec.new() } }
+    let changed = changes(sources, most) catch { Unreadable { why } => { log.notes.push("the log of Remuda: ${safe(why)}"); std.Vec.new() } }
     for entry in changed { log.entries.push(entry.clone()) }
     if sources.mac is .None {
-        let said = lines(sources, most) catch { Unreadable { why } => { log.notes.push("the log of skep: ${why}"); std.Vec.new() } }
+        let said = lines(sources, most) catch { Unreadable { why } => { log.notes.push("the log of skep: ${safe(why)}"); std.Vec.new() } }
         for entry in said { log.entries.push(entry.clone()) }
     }
     log.entries.sort_by_key({ entry => 18446744073709551615 - entry.at })
     log
+}
+
+fn safe(text: str) -> str {
+    let rules = hidden() catch { _ => return "cannot read it" }
+    public(rules, text)
 }
 
 fn ask(program: str, words: std.Vec<str>) -> str needs { std.sys.Process } fails { Unreadable } {
@@ -54,7 +59,7 @@ fn lines(sources: skep.Sources, most: u64) -> std.Vec<Entry> needs { std.sys.Pro
         let unit = if own != "" { own } else { skep.attention.text(line, "_SYSTEMD_UNIT") }
         let said = skep.attention.text(line, "MESSAGE")
         let text = if said == "" { "a line that is not text" } else if said.starts_with("skep: ") { said[6..said.len].clone() } else { said }
-        entries.push(Entry { at: at / 1000000, from: if unit.ends_with(".service") { unit[0..unit.len - 8].clone() } else { "skep" }, text: public(rules, text), is_bad: false })
+        entries.push(Entry { at: at / 1000000, from: if unit.ends_with(".service") { public(rules, unit[0..unit.len - 8]) } else { "skep" }, text: public(rules, text), is_bad: false })
     }
     entries
 }

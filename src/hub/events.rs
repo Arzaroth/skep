@@ -56,12 +56,16 @@ pub fn over(known: Vec<Known>, now: u64) -> Vec<Event> {
 
 pub fn of_report(machine: &str, before: Option<&Seen>, now: u64, report: &Report) -> Vec<Event> {
     let before = before.map(|before| &before.report);
-    let is_new = |run| before.is_none_or(|before| !before.ended.contains(run));
-    let ended = report.ended.iter().filter(|run| is_new(run));
+    let is_new = |run: &&crate::report::Ended| {
+        run.at <= now
+            && now - run.at <= super::DAYS_KEPT * super::DAY
+            && before.is_none_or(|before| !before.ended.contains(run))
+    };
+    let ended = report.ended.iter().filter(is_new);
     let ended = ended.map(|run| Event {
         at: run.at,
         machine: machine.to_owned(),
-        kind: "job".into(),
+        kind: if run.killed { "killed" } else { "job" }.into(),
         title: match run.killed {
             true => format!("{} was killed for its memory", run.program),
             false => format!("{} ended", run.program),
@@ -151,6 +155,10 @@ mod tests {
             ]
         );
         assert_eq!(events[0].project, "/r/skep");
+        assert_eq!(events[0].kind, "killed");
+        assert_eq!(events[1].kind, "job");
+        assert!(of_report("tower", None, 4, &report).is_empty());
+        assert!(of_report("tower", None, 31 * 86400, &report).is_empty());
         let before = Seen {
             at: 10,
             report: report.clone(),

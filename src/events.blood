@@ -29,9 +29,9 @@ pub fn of_report(machine: str, before: Option<skep.attention.Seen>, now: u64, re
         known = before.report.ended.clone()
     }
     for run in report.ended {
-        if known.contains(run) { continue }
+        if run.at > now || now - run.at > skep.days.DAYS_KEPT * 86400 || known.contains(run) { continue }
         let title = if run.killed { "${run.program} was killed for its memory" } else { "${run.program} ended" }
-        events.push(Event { at: run.at, machine: machine.clone(), kind: "job", title, project: run.project.clone(), detail: "${run.peak} of ${run.asked} used in ${skep.room.left(run.seconds)}" })
+        events.push(Event { at: run.at, machine: machine.clone(), kind: if run.killed { "killed" } else { "job" }, title, project: run.project.clone(), detail: "${run.peak} of ${run.asked} used in ${skep.room.left(run.seconds)}" })
     }
     if version != "" && version != report.version {
         events.push(Event { at: now, machine: machine.clone(), kind: "skep", title: "skep changed its version", detail: "${version} to ${report.version}" })

@@ -44,7 +44,9 @@ pub fn log(sources: &Sources, most: usize) -> Log {
     let most = most.to_string();
     let mut add = |name: &str, read: Result<Vec<Entry>, String>| match read {
         Ok(entries) => log.entries.extend(entries),
-        Err(error) => log.notes.push(format!("the log of {name}: {error}")),
+        Err(error) => log
+            .notes
+            .push(format!("the log of {name}: {}", public(&error))),
     };
     add("Remuda", changes(sources, &most));
     if sources.mac.is_none() {
@@ -90,7 +92,7 @@ fn lines(sources: &Sources, most: &str) -> Result<Vec<Entry>, String> {
         Ok(Entry {
             at: at / 1_000_000,
             from: match unit.strip_suffix(".service") {
-                Some(unit) => unit.to_owned(),
+                Some(unit) => public(unit),
                 None => "skep".into(),
             },
             text: public(text.strip_prefix("skep: ").unwrap_or(text)),
