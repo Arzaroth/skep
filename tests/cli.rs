@@ -1,3 +1,5 @@
+#[path = "cli/activity.rs"]
+mod activity;
 #[path = "cli/hub.rs"]
 mod hub;
 #[path = "cli/mac.rs"]
@@ -118,6 +120,7 @@ impl Host {
             remuda: self.path().join("bin/remuda"),
             tokengauge: self.path().join("bin/tokengauge"),
             curl: self.path().join("bin/curl"),
+            journalctl: self.path().join("bin/journalctl"),
             processes: self.path().join("proc"),
             cgroups: self.path().join("cgroup"),
             runtime: Some(self.path().join("run")),

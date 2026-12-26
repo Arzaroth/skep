@@ -479,7 +479,7 @@ fn what_cannot_be_read_is_told() {
     assert!(talks.search(&["parser"]).is_err());
 }
 
-fn answers(address: &str, session: &str, words: &str) -> Value {
+pub fn answers(address: &str, session: &str, words: &str) -> Value {
     let asked = ask(address, "POST /api/ask", session, words);
     assert_eq!(asked.status, 200, "{:?}", asked.body);
     let path = format!("GET /api/ask?id={}", asked.body["id"].as_str().unwrap());
@@ -560,7 +560,11 @@ fn a_search_asks_every_machine() {
     assert_eq!(refused("GET /api/ask?id=x", "", ""), 401);
     assert_eq!(refused("GET /api/ask?id=x", &session, ""), 404);
     assert_eq!(
-        refused("POST /api/ask", &session, r#"{ "search": { "words": [" "] } }"#),
+        refused(
+            "POST /api/ask",
+            &session,
+            r#"{ "search": { "words": [" "] } }"#
+        ),
         400
     );
     assert_eq!(refused("POST /api/ask", &session, "["), 400);

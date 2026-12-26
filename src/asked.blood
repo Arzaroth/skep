@@ -2,16 +2,21 @@ namespace skep.asked
 
 const DAY: u64 = 86400;
 const MOST_FOUND: u64 = 20;
+const MOST_LINES: u64 = 100;
 const MOST_ANSWERS: u64 = 4;
 
 @derive(std.Json)
 pub struct SearchFor { words: std.Vec<str> = std.Vec.new(), space: Option<str> = .None, days: Option<u64> = .None }
 
+@derive(std.Json)
+pub struct LogFor { most: Option<u64> = .None }
+
 /// What the hub wants to know of a machine. A newer hub can ask what this version does not know.
 @derive(std.Json)
-pub struct Question { id: str = "", search: Option<SearchFor> = .None }
+pub struct Question { id: str = "", search: Option<SearchFor> = .None, log: Option<LogFor> = .None }
 
 pub fn Question.is_empty(question: Question) -> bool {
+    if question.log is .Some(_) { return false }
     let .Some(search) = question.search else { return true }
     for word in search.words { if word.trim() != "" { return false } }
     true
@@ -77,6 +82,10 @@ fn answer(sources: skep.Sources, link: skep.agent.Link, question: Question) need
 
 pub fn reply(sources: skep.Sources, question: Question) -> Reply needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, skep.enter.LibcThreads, skep.sql.Sqlite } {
     try {
+        if question.log is .Some(asked) {
+            let most = std.num.max(std.num.min(asked.most ?? MOST_LINES, 2 * MOST_LINES), 1)
+            return Reply { value: std.json.Value.parse(std.json.encode(skep.log.log(sources, most)))? }
+        }
         let .Some(asked) = question.search else { fail refused("this version of skep does not know the question") }
         Reply { value: std.json.Value.parse(std.json.encode(look(sources, asked)?))? }
     } catch {

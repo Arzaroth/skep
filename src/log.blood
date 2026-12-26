@@ -1,0 +1,72 @@
+namespace skep.log
+
+@derive(std.Json, Eq)
+pub struct Entry { at: u64, from: str, text: str, is_bad: bool }
+
+/// The newest lines first, and why a log could not be read.
+@derive(std.Json)
+pub struct Log { entries: std.Vec<Entry> = std.Vec.new(), notes: std.Vec<str> = std.Vec.new() }
+
+@derive(std.Json)
+struct Change { at: u64 = 0, provider: str = "", name: str = "", ok: bool = false, message: str = "" }
+
+struct Unreadable { why: str }
+
+pub fn log(sources: skep.Sources, most: u64) -> Log needs { std.sys.Process } {
+    let log = Log {}
+    let changed = changes(sources, most) catch { Unreadable { why } => { log.notes.push("the log of Remuda: ${why}"); std.Vec.new() } }
+    for entry in changed { log.entries.push(entry.clone()) }
+    if sources.mac is .None {
+        let said = lines(sources, most) catch { Unreadable { why } => { log.notes.push("the log of skep: ${why}"); std.Vec.new() } }
+        for entry in said { log.entries.push(entry.clone()) }
+    }
+    log.entries.sort_by_key({ entry => 18446744073709551615 - entry.at })
+    log
+}
+
+fn ask(program: str, words: std.Vec<str>) -> str needs { std.sys.Process } fails { Unreadable } {
+    let answer = skep.tools.ask(program, words) catch { skep.tools.NoAnswer { why } => fail Unreadable { why: why.clone() } }
+    answer ?? ""
+}
+
+fn hidden() -> skep.secrets.Rules fails { Unreadable } { skep.secrets.rules() catch { regex.Refused { .. } => fail Unreadable { why: "the rules that hide secrets cannot be read" } } }
+
+fn changes(sources: skep.Sources, most: u64) -> std.Vec<Entry> needs { std.sys.Process } fails { Unreadable } {
+    let entries = std.Vec.new<Entry>()
+    let text = ask(sources.remuda, ["log", "--json", "-n", "${most}"])?
+    if text == "" { return entries }
+    let rules = hidden()?
+    let changes = std.json.decode<std.Vec<Change>>(text) catch { std.json.Bad { at, .. } => fail Unreadable { why: "cannot read it: something is wrong at byte ${at}" } }
+    for change in changes {
+        entries.push(Entry { at: change.at / 1000, from: public(rules, "Remuda ${change.provider} ${change.name}"), text: public(rules, change.message), is_bad: !change.ok })
+    }
+    entries
+}
+
+fn lines(sources: skep.Sources, most: u64) -> std.Vec<Entry> needs { std.sys.Process } fails { Unreadable } {
+    let entries = std.Vec.new<Entry>()
+    let rules = hidden()?
+    let text = ask(sources.journalctl, ["--quiet", "--no-pager", "--output=json", "--output-fields=MESSAGE,_SYSTEMD_UNIT,_SYSTEMD_USER_UNIT", "-n", "${most}", "_COMM=skep"])?
+    for line in std.text.lines(text) {
+        let line = std.json.Value.parse(line) catch { std.json.Bad { at, .. } => fail Unreadable { why: "cannot read it: something is wrong at byte ${at}" } }
+        let at = std.num.parse_u64(skep.attention.text(line, "__REALTIME_TIMESTAMP")) catch { _ => fail Unreadable { why: "a line has no time" } }
+        let own = skep.attention.text(line, "_SYSTEMD_USER_UNIT")
+        let unit = if own != "" { own } else { skep.attention.text(line, "_SYSTEMD_UNIT") }
+        let said = skep.attention.text(line, "MESSAGE")
+        let text = if said == "" { "a line that is not text" } else if said.starts_with("skep: ") { said[6..said.len].clone() } else { said }
+        entries.push(Entry { at: at / 1000000, from: if unit.ends_with(".service") { unit[0..unit.len - 8].clone() } else { "skep" }, text: public(rules, text), is_bad: false })
+    }
+    entries
+}
+
+/// Leaves out secrets and mail addresses.
+fn public(rules: skep.secrets.Rules, text: str) -> str {
+    let kept = std.Vec.new<str>()
+    for word in std.text.split(rules.hide(text), " ") { if !is_address(word) { kept.push(word.clone()) } }
+    std.text.join(kept, " ").trim_end()
+}
+
+fn is_address(word: str) -> bool {
+    let sides = std.text.split(word, "@")
+    sides.len() > 1 && sides[0] != "" && word[sides[0].len..word.len].contains(".")
+}

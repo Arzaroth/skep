@@ -1,0 +1,83 @@
+namespace skep.events
+
+const LASTS: u64 = 60;
+
+/// What happened on a machine, or on the hub when it names none.
+@derive(std.Json, Eq)
+pub struct Event { at: u64 = 0, machine: str = "", kind: str = "", title: str = "", project: str = "", detail: str = "" }
+
+pub fn started(now: u64) -> Event { Event { at: now, kind: "skep", title: "The hub started", detail: "skep ${skep.cli.version()}" } }
+
+/// The alerts that lasted and are over.
+pub fn over(known: std.Vec<skep.attention.Known>, now: u64) -> std.Vec<Event> {
+    let events = std.Vec.new<Event>()
+    for one in known {
+        let lasted = std.u64.saturating_sub(now, one.since)
+        if one.title == "" || lasted < LASTS { continue }
+        events.push(Event { at: now, machine: one.machine.clone(), kind: "alert", title: one.title.clone(), detail: "over after ${skep.room.age(lasted)}" })
+    }
+    events
+}
+
+/// What a report tells that the one before did not.
+pub fn of_report(machine: str, before: Option<skep.attention.Seen>, now: u64, report: skep.report.Report) -> std.Vec<Event> {
+    let events = std.Vec.new<Event>()
+    let version = ""
+    let known = std.Vec.new<skep.report.Ended>()
+    if before is .Some(before) {
+        version = before.report.version.clone()
+        known = before.report.ended.clone()
+    }
+    for run in report.ended {
+        if known.contains(run) { continue }
+        let title = if run.killed { "${run.program} was killed for its memory" } else { "${run.program} ended" }
+        events.push(Event { at: run.at, machine: machine.clone(), kind: "job", title, project: run.project.clone(), detail: "${run.peak} of ${run.asked} used in ${skep.room.left(run.seconds)}" })
+    }
+    if version != "" && version != report.version {
+        events.push(Event { at: now, machine: machine.clone(), kind: "skep", title: "skep changed its version", detail: "${version} to ${report.version}" })
+    }
+    events
+}
+
+/// How many items of each agent changed, if any did.
+pub fn of_setup(machine: str, before: std.Map<str, std.Map<str, skep.setups.Item>>, after: std.Map<str, std.Map<str, skep.setups.Item>>, now: u64) -> Option<Event> {
+    let agents = after.keys()
+    for agent in before.keys() { if !agents.contains(agent) { agents.push(agent.clone()) } }
+    agents.sort()
+    let changed = std.Vec.new<str>()
+    for agent in agents {
+        let count = changes(before.lookup(agent) ?? std.Map.new(), after.lookup(agent) ?? std.Map.new())
+        if count > 0 { changed.push("${agent}: ${count}") }
+    }
+    if changed.is_empty() { return .None }
+    .Some(Event { at: now, machine: machine.clone(), kind: "setup", title: "The setup of the agents changed", detail: std.text.join(changed, ", ") })
+}
+
+fn changes(before: std.Map<str, skep.setups.Item>, after: std.Map<str, skep.setups.Item>) -> u64 {
+    let count = 0u64
+    for name in after.keys() { if before.lookup(name) != after.lookup(name) { count += 1 } }
+    for name in before.keys() { if after.lookup(name) is .None { count += 1 } }
+    count
+}
+
+/// Keeps the events that are not kept yet.
+pub fn keep(folder: str, events: std.Vec<Event>) needs { std.sys.Fs } fails { skep.store.BadFile } {
+    if events.is_empty() { return () }
+    let first = events[0].at
+    let last = first
+    for event in events {
+        first = std.num.min(first, event.at)
+        last = std.num.max(last, event.at)
+    }
+    let known = since(folder, first, last)?
+    for event in events { if !known.contains(event) { skep.days.add(folder, event.at, std.json.encode(event))? } }
+}
+
+pub fn since(folder: str, start: u64, now: u64) -> std.Vec<Event> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let events = std.Vec.new<Event>()
+    for line in skep.days.lines(folder, start, now)? {
+        let event = std.json.decode<Event>(line) catch { std.json.Bad { .. } => continue }
+        if event.at >= start && event.at <= now { events.push(event) }
+    }
+    events
+}

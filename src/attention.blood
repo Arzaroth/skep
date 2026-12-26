@@ -1,6 +1,10 @@
 namespace skep.attention
 
 const SILENT_AFTER: u64 = 120;
+const UNHEARD: str = "silent";
+const UNREAD: str = "error";
+const KILLED: str = "killed ";
+const WAITS: str = "wait ";
 const WAITS_TOO_LONG: u64 = 1800;
 
 /// The last report of a machine.
@@ -12,20 +16,34 @@ pub struct Alert { key: str = "", machine: str = "", title: str = "", detail: st
 
 /// Since when something needs attention, and whether the owner was told.
 @derive(std.Json, Eq)
-pub struct Known { since: u64 = 0, told: bool = false }
+pub struct Known { since: u64 = 0, told: bool = false, machine: str = "", title: str = "" }
 
-/// Gives each alert the time it was first seen, and forgets those that are over.
-pub fn date(mut alerts: std.Vec<Alert>, mut known: std.Map<str, Known>, now: u64) {
+/// Gives each alert the time it was first seen, and hands back those that are over. What was
+/// known of a machine that cannot be read stays as it was.
+pub fn date(mut alerts: std.Vec<Alert>, mut known: std.Map<str, Known>, now: u64) -> std.Vec<Known> {
+    let hidden = std.Vec.new<str>()
+    for alert in alerts { if alert.key == "${alert.machine}/${UNHEARD}" || alert.key == "${alert.machine}/${UNREAD}" { hidden.push(alert.machine.clone()) } }
     let current = std.Map.new<str, Known>()
     for index in 0..alerts.len() {
         let key = alerts[index].key.clone()
-        let first = known.lookup(key) ?? Known { since: now }
+        let first = known.lookup(key) ?? Known { since: now, machine: alerts[index].machine.clone(), title: alerts[index].title.clone() }
         if alerts[index].since == 0 { alerts[index].since = first.since }
         current.insert(key, first)
     }
+    let over = std.Vec.new<Known>()
+    let keys = known.keys()
+    keys.sort()
+    for key in keys {
+        let .Some(one) = known.lookup(key) else { continue }
+        if current.lookup(key) is .Some(_) { continue }
+        if hidden.contains(one.machine) { current.insert(key.clone(), one) } else if !is_once(key, one.machine) { over.push(one) }
+    }
     known = current
     alerts.sort_by_key({ alert => (!alert.is_urgent, 18446744073709551615 - alert.since) })
+    over
 }
+
+fn is_once(key: str, machine: str) -> bool { key.starts_with("${machine}/${KILLED}") || key.starts_with("${machine}/${WAITS}") }
 
 pub fn alerts(seen: std.Map<str, Seen>, now: u64) -> std.Vec<Alert> {
     let alerts = std.Vec.new<Alert>()
@@ -50,10 +68,10 @@ fn Told.add(mut told: Told, kind: str, is_urgent: bool, since: u64, title: str, 
 fn Told.about(mut told: Told, seen: Seen, now: u64) {
     let machine = told.machine.clone()
     if std.u64.saturating_sub(now, seen.at) > SILENT_AFTER {
-        return told.add("silent", true, seen.at, "${machine} stopped reporting", "Its last figures are shown until it is back.")
+        return told.add(UNHEARD, true, seen.at, "${machine} stopped reporting", "Its last figures are shown until it is back.")
     }
     let report = seen.report
-    if report.error is .Some(error) { return told.add("error", true, 0, "${machine} cannot be read", error) }
+    if report.error is .Some(error) { return told.add(UNREAD, true, 0, "${machine} cannot be read", error) }
     if report.ram_free < report.ram_kept {
         told.add("ram", true, 0, "${machine} is short of memory", "${report.ram_free} free, ${report.ram_kept} should stay free")
     }
@@ -68,11 +86,11 @@ fn Told.about(mut told: Told, seen: Seen, now: u64) {
         let since = job.since ?? now
         let waited = std.u64.saturating_sub(now, since)
         if job.state != "waiting" || waited < WAITS_TOO_LONG { continue }
-        told.add("wait ${job.pid} ${since}", false, since, "${job.program} has waited ${skep.room.age(waited)} on ${machine}", "${job.folder}: needs ${job.why}")
+        told.add("${WAITS}${job.pid} ${since}", false, since, "${job.program} has waited ${skep.room.age(waited)} on ${machine}", "${job.folder}: needs ${job.why}")
     }
     for run in report.ended {
         if !run.killed || !is_newest(run, report.ended) { continue }
-        told.add("killed ${run.command} ${run.project}", false, run.at, "${run.program} was killed on ${machine}", "${run.project}: it needed more than ${run.asked}")
+        told.add("${KILLED}${run.command} ${run.project}", false, run.at, "${run.program} was killed on ${machine}", "${run.project}: it needed more than ${run.asked}")
     }
     let names = report.tools.keys()
     names.sort()

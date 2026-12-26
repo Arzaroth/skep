@@ -10,6 +10,10 @@ use crate::{
 };
 
 pub const SILENT_AFTER: u64 = 120;
+const UNHEARD: &str = "silent";
+const UNREAD: &str = "error";
+const KILLED: &str = "killed ";
+const WAITS: &str = "wait ";
 const WAITS_TOO_LONG: u64 = 30 * 60;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,23 +27,51 @@ pub struct Alert {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Known {
     pub since: u64,
     pub told: bool,
+    pub machine: String,
+    pub title: String,
 }
 
-pub fn date(alerts: &mut [Alert], known: &mut BTreeMap<String, Known>, now: u64) {
-    known.retain(|key, _| alerts.iter().any(|alert| alert.key == *key));
+pub fn date(alerts: &mut [Alert], known: &mut BTreeMap<String, Known>, now: u64) -> Vec<Known> {
+    let hides = |alert: &Alert| {
+        [UNHEARD, UNREAD]
+            .iter()
+            .any(|kind| alert.key == format!("{}/{kind}", alert.machine))
+    };
+    let hidden: Vec<_> = alerts
+        .iter()
+        .filter(|alert| hides(alert))
+        .map(|alert| alert.machine.clone())
+        .collect();
+    let mut over = Vec::new();
+    known.retain(|key, known| {
+        let lasts = alerts.iter().any(|alert| alert.key == *key) || hidden.contains(&known.machine);
+        if !lasts && !is_once(key) {
+            over.push(known.clone());
+        }
+        lasts
+    });
     for alert in alerts.iter_mut() {
         let known = known.entry(alert.key.clone()).or_insert(Known {
             since: now,
-            told: false,
+            machine: alert.machine.clone(),
+            title: alert.title.clone(),
+            ..Known::default()
         });
         if alert.since == 0 {
             alert.since = known.since;
         }
     }
     alerts.sort_by_key(|alert| (!alert.is_urgent, std::cmp::Reverse(alert.since)));
+    over
+}
+
+fn is_once(key: &str) -> bool {
+    let kind = key.split_once('/').map_or("", |(_, kind)| kind);
+    kind.starts_with(KILLED) || kind.starts_with(WAITS)
 }
 
 pub fn alerts(seen: &BTreeMap<String, Seen>, now: u64) -> Vec<Alert> {
@@ -58,13 +90,13 @@ pub fn alerts(seen: &BTreeMap<String, Seen>, now: u64) -> Vec<Alert> {
         if now.saturating_sub(seen.at) > SILENT_AFTER {
             let title = format!("{machine} stopped reporting");
             let detail = "Its last figures are shown until it is back.".to_owned();
-            add("silent", true, seen.at, title, detail);
+            add(UNHEARD, true, seen.at, title, detail);
             continue;
         }
         let report = &seen.report;
         if let Some(error) = &report.error {
             let title = format!("{machine} cannot be read");
-            add("error", true, 0, title, error.clone());
+            add(UNREAD, true, 0, title, error.clone());
             continue;
         }
         if report.ram_free < report.ram_kept {
@@ -321,6 +353,28 @@ mod tests {
         let alerts = alerts(&seen, 10_000);
         assert_eq!(alerts.len(), 1);
         assert_eq!(alerts[0].detail, "Weekly, resets in 2d");
+    }
+
+    #[test]
+    fn what_is_over_is_handed_back_once_the_machine_is_heard() {
+        let alert = |kind: &str| Alert {
+            key: format!("tower/{kind}"),
+            machine: "tower".into(),
+            title: kind.into(),
+            ..Alert::default()
+        };
+        let mut known = BTreeMap::new();
+        let mut next = |alerts: &[&str], now| {
+            let mut alerts: Vec<_> = alerts.iter().map(|kind| alert(kind)).collect();
+            let over = date(&mut alerts, &mut known, now);
+            let over = over.into_iter().map(|known| (known.title, known.since));
+            over.collect::<Vec<_>>()
+        };
+        assert!(next(&["ram", "killed 1", "wait 2"], 5).is_empty());
+        assert!(next(&["silent"], 6).is_empty());
+        assert!(next(&["ram"], 7).contains(&("silent".to_owned(), 6)));
+        assert_eq!(next(&[], 8), [("ram".to_owned(), 5)]);
+        assert!(next(&[], 9).is_empty());
     }
 
     #[test]

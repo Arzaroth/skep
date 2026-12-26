@@ -2,6 +2,7 @@ mod asked;
 pub mod attention;
 pub mod auth;
 mod days;
+mod events;
 pub mod history;
 pub mod jobs;
 mod limits;
@@ -34,6 +35,7 @@ use asked::Asked;
 use attention::{Alert, Known, alerts, date};
 use auth::Auth;
 use days::{DAYS_KEPT, Days};
+use events::{Event, of_report, of_setup, over, started};
 use history::{Sample, peaks};
 use jobs::Jobs;
 use limits::{Limit, changed, courses, limits};
@@ -44,6 +46,7 @@ const MOST_BYTES: u64 = 4 << 20;
 const MOST_LOGIN_BYTES: u64 = 4 << 10;
 const HOUR: u64 = 3600;
 const DAY: u64 = 24 * HOUR;
+const MOST_EVENTS: usize = 500;
 const POINTS: u64 = 240;
 const COOKIE: &str = "skep_session";
 
@@ -58,6 +61,7 @@ pub struct Hub {
     pub auth: Auth,
     history: Days,
     limits: Days,
+    events: Days,
     last_limits: Mutex<Vec<Limit>>,
     seen: Mutex<BTreeMap<String, Seen>>,
     known: Mutex<BTreeMap<String, Known>>,
@@ -144,6 +148,7 @@ impl Hub {
             auth: Auth::new(folder),
             history: Days::new(folder, "history"),
             limits: Days::new(folder, "limits"),
+            events: Days::new(folder, "events"),
             last_limits: Mutex::default(),
             seen: Mutex::new(store::read(folder, "seen")?),
             known: Mutex::new(store::read(folder, "attention")?),
@@ -170,8 +175,20 @@ impl Hub {
     pub fn attention(&self, now: u64) -> Result<Vec<Alert>, String> {
         let seen = self.known_machines()?;
         let mut alerts = alerts(&seen, now);
-        self.change_known(|known| date(&mut alerts, known, now))?;
+        let mut past = Vec::new();
+        self.change_known(|known| past = date(&mut alerts, known, now))?;
+        self.keep_events(&over(past, now))?;
         Ok(alerts)
+    }
+
+    fn keep_events(&self, events: &[Event]) -> Result<(), String> {
+        let times = || events.iter().map(|event| event.at);
+        let (Some(first), Some(last)) = (times().min(), times().max()) else {
+            return Ok(());
+        };
+        let known: Vec<Event> = self.events.since(first, last)?;
+        let mut new = events.iter().filter(|event| !known.contains(event));
+        new.try_for_each(|event| self.events.add(event))
     }
 
     pub fn untold<'a>(&self, alerts: &'a [Alert], before: u64) -> Vec<&'a Alert> {
@@ -276,6 +293,7 @@ impl Hub {
             ("GET", "/api/ask") => Ok(self.asked.so_far(ask.field("id").unwrap_or_default())),
             ("GET", "/api/history") => self.past(ask, now()),
             ("GET", "/api/usage") => self.usage(ask, now()),
+            ("GET", "/api/activity") => self.activity(ask, now()),
             ("GET", "/api/setups") => Ok(Answer::json(200, &json!(self.setups()?.compared()))),
             ("GET", path) => Ok(page(path)),
             _ => Ok(Answer::refused(404, "there is nothing here")),
@@ -328,12 +346,15 @@ impl Hub {
             Err(error) => return Ok(Answer::refused(400, &error.to_string())),
         };
         let machines = self.auth.machines()?;
-        store::update(&self.folder, "setups", |kept: &mut Kept| {
+        let at = now();
+        let event = store::update(&self.folder, "setups", |kept: &mut Kept| {
             kept.keep_only(&machines);
-            kept.machines
-                .insert(machine, ReadSetup { at: now(), setup });
-            Ok(())
+            let before = kept.machines.get(&machine);
+            let event = before.and_then(|before| of_setup(&machine, &before.setup, &setup, at));
+            kept.machines.insert(machine, ReadSetup { at, setup });
+            Ok(event)
         })?;
+        self.keep_events(event.as_slice())?;
         Ok(Answer::json(200, &json!({})))
     }
 
@@ -370,6 +391,7 @@ impl Hub {
             .tools
             .get("TokenGauge")
             .map(|tool| limits(&machine, tool));
+        self.keep_events(&of_report(&machine, before.as_ref(), at, &last.report))?;
         if before.is_none_or(|before| before.at / 60 != at / 60) {
             if let Some(sample) = &sample {
                 self.history.add(sample)?;
@@ -434,6 +456,20 @@ impl Hub {
         Ok(Answer::json(
             200,
             &json!({ "now": now, "machines": machines, "limits": courses(limits) }),
+        ))
+    }
+
+    fn activity(&self, ask: &Ask, now: u64) -> Result<Answer, String> {
+        let days = ask.number("days").unwrap_or(1).clamp(1, DAYS_KEPT);
+        let machines = self.auth.machines()?;
+        let mut events: Vec<Event> = self.events.since(now.saturating_sub(days * DAY), now)?;
+        events.retain(|event| event.machine.is_empty() || machines.contains(&event.machine));
+        events.sort_by_key(|event| std::cmp::Reverse(event.at));
+        let left_out = events.len().saturating_sub(MOST_EVENTS);
+        events.truncate(MOST_EVENTS);
+        Ok(Answer::json(
+            200,
+            &json!({ "now": now, "events": events, "left_out": left_out }),
         ))
     }
 
@@ -550,7 +586,10 @@ pub fn serve(
                 })
             })
             .collect();
-        let mut last = None;
+        let mut last = hub.keep_events(&[started(now())]).err();
+        if let Some(error) = &last {
+            tell(error);
+        }
         while !handlers.iter().any(|handler| handler.is_finished()) {
             let error = notify::notify(hub, sources, now()).err();
             if let Some(error) = error.as_ref().filter(|_| error != last) {
