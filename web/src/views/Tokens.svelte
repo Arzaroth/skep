@@ -55,7 +55,7 @@
   });
   function look(by: By, name: string): string {
     if (name === OTHER || !names[by].includes(name)) return "other";
-    return `tint-${by === "machine" ? tints.get(name) : names[by].indexOf(name) + 1}`;
+    return `tint-${by === "machine" ? tints.get(name) : (names[by].indexOf(name) % TINTS) + 1}`;
   }
 
   const date = (key: string) =>
@@ -103,8 +103,8 @@
   </section>
 
   <div class="trio">
-    <Ranks title="Models" when={range === "7d" ? "last 7 days" : "last 30 days"} parts={recent("model")} look={(name) => look("model", name)} {of} {show} />
-    <Ranks title="Machines" when={range === "7d" ? "last 7 days" : "last 30 days"} parts={recent("machine")} look={(name) => look("machine", name)} {of} {show} />
+    <Ranks title="Models" when={range === "7d" ? "last 7 days" : "this month"} parts={recent("model")} look={(name) => look("model", name)} {of} {show} />
+    <Ranks title="Machines" when={range === "7d" ? "last 7 days" : "this month"} parts={recent("machine")} look={(name) => look("machine", name)} {of} {show} />
     <Ranks title="Accounts" when="last {RANGES[range]}" parts={together(whole)} look={(name) => look("account", name)} {of} {show} />
   </div>
   {#if read.length}<p class="none more">Read by TokenGauge <Ago at={Math.max(...read)} />.</p>{/if}

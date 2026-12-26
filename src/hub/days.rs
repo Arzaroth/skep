@@ -107,7 +107,7 @@ mod tests {
         assert!(days.since::<Entry>(0, DAY).unwrap().is_empty());
         days.add(&Entry(5)).unwrap();
         days.add(&Entry(DAY + 5)).unwrap();
-        fs::write(days.file(2), "17280").unwrap();
+        fs::write(days.file(2), "[17").unwrap();
         days.add(&Entry(2 * DAY + 5)).unwrap();
         assert_eq!(days.since::<Entry>(6, 2 * DAY).unwrap(), [Entry(DAY + 5)]);
 

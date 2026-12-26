@@ -365,8 +365,10 @@ impl Hub {
     }
 
     fn keep_limits(&self, read: Vec<Limit>) -> Result<(), String> {
-        let mut last = self.last_limits.lock().unwrap_or_else(|e| e.into_inner());
-        let changed = changed(&mut last, read);
+        let changed = {
+            let mut last = self.last_limits.lock().unwrap_or_else(|e| e.into_inner());
+            changed(&mut last, read)
+        };
         changed.iter().try_for_each(|limit| self.limits.add(limit))
     }
 

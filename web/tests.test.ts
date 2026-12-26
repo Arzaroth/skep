@@ -278,7 +278,7 @@ test("the amounts of TokenGauge are read back as numbers", () => {
     ["$1,651", "$50.79", "1.6B", "123.8M", "1.2K", "812", "", "none"].map(usage.amount),
     [1651, 50.79, 1.6e9, 123.8e6, 1200, 812, 0, 0],
   );
-  assert.deepEqual([0, 812, 1200, 123.8e6, 1.6e9].map(usage.tokens), ["0", "812", "1.2K", "124M", "1.6B"]);
+  assert.deepEqual([0, 812, 1200, 999_999, 123.8e6, 1.6e9].map(usage.tokens), ["0", "812", "1.2K", "1M", "124M", "1.6B"]);
 });
 
 test("an account that several machines report is counted once", () => {
@@ -287,6 +287,8 @@ test("an account that several machines report is counted once", () => {
   );
   assert.deepEqual(all.map(({ label }) => label), ["Claude", "Codex"]);
   assert.equal(usage.total(usage.slices(all, "12m", "account")).tokens, 7000);
+  const uneven = usage.accounts(reported({ anvil: [account("Claude", ["1K"]), account("Codex", ["1K", "1K", "1K", "1K", "1K"])] }));
+  assert.deepEqual(usage.slices(uneven, "12m", "account").map(({ isPartial }) => isPartial), [false, false, false, false, true]);
 });
 
 test("days are split by model, by machine and by account", () => {

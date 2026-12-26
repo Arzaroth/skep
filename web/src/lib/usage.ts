@@ -64,7 +64,8 @@ export function slices(all: Account[], range: Range, by: By): Slice[] {
   const found = new Map<string, Slice>();
   for (const account of all) {
     for (const { key, partial, tokens, usd } of past(account, range)) {
-      const slice = found.get(key) ?? { key, isPartial: partial, parts: [] };
+      const slice = found.get(key) ?? { key, isPartial: false, parts: [] };
+      slice.isPartial ||= partial;
       slice.parts.push({ name: account.label, tokens: amount(tokens), usd: amount(usd) });
       found.set(key, slice);
     }
@@ -111,7 +112,7 @@ export function change(all: Account[], days: number, of: "tokens" | "usd"): numb
 }
 
 export function tokens(count: number): string {
-  const [name, unit] = Object.entries(UNITS).toReversed().find(([, unit]) => count >= unit) ?? ["", 1];
+  const [name, unit] = Object.entries(UNITS).toReversed().find(([, unit]) => count >= unit * 0.9995) ?? ["", 1];
   const value = count / unit;
   return `${value >= 100 ? Math.round(value) : Number(value.toFixed(1))}${name}`;
 }
