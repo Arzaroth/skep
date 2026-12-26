@@ -38,7 +38,7 @@ Usage and Tools hold several pages, shown as tabs. Each view has its own address
 |---|---|
 | `/` | the RAM that is free for jobs, every machine side by side, what needs a look, the jobs, the quotas and the load. `/machines` opens it too |
 | `/machines/<name>` | one machine: memory, processor, disks, load, jobs and what is worth cleaning |
-| `/jobs` | the jobs of all machines, what they asked for and use, why some wait, and those that ended in the last day |
+| `/jobs` | the jobs of all machines, what they asked for and use, why some wait, and those that ended in the last 30 days |
 | `/storage` | the space used by each machine, its disks from the fullest, and what is worth cleaning |
 | `/tokens` | tokens and their cost by day or month, split by model, machine and account |
 | `/quotas` | each quota with its forecast, and how full it was over the last 8 days |
@@ -77,6 +77,7 @@ hub did not confirm it, because the session may then still be open.
 | `/api/jobs`, `/api/work` | carry [jobs to other machines](remote.md) |
 | `GET /api/state` | the last report of each machine, its peak in the last hour, and what needs attention |
 | `GET /api/history?machine=&hours=` | the peaks of a machine over time |
+| `GET /api/ended?before=&machine=&killed=1` | [ended jobs](../decisions/DEC-20261226-c2d477-ended-jobs.md) with their figures, 100 at a time from the newest, and `next` to read on |
 | `GET /api/activity?days=` | the newest 500 events in the last 1 to 30 days, and how many were left out |
 | `GET /api/usage?days=` | the token use each machine reported, and how full the quotas were |
 | `POST`, `GET /api/setup` | takes the [setup](setups.md) of a machine, tells it how it differs |
@@ -104,7 +105,8 @@ Remuda page to open its own proxy controls. No proxy key is sent to skep's hub.
 
 Versions compares the versions of skep, Remuda, TokenGauge and Kiln. It checks pacman,
 dpkg-query, rpm and Homebrew in order. The first installed one supplies the list.
-The page searches the first 5,000 names and versions, displaying up to 100 matches.
+A machine sends its first 5,000 packages. The page lists those whose versions differ between
+machines that share a package manager, and finds any other by name or version.
 It never updates packages.
 
 ## What needs attention
