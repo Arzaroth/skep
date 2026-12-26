@@ -50,9 +50,9 @@ class Finder {
 
   async find(wait = LOOK_AGAIN) {
     const words = phrases(this.text);
+    if (!words.length) return;
     const turn = ++this.#turn;
     this.problem = null;
-    if (!words.length) return;
     this.isAsking = true;
     this.replies = null;
     this.words = words;
@@ -78,6 +78,9 @@ class Finder {
     this.problem = null;
     this.isAsking = false;
     this.text = "";
+    this.space = "";
+    this.days = 0;
+    this.words = [];
   }
 }
 

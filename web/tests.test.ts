@@ -415,8 +415,13 @@ test("a search shows each machine as it answers", async () => {
   next("/api/search")(500, { error: "no search" });
   await failing;
   assert.equal(finder.problem, "no search");
+  finder.space = "work";
   const late = finder.find(0);
+  finder.text = '""';
+  await finder.find(0);
+  assert.equal(finder.isAsking, true);
   finder.forget();
+  assert.deepEqual([finder.space, finder.isAsking], ["", false]);
   next("/api/search")(200, { id: "8" });
   await late;
   assert.equal(finder.replies, null);
