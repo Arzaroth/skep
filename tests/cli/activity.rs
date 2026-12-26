@@ -240,7 +240,7 @@ fn an_inspection_returns_only_public_settings_and_installed_packages() {
     assert!(skep::inspect::inspect(&sources, "router").is_err());
     host.script(
         "bin/dpkg-query",
-        "printf 'installed z 2\\nconfig-files old 1\\ninstalled a 3\\n'",
+        "printf 'installed z 2\\n\\nconfig-files old 1\\ninstalled a 3\\n'",
     );
     let found = read("maintenance");
     assert_eq!(found["packages"], json!(["a 3", "z 2"]));
