@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { actions, canClean } from "../lib/actions.svelte.ts";
+  import ActionButton from "./ActionButton.svelte";
+  import { withPendingCleanup, canClean } from "../lib/actions.svelte.ts";
   import { short, size } from "../lib/comb.ts";
-  import { byKind, places } from "../lib/fleet.ts";
+  import { byKind } from "../lib/fleet.ts";
   import type { Machine } from "../lib/types.ts";
   import Ago from "./Ago.svelte";
   import Choice from "./Choice.svelte";
@@ -16,7 +17,7 @@
   let wanted = $state("");
 
   const isFleet = $derived(machines.length > 1);
-  const all = $derived(places(machines));
+  const all = $derived(withPendingCleanup(machines));
   const kinds = $derived(byKind(all));
   const kind = $derived(kinds.some(([what]) => what === wanted) ? wanted : "");
   const picked = $derived(all.filter(({ what }) => !kind || what === kind));
@@ -59,10 +60,8 @@
               <td class="number">
                 {#if place.targets?.length && canClean(place.machine)}
                   {const targets = $derived(place.targets)}
-                  <button aria-label="Clean up {place.what} in {place.folder} on {place.machine}"
-                    onclick={() => (actions.selected = { machine: place.machine, kind: "clean", what: place.what, targets })}>
-                    Clean up
-                  </button>
+                  <ActionButton label="Clean up" description="Clean up {place.what} in {place.folder} on {place.machine}"
+                    target={{ machine: place.machine, kind: "clean", what: place.what, targets, place }} />
                 {/if}
               </td>
             {/if}

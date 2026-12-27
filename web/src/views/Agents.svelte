@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { actions, enabled, canSync } from "../lib/actions.svelte.ts";
+  import ActionButton from "../parts/ActionButton.svelte";
+  import { enabled, canSync } from "../lib/actions.svelte.ts";
   import { rows, type Cell } from "../lib/agents.ts";
   import { count } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
@@ -50,7 +51,7 @@
       <option value="">{compared?.baseline ? "Change baseline…" : "Choose a baseline…"}</option>
       {#each names as name (name)}<option value={name}>{name}</option>{/each}
     </select>
-    <button class="apply" disabled={!selected || hub.savingBaseline} onclick={choose}>
+    <button class={hub.savingBaseline ? "working" : "apply"} disabled={!selected || hub.savingBaseline} onclick={choose}>
       {hub.savingBaseline ? "Saving…" : "Set baseline"}
     </button>
   {/if}
@@ -125,10 +126,10 @@
                 {#if item && !lost && enabled(open.machine)}
                   {#each parts as part}
                     {#if canSync(open.agent, item, part)}
-                      <button onclick={() => (actions.selected = {
-                        machine: open!.machine, kind: "sync",
-                        setting: { baseline: compared!.baseline!, agent: open!.agent, item, part },
-                      })}>Apply {part.name}</button>
+                      <ActionButton label={"Apply " + part.name} target={{
+                        machine: open.machine, kind: "sync",
+                        setting: { baseline: compared.baseline, agent: open.agent, item, part },
+                      }} />
                     {/if}
                   {/each}
                 {/if}

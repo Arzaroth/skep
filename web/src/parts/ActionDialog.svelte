@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { size } from "../lib/comb.ts";
-  import { actions, canClean, cleanupRequest, enabled, type Request } from "../lib/actions.svelte.ts";
-  import { Asking } from "../lib/asking.svelte.ts";
+  import { actions, canClean, cleanupRequest, enabled, submit, type Request } from "../lib/actions.svelte.ts";
+  import ActionStatus from "./ActionStatus.svelte";
   import Badge from "./Badge.svelte";
 
   const labels = {
@@ -11,7 +11,6 @@
     cancel: "Cancel job", stop: "Stop job", load: "Load model", unload: "Unload model", sync: "Apply setting",
   };
   const action = $derived(actions.selected);
-  const request = new Asking<boolean>();
   let dialog: HTMLDialogElement;
   let minutes = $state(60);
   let partial = $state(false);
@@ -19,43 +18,24 @@
   let vram = $state(0);
   let cpus = $state(0);
   const available = (target: Request) => target.kind === "clean" ? canClean(target.machine) : enabled(target.machine);
-  let result = $state("");
-  let problem = $state("");
-
   $effect(() => {
     if (action) dialog.showModal();
   });
 
   function reset() {
-    request.forget();
     actions.selected = null;
-    result = problem = "";
     minutes = 60;
     partial = false;
     ram = vram = cpus = 0;
   }
   onDestroy(reset);
 
-  async function send(target: Request) {
-    if (request.isAsking || !available(target) || problem || result) return;
-    const payload = target.kind === "reserve"
-      ? { ...target, minutes, ...(partial && { ram, vram, cpus }) }
-      : target.kind === "clean" ? cleanupRequest(target)
-      : "pid" in target ? { machine: target.machine, kind: target.kind, pid: target.pid, started: target.started } : target;
-    if (!payload) return;
-    await request.send(payload, 500, true);
-    if (action !== target) return;
-    const reply = request.replies?.[target.machine];
-    if (reply?.value === true) {
-      result = target.kind === "clean" ? "Folder deleted. The next report will show the remaining space."
-        : target.kind === "sync" || "model" in target
-        ? "Change confirmed. The next reading can take a minute."
-        : "Request accepted. The next machine report will show the result.";
-    } else {
-      problem = request.problem ?? reply?.error ?? "No confirmation received. Check the latest report before trying again.";
-    }
+  function send(target: Request) {
+    if (submit(target, { minutes, ...(partial && { ram, vram, cpus }) })) dialog.close();
   }
 </script>
+
+<ActionStatus />
 
 <dialog bind:this={dialog} onclose={reset} aria-labelledby="action-title">
   {#if action}
@@ -63,13 +43,7 @@
     <form onsubmit={(e) => { e.preventDefault(); void send(target); }}>
       <span class="who"><Badge name={target.machine} />{target.machine}</span>
       <h2 id="action-title">{target.kind === "clean" ? target.what : labels[target.kind]}</h2>
-      {#if result}
-        <p role="status">{result}</p>
-      {:else if problem}
-        <p class="error" role="alert">{problem}</p>
-      {:else if request.isAsking}
-        <p role="status">Waiting for {target.machine}. Closing this window won’t cancel the request.</p>
-      {:else if !available(target)}
+      {#if !available(target)}
         <p role="alert">This machine is no longer available.</p>
       {:else if target.kind === "clean"}
         {const folder = $derived(target.targets[0])}
@@ -121,8 +95,8 @@
         <p>In {setting.agent}’s {setting.item}, change <b>{setting.part.name}</b> from <b>{setting.part.found}</b> to <b>{setting.part.wanted}</b> to match {setting.baseline}.</p>
       {/if}
       <footer>
-        <button type="button" onclick={() => dialog.close()}>{result || problem || request.isAsking ? "Close" : "Back"}</button>
-        {#if !result && !problem && !request.isAsking && available(target)}
+        <button type="button" onclick={() => dialog.close()}>Back</button>
+        {#if available(target)}
           <button type="submit" class={["apply", { danger: target.kind === "clean" }]}
             disabled={target.kind === "clean" ? !cleanupRequest(target) : target.kind === "reserve" && partial && !ram && !vram && !cpus}>{labels[target.kind]}</button>
         {/if}

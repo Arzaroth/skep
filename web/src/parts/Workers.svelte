@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { actions, enabled } from "../lib/actions.svelte.ts";
+  import ActionButton from "./ActionButton.svelte";
+  import { enabled } from "../lib/actions.svelte.ts";
   import { size } from "../lib/comb.ts";
   import { availability, count, freeForJobs, type Availability } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
@@ -58,9 +59,8 @@
               <td class="number" data-label="RAM free for jobs"><b>{size(freeForJobs(report, hub.now))}</b></td>
               <td>
                 {#if takes?.projects.length && enabled(machine.name)}
-                  <button onclick={() => (actions.selected = { machine: machine.name, kind: report.paused ? "resume" : "pause" })}>
-                    {report.paused ? "Resume" : "Pause"}
-                  </button>
+                  <ActionButton label={report.paused ? "Resume" : "Pause"}
+                    target={{ machine: machine.name, kind: report.paused ? "resume" : "pause" }} />
                 {/if}
               </td>
             {/if}

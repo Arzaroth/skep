@@ -1875,3 +1875,28 @@ body:has(.login) {
     transition: none !important;
   }
 }
+
+.working {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--honey-ink);
+  white-space: nowrap;
+}
+
+.working::before {
+  content: "";
+  width: 0.8em;
+  height: 0.8em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .working::before { animation: turning 0.85s linear infinite; }
+}
+
+@keyframes turning {
+  to { transform: rotate(1turn); }
+}

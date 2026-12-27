@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { actions, enabled } from "../lib/actions.svelte.ts";
+  import ActionButton from "../parts/ActionButton.svelte";
+  import { enabled } from "../lib/actions.svelte.ts";
   import { count } from "../lib/fleet.ts";
   import { problems, readings } from "../lib/tools.ts";
   import type { Kiln, Machine } from "../lib/types.ts";
@@ -43,9 +44,8 @@
                   {#if configured === false}
                     <small class="none">Select in Kiln first</small>
                   {:else}
-                    <button onclick={() => (actions.selected = { machine: name, kind: loaded ? "unload" : "load", model: id })}>
-                      {loaded ? "Unload" : "Load"}
-                    </button>
+                    <ActionButton label={loaded ? "Unload" : "Load"}
+                      target={{ machine: name, kind: loaded ? "unload" : "load", model: id }} />
                   {/if}
                 {/if}
               </td>
