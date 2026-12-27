@@ -2,8 +2,10 @@
   import { hub } from "../lib/hub.svelte.ts";
   import { pagePath, sectionOf, SECTIONS } from "../lib/route.ts";
   import { router } from "../lib/router.svelte.ts";
+  import { chooseTheme, themes, type Theme } from "../lib/theme.ts";
   import SearchField from "./SearchField.svelte";
 
+  let theme = $state(document.documentElement.dataset.theme as Theme);
   const here = $derived(sectionOf(router.route.view));
 </script>
 
@@ -16,6 +18,15 @@
       {/each}
     </nav>
     <SearchField />
+    <label class="theme" title="Theme · {theme}">
+      <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" stroke="none" />
+      </svg>
+      <select aria-label="Theme" bind:value={() => theme, (name) => { theme = name; chooseTheme(name); }}>
+        {#each themes as name}<option value={name}>{name}</option>{/each}
+      </select>
+    </label>
     <button onclick={() => hub.logOut()}>Log out</button>
   </div>
 </header>
