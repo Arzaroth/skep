@@ -6,7 +6,7 @@ type Part = Difference["parts"][number];
 type Action =
   | { kind: "reserve" | "release"; reserved: Reserved | null }
   | { kind: "pause" | "resume" }
-  | { kind: "cancel" | "stop"; pid: number; started: number; program: string }
+  | { kind: "cancel" | "stop"; pid: number; started: string; program: string }
   | { kind: "load" | "unload"; model: string }
   | { kind: "sync"; setting: { baseline: string; agent: string; item: string; part: Part } };
 
@@ -14,8 +14,10 @@ export type Request = Action & { machine: string };
 
 export const actions = $state<{ selected: Request | null }>({ selected: null });
 
+const machines = $derived(new Map(hub.state?.machines.map((machine) => [machine.name, machine])));
+
 export function enabled(name: string) {
-  const machine = hub.state?.machines.find((m) => m.name === name);
+  const machine = machines.get(name);
   return !hub.lost && !!machine?.report?.controls && availability(machine, hub.now) !== "unavailable";
 }
 

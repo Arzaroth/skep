@@ -10,7 +10,7 @@ pub struct Action {
     cpus: u64 = 0,
     reserved: Option<skep.settings.Reservation> = .None,
     pid: u32 = 0,
-    started: Option<u64> = .None,
+    started: Option<str> = .None,
     model: str = "",
     setting: Option<skep.setups.Change> = .None,
 }
@@ -58,14 +58,20 @@ fn stop(sources: skep.Sources, action: Action) needs { std.sys.Fs, std.sys.Proce
     let unit: Option<str> = skep.queue.update(sources, { mut jobs =>
         for index in 0..jobs.len() {
             let job = jobs[index].job.clone()
-            if job.pid != action.pid || action.started != .Some(job.started) || job.ended { continue }
+            if job.pid != action.pid || action.started != .Some("${job.started}") || job.ended { continue }
             if job.running != (action.kind == "stop") { fail refused("the job changed state") }
             if job.running && sources.mac is .None {
                 if skep.queue.group(sources, job) is .None { fail refused("cannot verify the job scope") }
                 return .Some(job.unit())
             }
-            if job.running && job.watcher is .None { fail refused("the job has no watcher") }
-            jobs[index].job.cancelled = true
+            if !job.cancellable { fail refused("the job was started by an older skep") }
+            if job.running {
+                let .Some(watcher) = job.watcher else { fail refused("the job has no watcher") }
+                if skep.queue.started(sources, watcher.pid) != .Some(watcher.started) { fail refused("the watcher is no longer running") }
+                let marker = skep.queue.stop_path(sources, job)?
+                let file = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(marker), .CreateNew, 384u32) catch { _ => fail refused("cannot request a stop from the watcher") }
+                std.sys.Fs.close(move file) ?? ()
+            } else { jobs[index].job.cancelled = true }
             return .None
         }
         fail refused("the job is no longer in the queue")

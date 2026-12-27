@@ -10,7 +10,7 @@ export interface Held { name: string; ram: number }
 export interface Reserved { until: number; whole: boolean; ram: number; vram: number; cpus: number }
 export interface Job {
   pid: number;
-  started?: number | null;
+  started?: string | null;
   program: string;
   folder: string;
   state: string;

@@ -77,6 +77,7 @@ fn asked(request: Request, sources: skep.Sources) -> skep.queue.Job needs { std.
         cpus: request.cpus,
         alone: request.alone,
         running: false,
+        cancellable: true,
         since: .Some(skep.settings.now()),
         program: name(request.command[0]),
         folder: std.sys.Fs.resolve(".") ?? "",

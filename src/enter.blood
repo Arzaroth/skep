@@ -110,6 +110,8 @@ fn keep(sources: skep.Sources, job: skep.queue.Job, peak: skep.Bytes, was_killed
 
 /// Nothing on a Mac limits the memory of a job, so its watcher does, and ends it when it cannot see it.
 fn follow_tree(sources: skep.Sources, tools: str, job: skep.queue.Job, me: u32) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { skep.store.BadFile } {
+    let marker = skep.queue.stop_path(sources, job)?
+    defer std.sys.Fs.remove(marker) ?? ()
     let tree = skep.mac.tree(job, me)
     let wait = std.time.Duration { ns: std.num.min(sources.poll, 200000000).to_i64() }
     let since = std.sys.Clock.now()
@@ -136,8 +138,7 @@ fn follow_tree(sources: skep.Sources, tools: str, job: skep.queue.Job, me: u32) 
         if tree.members.len() == 0 { break }
         let has_ended = !tree.has(job)
         was_killed = was_killed || ram > job.ram
-        let current = skep.store.read(skep.queue.folder(sources)?, "jobs", std.Vec.new<skep.queue.Entry>()) catch { _ => std.Vec.new() }
-        let stopped = if the_job(current, skep.queue.Process { pid: job.pid, started: job.started }) is .Some(one) { one.cancelled } else { false }
+        let stopped = job.cancellable && (std.sys.Fs.exists(marker) ?? false)
         if was_killed || stopped || (has_ended && job.contained) { tree.kill() }
         if has_ended {
             if took is .None { took = .Some(std.sys.Clock.now() - since) }

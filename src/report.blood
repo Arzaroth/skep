@@ -44,7 +44,7 @@ pub struct Reserved { until: u64 = 0, whole: bool = false, ram: skep.Bytes = ske
 @derive(std.Json)
 pub struct Job {
     pid: u32 = 0,
-    started: Option<u64> = .None,
+    started: Option<str> = .None,
     program: str = "",
     folder: str = "",
     state: str = "",
@@ -109,7 +109,7 @@ fn read(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) -> Repor
         let job = listed.entry.job
         report.jobs.push(Job {
             pid: job.pid,
-            started: .Some(job.started),
+            started: if job.cancellable || (job.running && sources.mac is .None) { .Some("${job.started}") } else { .None },
             program: job.program.clone(),
             folder: job.folder.clone(),
             state: job.state(),

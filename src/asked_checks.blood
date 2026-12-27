@@ -158,9 +158,9 @@ pub fn an_agent_verifies_actions(tmp: std.r#test.TempDir) needs { std.sys.Host, 
     assert skep.settings.reservation(sources)? is .None
     assert denied(sources, skep.actions.Action { machine: "tower", kind: "reserve" })
     process(tmp, 42, "S", 7)?
-    queued(tmp, "[{\"pid\":42,\"started\":7,\"ram\":8,\"vram\":0,\"running\":false}]")?
-    let cancel = skep.actions.Action { machine: "tower", kind: "cancel", pid: 42, started: .Some(7) }
-    assert denied(sources, skep.actions.Action { started: .Some(8), ..cancel.clone() })
+    queued(tmp, "[{\"pid\":42,\"started\":7,\"ram\":8,\"vram\":0,\"running\":false,\"cancellable\":true}]")?
+    let cancel = skep.actions.Action { machine: "tower", kind: "cancel", pid: 42, started: .Some("7") }
+    assert denied(sources, skep.actions.Action { started: .Some("8"), ..cancel.clone() })
     skep.actions.apply(sources, cancel)?
     assert queue(tmp).contains("\"cancelled\":true")
     queued(tmp, "[{\"pid\":42,\"started\":7,\"ram\":8,\"vram\":0,\"running\":true}]")?
