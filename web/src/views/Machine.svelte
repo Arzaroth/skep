@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { actions, enabled } from "../lib/actions.svelte.ts";
   import { size } from "../lib/comb.ts";
   import { freeForJobs, stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
@@ -18,11 +19,20 @@
 
   const report = $derived(machine.report);
   const state = $derived(stateOf(machine, hub.now));
+  const reserved = $derived(report?.reserved && report.reserved.until > hub.now ? report.reserved : null);
   const own = $derived([machine]);
 </script>
 
 <div class={["machine", { old: state === "silent" }]}>
   <Head title={machine.name} badge={machine.name}>
+    {#if enabled(machine.name)}
+      <button onclick={() => (actions.selected = { kind: "reserve", machine: machine.name, reserved })}>{reserved ? "Change reservation" : "Reserve"}</button>
+      {#if reserved}
+        <button onclick={() => (actions.selected = { kind: "release", machine: machine.name, reserved })}>Release</button>
+      {/if}
+    {:else if report?.controls === false}
+      <small class="none">To enable controls, set <code>allow_actions = true</code> under [hub] on {machine.name}.</small>
+    {/if}
     {#snippet says()}
       <StateDot {state} />
       {#if report && !report.error}<span><b>{size(freeForJobs(report, hub.now))}</b> of RAM free for jobs</span>{/if}

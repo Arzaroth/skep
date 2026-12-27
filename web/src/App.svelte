@@ -4,6 +4,7 @@
   import { PAGES, type Page } from "./lib/route.ts";
   import { router } from "./lib/router.svelte.ts";
   import { finder } from "./lib/search.svelte.ts";
+  import ActionDialog from "./parts/ActionDialog.svelte";
   import Ago from "./parts/Ago.svelte";
   import Bar from "./parts/Bar.svelte";
   import Tabs from "./parts/Tabs.svelte";
@@ -43,6 +44,7 @@
   {/if}
 {:else}
   <Bar />
+  <ActionDialog />
   <main>
     {#if hub.lost}<p class="lost" role="status">{hub.lost}. These figures were read <Ago at={hub.state.now} />.</p>{/if}
     <Tabs />

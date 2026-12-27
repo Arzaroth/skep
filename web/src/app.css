@@ -1603,6 +1603,11 @@ body:has(.login) {
     grid-template-columns: 6.5rem minmax(0, 1fr) auto;
   }
 
+  .queue td.job-action {
+    grid-area: 1 / 3;
+    justify-self: end;
+  }
+
   .queue td.main {
     max-width: none !important;
     grid-column: 1 / 3;

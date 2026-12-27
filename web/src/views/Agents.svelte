@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { actions, enabled, canSync } from "../lib/actions.svelte.ts";
   import { rows, type Cell } from "../lib/agents.ts";
   import { count } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
@@ -113,6 +114,7 @@
         <h2>{open.agent} on {open.machine} <small>compared with {compared.baseline}</small></h2>
         <button class="quiet" onclick={() => (open = null)}>Close</button>
       </div>
+      <p class="none">Apply individual model and preference changes below. Hidden values, skills and instructions can only be compared.</p>
       <ul>
         {#each own as { item, what, parts, lines }}
           <li>
@@ -120,6 +122,16 @@
               <summary><strong>{item}</strong> {WHAT[what]}</summary>
               {#if parts.length || lines.length}
                 <pre>{#each parts as part}{part.name}: {part.found ?? "nothing"} there, {part.wanted ?? "nothing"} wanted{"\n"}{/each}{#each lines as line}<svelte:element this={KINDS[line.slice(0, 2)] ?? "span"}>{line}{"\n"}</svelte:element>{/each}</pre>
+                {#if item && !lost && enabled(open.machine)}
+                  {#each parts as part}
+                    {#if canSync(open.agent, item, part)}
+                      <button onclick={() => (actions.selected = {
+                        machine: open!.machine, kind: "sync",
+                        setting: { baseline: compared!.baseline!, agent: open!.agent, item, part },
+                      })}>Apply {part.name}</button>
+                    {/if}
+                  {/each}
+                {/if}
               {:else}
                 <p class="none">{what === "missing" ? `It is on ${compared.baseline} only.` : `It is not on ${compared.baseline}.`}</p>
               {/if}

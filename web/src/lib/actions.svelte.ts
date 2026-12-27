@@ -1,0 +1,27 @@
+import { availability } from "./fleet.ts";
+import { hub } from "./hub.svelte.ts";
+import type { Difference, Reserved } from "./types.ts";
+
+type Part = Difference["parts"][number];
+type Action =
+  | { kind: "reserve" | "release"; reserved: Reserved | null }
+  | { kind: "pause" | "resume" }
+  | { kind: "cancel" | "stop"; pid: number; started: number; program: string }
+  | { kind: "load" | "unload"; model: string }
+  | { kind: "sync"; setting: { baseline: string; agent: string; item: string; part: Part } };
+
+export type Request = Action & { machine: string };
+
+export const actions = $state<{ selected: Request | null }>({ selected: null });
+
+export function enabled(name: string) {
+  const machine = hub.state?.machines.find((m) => m.name === name);
+  return !hub.lost && !!machine?.report?.controls && availability(machine, hub.now) !== "unavailable";
+}
+
+export function canSync(agent: string, item: string, part: Part) {
+  if (![part.found, part.wanted].every((v) => v && /^[a-z0-9._+:/-]{1,100}$/i.test(v))) return false;
+  return (agent === "Codex" && item === "config.toml" && ["model", "model_reasoning_effort", "model_verbosity", "personality"].includes(part.name))
+    || (agent === "Claude Code" && item === "settings.json" && ["model", "effortLevel", "language"].includes(part.name))
+    || (agent === "OpenCode" && item === "opencode.json" && ["model", "small_model"].includes(part.name));
+}
