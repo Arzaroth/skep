@@ -78,11 +78,25 @@ fn inventory_reply(state: State, key: str) -> Option<skep.asked.Reply> needs { s
     .Some(found.reply.clone())
 }
 
+fn Open.pending(one: Open) -> bool {
+    if one.question.action is .None { return false }
+    for name in one.turns.keys() {
+        if one.turns.get_view(name) is .Some(turn) && turn.reply is .None { return true }
+    }
+    false
+}
+
 /// Asks every machine that can answer, and says why the others cannot.
 pub fn Asked.ask(asked: Asked, question: skep.asked.Question, seen: std.Map<str, skep.attention.Seen>, only_report: std.Map<str, str>) -> skep.listen.Answer needs { std.sys.Clock, std.sys.Random } fails { skep.run.Refused } {
     let id = skep.auth.random(16)?
-    asked.state.with({ mut state =>
+    let accepted = asked.state.with({ mut state =>
         asked.sweep(mut state)
+        let oldest: Option<u64> = .None
+        for index in 0..state.open.len() {
+            if state.open[index].pending() {
+                if question.action is .Some(action) && state.open[index].turns.contains(action.machine) { return false }
+            } else if oldest is .None { oldest = .Some(index) }
+        }
         let turns = std.Map.new<str, Turn>()
         for name in seen.keys() {
             let .Some(one) = seen.lookup(name) else { continue }
@@ -95,10 +109,15 @@ pub fn Asked.ask(asked: Asked, question: skep.asked.Question, seen: std.Map<str,
                 else { .None }
             turns.insert(name.clone(), Turn { reply })
         }
-        if state.open.len() >= MOST_OPEN { let _ = state.open.remove(0) catch { std.NotFound { .. } => return () } }
+        if state.open.len() >= MOST_OPEN {
+            let .Some(index) = oldest else { return false }
+            let _ = state.open.remove(index) catch { _ => return false }
+        }
         state.open.push(Open { question: skep.asked.Question { id: id.clone(), ..question.clone() }, since: std.sys.Clock.now(), turns })
         skep.hub_jobs.tell(mut state.changed)
+        true
     })
+    if !accepted { return skep.hub.refused(429, "an action is already pending or the hub is busy, try again shortly") }
     skep.hub.json(200, Opened { id })
 }
 
