@@ -146,6 +146,19 @@ pub fn an_agent_verifies_actions(tmp: std.r#test.TempDir) needs { std.sys.Host, 
     let pause = skep.actions.Action { machine: "tower", kind: "pause" }
     assert denied(sources, pause)
     write(tmp, "config.toml", "[hub]\nallow_actions = true\n[jobs]\nprojects = ['*']\n")?
+    let update = skep.actions.Action { machine: "tower", kind: "update", tool: "Other", version: "1.2.3" }
+    assert denied(sources, update)
+    for (name, binary) in [("TailGauge", "tailgauge"), ("Veil", "veil"), ("Kiln", "kiln"), ("TokenGauge", "tokengauge"), ("Remuda", "remuda")] {
+        update.tool = name.clone()
+        script(tmp, "bin/${binary}", "case $$1 in --version) echo 1.2.3 ;; --update) echo ok > ${tmp.path()}/${binary}.done ;; *) exit 1 ;; esac")?
+        assert skep.inspect.maintenance(sources).tools.lookup(name) == .Some("1.2.3")
+        skep.actions.apply(sources, update)?
+        assert std.sys.Fs.exists("${tmp.path()}/${binary}.done")?
+    }
+    update.version = "1.0"
+    assert denied(sources, update)
+    script(tmp, "bin/remuda", "if test $$1 = --version; then echo 1.0; else exit 1; fi")?
+    assert denied(sources, update)
     let answer = skep.asked.reply(sources, skep.asked.Question { action: .Some(pause.clone()) })
     assert answer.value.encode() == "true" && skep.worker.paused(sources)?
     skep.actions.apply(sources, skep.actions.Action { machine: "tower", kind: "resume" })?
