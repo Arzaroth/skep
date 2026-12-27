@@ -1,0 +1,71 @@
+namespace skep.actions
+
+@derive(std.Json)
+pub struct Action {
+    machine: str,
+    kind: str,
+    minutes: u64 = 0,
+    ram: u64 = 0,
+    vram: u64 = 0,
+    cpus: u64 = 0,
+    reserved: Option<skep.settings.Reservation> = .None,
+    pid: u32 = 0,
+    started: Option<u64> = .None,
+    model: str = "",
+}
+
+fn refused(why: str) -> skep.run.Refused { skep.run.Refused { why: why.clone() } }
+
+pub fn apply(sources: skep.Sources, action: Action) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { skep.run.Refused, skep.store.BadFile } {
+    let settings = skep.settings.settings(sources)?
+    if !settings.allow_actions { fail refused("the owner has not enabled actions on this machine") }
+    match action.kind {
+        "reserve" | "release" => reserve(sources, action)?,
+        "pause" | "resume" => {
+            if settings.jobs.projects.is_empty() { fail refused("this machine takes no remote jobs") }
+            skep.store.update<bool, ()>(sources.state_folder()?, "paused", false, { mut paused => paused = action.kind == "pause" })?
+        },
+        "cancel" | "stop" => stop(sources, action)?,
+        "load" | "unload" => skep.readings.change_model(sources.kiln, action.kind, action.model)?,
+        _ => fail refused("unknown action"),
+    }
+}
+
+fn reserve(sources: skep.Sources, action: Action) needs { std.sys.Fs, std.sys.Clock } fails { skep.run.Refused, skep.store.BadFile } {
+    let now = skep.settings.now()
+    let wanted: Option<skep.settings.Reservation> = .None
+    if action.kind == "reserve" {
+        if action.minutes == 0 || action.minutes > 10080 { fail refused("choose between one minute and one week") }
+        if action.ram > 1048576 || action.vram > 1048576 || action.cpus > 65536 { fail refused("the amount is too large") }
+        wanted = .Some(skep.settings.Reservation {
+            until: now + action.minutes * 60, ram: skep.Bytes.gib(action.ram), vram: skep.Bytes.gib(action.vram), cpus: action.cpus,
+        })
+    }
+    skep.store.update<Option<skep.settings.Reservation>, ()>(skep.queue.folder(sources)?, "reservation", .None, { mut kept =>
+        if kept is .Some(old) && old.until <= now { kept = .None }
+        if kept != action.reserved || (kept is .None && wanted is .None) { fail refused("the reservation changed, check the latest report") }
+        kept = wanted
+    })?
+}
+
+fn stop(sources: skep.Sources, action: Action) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused, skep.store.BadFile } {
+    let unit: Option<str> = skep.queue.update(sources, { mut jobs =>
+        for index in 0..jobs.len() {
+            let job = jobs[index].job.clone()
+            if job.pid != action.pid || action.started != .Some(job.started) || job.ended { continue }
+            if job.running != (action.kind == "stop") { fail refused("the job changed state") }
+            if job.running && sources.mac is .None {
+                if skep.queue.group(sources, job) is .None { fail refused("cannot verify the job scope") }
+                return .Some(job.unit())
+            }
+            if job.running && job.watcher is .None { fail refused("the job has no watcher") }
+            jobs[index].job.cancelled = true
+            return .None
+        }
+        fail refused("the job is no longer in the queue")
+    })?
+    if unit is .Some(name) {
+        let stopped = skep.tools.ask("${sources.bin}systemctl", ["--user", "stop", name.clone()], 110000000000) catch { _ => fail refused("systemd did not confirm the stop") }
+        if stopped is .None { fail refused("systemctl is not installed") }
+    }
+}

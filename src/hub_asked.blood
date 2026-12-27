@@ -39,9 +39,10 @@ fn Asked.sweep(asked: Asked, mut state: State) needs { std.sys.Clock } {
         let age = skep.hub_jobs.since(one.since)
         if age > asked.second * KEPT { continue }
         let turns = one.turns.clone()
-        if age > asked.second * SLOWEST {
+        let action = one.question.action is .Some(_)
+        if age > asked.second * SLOWEST || (action && age > asked.second * 30) {
             for name in one.turns.keys() {
-                if one.turns.lookup(name) is .Some(turn) { if turn.reply is .None { turns.insert(name.clone(), Turn { is_told: true, reply: failed("it did not answer in time") }) } }
+                if one.turns.lookup(name) is .Some(turn) { if turn.reply is .None && (!turn.is_told || age > asked.second * SLOWEST) { turns.insert(name.clone(), Turn { is_told: true, reply: failed("it did not answer in time") }) } }
             }
         }
         open.push(Open { question: one.question.clone(), since: one.since, turns })
