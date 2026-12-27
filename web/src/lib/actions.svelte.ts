@@ -18,7 +18,7 @@ export type Request = Action & { machine: string };
 
 export type Update = Extract<Request, { kind: "update" }>;
 
-export const actions = $state<{ selected: Request | null; tasks: Operation[] }>({ selected: null, tasks: [] });
+export const actions = $state<{ selected: Request | null; tasks: Operation[]; updates: Update[] }>({ selected: null, tasks: [], updates: [] });
 
 const machines = $derived(new Map(hub.state?.machines.map((machine) => [machine.name, machine])));
 
@@ -56,6 +56,7 @@ export class Operation {
   index = $state(0);
   queued = $state(false);
   confirmed = $state(0);
+  attempted = $state(0);
   started = hub.now;
   finished = $state<number | null>(null);
   problem = $state("");
@@ -115,8 +116,13 @@ export function current(target: Request) {
   return actions.tasks.find((task) => !task.problem && task.matches(target));
 }
 
+export function confirmedUpdate(target: Request) {
+  return target.kind === "update" && actions.updates.some((done) =>
+    done.machine === target.machine && done.tool === target.tool && done.version === target.version);
+}
+
 export function submit(target: Request, amounts?: { minutes: number; ram?: number; vram?: number; cpus?: number }) {
-  if (running(target.machine) || current(target) || !(target.kind === "clean" ? canClean(target.machine) : enabled(target.machine))) return;
+  if (running(target.machine) || current(target) || confirmedUpdate(target) || !(target.kind === "clean" ? canClean(target.machine) : enabled(target.machine))) return;
   const payload = target.kind === "reserve"
     ? { ...target, ...amounts }
     : target.kind === "clean" ? cleanupRequest(target)
@@ -139,6 +145,7 @@ async function execute(task: Operation, payload: object) {
       task.problem = "Machine unavailable. Remaining updates were skipped.";
       break;
     }
+    task.attempted++;
     await task.request.send(index === 0 ? payload : target, 500, true);
     if (!actions.tasks.includes(task)) return;
     const reply = task.request.replies?.[machine];
@@ -147,6 +154,7 @@ async function execute(task: Operation, payload: object) {
       break;
     }
     task.confirmed++;
+    if (target.kind === "update") actions.updates.push(target);
   }
   task.finished = hub.now;
 }
@@ -157,7 +165,7 @@ export function updateTargets(machine: string, value: Inspection | null | undefi
     const version = value?.tools?.[tool];
     if (!version || !/^\d/.test(version) || !updatable(value).includes(tool)) return [];
     const target: Update = { machine, kind: "update", tool, version };
-    return current(target) ? [] : [target];
+    return current(target) || confirmedUpdate(target) ? [] : [target];
   });
 }
 
@@ -167,7 +175,7 @@ export function updateMany(groups: Update[][]) {
   for (const [first, ...rest] of groups) {
     if (!first || names.has(first.machine) || !enabled(first.machine) || running(first.machine)) return false;
     names.add(first.machine);
-    if ([first, ...rest].some((target) => target.machine !== first.machine || current(target))) return false;
+    if ([first, ...rest].some((target) => target.machine !== first.machine || current(target) || confirmedUpdate(target))) return false;
     const task = new Operation(first, rest);
     task.queued = true;
     pending.push(task);
@@ -186,6 +194,7 @@ export function updateMany(groups: Update[][]) {
 export function forgetActions() {
   for (const task of actions.tasks) task.request.forget();
   actions.tasks = [];
+  actions.updates = [];
   actions.selected = null;
 }
 

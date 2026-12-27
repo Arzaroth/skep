@@ -35,7 +35,7 @@
           <div class="subject">{task.subject}</div>
           {#if task.problem}
             <p role="alert">{task.problem}</p>
-            {#if task.steps.length > 1}<p>{task.confirmed} confirmed · {task.steps.length - task.index - 1} skipped</p>{/if}
+            {#if task.steps.length > 1}<p>{task.confirmed} confirmed · {task.steps.length - task.attempted} skipped</p>{/if}
           {/if}
         </div>
         {#if task.finished !== null}<button onclick={() => dismiss(task)}>Dismiss</button>{/if}

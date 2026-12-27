@@ -43,21 +43,22 @@
   const enabled = $derived(installed.filter((one) => one.proxy?.enabled));
   const versions = $derived(tools.filter((tool) => new Set(read.map((one) => one.tools?.[tool]).filter((v) => v && /^\d/.test(v))).size > 1));
 
-  function refresh() {
+  let requested = $state(0);
+  async function refresh() {
     started = hub.now;
     before = replies;
-    void check.send({ inspect: view });
+    const done = router ? [] : [...actions.updates];
+    requested = done.length;
+    await check.send({ inspect: view });
+    if (done.length && check.replies && !check.problem) {
+      actions.updates = actions.updates.filter((item) => !done.includes(item));
+      requested = 0;
+    }
   }
 
-  const checked = new WeakSet(actions.tasks.filter((task) => task.finished !== null));
   $effect(() => {
-    if (router || check.isAsking || actions.tasks.some((task) => task.target.kind === "update" && task.finished === null)) return;
-    const updated = actions.tasks.filter((task) =>
-      task.target.kind === "update" && task.finished !== null && task.confirmed && !checked.has(task));
-    if (updated.length) {
-      for (const task of updated) checked.add(task);
-      untrack(refresh);
-    }
+    if (router || check.isAsking || actions.updates.length <= requested) return;
+    if (!actions.tasks.some((task) => task.target.kind === "update" && task.finished === null)) untrack(refresh);
   });
 
   onMount(() => {
