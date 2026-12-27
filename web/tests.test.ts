@@ -912,3 +912,23 @@ test("a pending tool update is tied to the exact version and blocks another upda
   forgetActions();
   hub.state = null;
 });
+
+test("quota countdowns expire with the reading, even if the usage request has failed", async () => {
+  const { outlook } = await import("./src/lib/limits.ts");
+  const window = { fraction: .5, label: "Session", value: "50%", marker: null, reset: "1h", tooltip: "Session · empty in 15m" };
+  assert.deepEqual(outlook(window, 600, false), { reset: "50m", projected: true, isOut: true, text: "Runs out in 5m at this pace" });
+  assert.equal(outlook(window, 900, false)?.projected, false);
+  assert.equal(outlook(window, 1800, false)?.text, "");
+  assert.equal(outlook(window, 3600, false), null);
+  assert.equal(outlook({ ...window, reset: "1d" }, 7201, false), null);
+  assert.equal(outlook(window, 0, true), null);
+});
+
+test("older hubs can report matching setups without file inventories", async () => {
+  const { overview, category } = await import("./src/lib/agents.ts");
+  const fleet = overview({ baseline: "forge", baseline_at: 4, baseline_agents: ["OpenCode"],
+    machines: { moor: { at: 5, agents: ["OpenCode"], differences: [] } } });
+  assert.equal(fleet[1]!.matches, true);
+  assert.equal(fleet[1]!.counts[0]!.total, undefined);
+  assert.equal(category("opencode.jsonc"), "Settings");
+});

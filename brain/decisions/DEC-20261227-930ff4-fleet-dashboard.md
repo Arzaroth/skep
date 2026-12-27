@@ -14,7 +14,7 @@
 
 **Where** `src/actions.blood`, `src/inspect.blood`, `src/drift.blood`, `src/hub.blood`, `src/setups.blood`, `web/src/**`
 
-**Tests** `src/asked_checks.blood`, `src/drift_checks.blood`, `src/setups_checks.blood`, `web/tests.test.ts`
+**Tests** `src/asked_checks.blood`, `src/hub_checks.blood`, `src/drift_checks.blood`, `src/setups_checks.blood`, `web/tests.test.ts`
 
 **Evidence** The dashboard needs the quota plots, setup comparisons and updates available on the machines. The hub already has quota samples, authenticated actions and setup reports.
 

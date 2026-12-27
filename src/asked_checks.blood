@@ -150,11 +150,13 @@ pub fn an_agent_verifies_actions(tmp: std.r#test.TempDir) needs { std.sys.Host, 
     assert denied(sources, update)
     update.tool = "skep"
     assert denied(sources, update)
+    assert !skep.inspect.maintenance(sources).updates.contains("skep")
     let installed = skep.Sources { program: "${tmp.path()}/bin/skep", ..sources.clone() }
     for (name, binary) in [("skep", "skep"), ("TailGauge", "tailgauge"), ("Veil", "veil"), ("Kiln", "kiln"), ("TokenGauge", "tokengauge"), ("Remuda", "remuda")] {
         update.tool = name.clone()
         script(tmp, "bin/${binary}", "case $$1 in --version) echo 1.2.3 ;; --update) echo ok > ${tmp.path()}/${binary}.done ;; *) exit 1 ;; esac")?
-        assert skep.inspect.maintenance(installed).tools.lookup(name) == .Some("1.2.3")
+        let inventory = skep.inspect.maintenance(installed)
+        assert inventory.tools.lookup(name) == .Some("1.2.3") && inventory.updates.contains(name)
         skep.actions.apply(installed, update)?
         assert std.sys.Fs.exists("${tmp.path()}/${binary}.done")?
     }
