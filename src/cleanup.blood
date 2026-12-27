@@ -4,10 +4,10 @@ fn blocked(why: str) -> skep.run.Refused { skep.run.Refused { why: why.clone() }
 
 fn inside(path: str, root: str) -> bool { path == root || path.starts_with("${root}/") }
 
-fn allowed(sources: skep.Sources, settings: skep.settings.Settings, path: str) -> bool needs { std.sys.Fs } {
+fn allowed(sources: skep.Sources, settings: skep.settings.Settings, path: str, include_root: bool = false) -> bool needs { std.sys.Fs } {
     for entry in settings.look_in {
         let root = std.sys.Fs.resolve(skep.settings.at_home(sources, entry)) catch { _ => continue }
-        if path.starts_with("${root}/") { return true }
+        if (include_root && path == root) || path.starts_with("${root}/") { return true }
     }
     false
 }
@@ -43,7 +43,7 @@ fn remove_worktree(sources: skep.Sources, settings: skep.settings.Settings, path
     let main = std.text.split_once(list, "\n") catch { _ => fail blocked("cannot verify the main checkout") }
     if !main.before.starts_with("worktree ") { fail blocked("cannot verify the main checkout") }
     let project = main.before[9..main.before.len]
-    if project == path || !allowed(sources, settings, project) || !list.contains("\nworktree ${path}\n") {
+    if project == path || !allowed(sources, settings, project, true) || !list.contains("\nworktree ${path}\n") {
         fail blocked("only linked worktrees in the configured folders can be removed")
     }
     let .Some(base) = trunk(project) else { fail blocked("cannot verify the default branch") }
