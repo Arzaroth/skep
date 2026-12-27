@@ -440,6 +440,12 @@ test("token use is read once a minute and says when it cannot be", async () => {
   const reading = hub.refresh();
   next("/api/state")(200, NOW);
   await reading;
+  const setup = next("/api/setups");
+  const second = hub.refresh();
+  next("/api/state")(200, NOW);
+  await second;
+  assert.throws(() => next("/api/setups"), /was not asked for/);
+  setup(500, { error: "no setup" });
   const first = hub.loadUsage();
   next("/api/usage")(500, { error: "no usage" });
   await first;
@@ -611,7 +617,9 @@ test("activity keeps the newest request and drops late replies on logout", async
 });
 
 test("inventory counts distinguish empty lists from failed reads in both agents", async () => {
-  const { hasInventory } = await import("./src/lib/inspect.ts");
+  const { hasInventory, validTime } = await import("./src/lib/inspect.ts");
+  for (const bad of [0, -1, 1.1, "1", null, Infinity, 8_640_000_000_001]) assert.equal(validTime(bad), false);
+  assert.equal(validTime(1_800_000_000), true);
   assert.equal(hasInventory({ packages: [], error: null }), true);
   assert.equal(hasInventory({ packages: [], error: "pacman failed" }), false);
   assert.equal(hasInventory({ error: "pacman failed" }), false);
@@ -634,6 +642,7 @@ test("packages are compared between machines that share a package manager", asyn
   assert.deepEqual(all.map((one) => differing(one, stocks)), [["a", "b"], [], [], [], []]);
   const names = (text: string) => search(all, text).map(({ name }) => name);
   assert.deepEqual([names(" GIT "), names("i"), names("8.2"), names("nothing")], [["git", "libgit"], ["git", "libgit", "vi"], ["curl"], []]);
+  assert.deepEqual(search(packages([stocks[0]]), "8.2"), []);
   assert.deepEqual(packages([]), []);
 });
 
