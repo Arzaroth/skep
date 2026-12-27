@@ -424,9 +424,14 @@ fn Hub.ended(hub: Hub, ask: skep.listen.Ask, now: u64) -> Endings needs { std.sy
         for event in skep.events.since(hub.events(), day * DAY, day * DAY + DAY - 1)? {
             if event.run is .Some(_) || event.kind == "missed" { wanted.take(Ending { at: event.at, machine: event.machine.clone(), run: event.run.clone() }) }
         }
-        let whole = 0u64
-        for one in wanted.found { if one.at >= day * DAY { whole += 1 } }
-        if (whole > MOST_ENDED && day * DAY <= since) || day <= oldest { break }
+        if day <= oldest { break }
+        let earliest = now + 1
+        for one in wanted.found { if one.at >= day * DAY { earliest = std.num.min(earliest, one.at) } }
+        if earliest < since {
+            let newer = 0u64
+            for one in wanted.found { if one.at > earliest { newer += 1 } }
+            if newer >= MOST_ENDED { break }
+        }
         day -= 1
     }
     let found = wanted.found
