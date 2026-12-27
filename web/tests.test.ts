@@ -728,8 +728,31 @@ test("actions are posted once and a dismissed request ignores late replies", asy
   next("/api/action")(200, { id: "abc" });
   await settled();
   request.forget();
+  const following = request.send({ kind: "resume", machine: "moor" }, 1, true);
+  next("/api/action")(200, { id: "another" });
+  await settled();
+  next("/api/ask?id=another")(200, { machines: { moor: { value: true } } });
+  await following;
   next("/api/ask?id=abc")(200, { machines: { forge: { value: true } } });
   await pending;
-  assert.equal(request.replies, null);
+  assert.deepEqual(request.replies, { moor: { value: true } });
   assert.equal(request.isAsking, false);
+});
+
+test("a Mac job keeps its full start identifier through the browser", async () => {
+  const { Asking } = await import("./src/lib/asking.svelte.ts");
+  const calls: string[] = [];
+  globalThis.fetch = async (path, init) => {
+    if (path === "/api/action") {
+      calls.push(JSON.parse(String(init?.body)).started);
+      assert.equal(new Headers(init?.headers).get("X-Skep-Action"), "control");
+      return Response.json({ id: "job" });
+    }
+    return Response.json({ machines: { forge: { value: true } } });
+  };
+  const id = "17048944059592619554";
+  const worker = machine("forge", { jobs: [{ pid: 501, started: id, state: "running" }] });
+  const [job] = fleet.jobs(JSON.parse(JSON.stringify([worker])));
+  await new Asking<boolean>().send({ kind: "stop", machine: job!.machine, pid: job!.pid, started: job!.started }, 1, true);
+  assert.deepEqual(calls, [id]);
 });

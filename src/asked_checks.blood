@@ -141,6 +141,7 @@ fn denied(sources: skep.Sources, action: skep.actions.Action) -> bool needs { st
 }
 
 pub fn an_agent_verifies_actions(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused, std.Malformed } {
+    actions_survive_searches()?
     let sources = host(tmp)?
     let pause = skep.actions.Action { machine: "tower", kind: "pause" }
     assert denied(sources, pause)
@@ -170,12 +171,23 @@ pub fn an_agent_verifies_actions(tmp: std.r#test.TempDir) needs { std.sys.Host, 
     uses(tmp, 42, 3)?
     script(tmp, "bin/systemctl", "test \"$*\" = '--user stop skep-42-7.scope'")?
     skep.actions.apply(sources, stop)?
-    let listed = "{\"models\":[{\"id\":\"ollama/a\",\"runtime\":\"ollama\",\"loaded\":false},{\"id\":\"strata/b\",\"runtime\":\"strata\",\"loaded\":true}]}"
-    script(tmp, "bin/kiln", "case \"$*\" in 'list --json') echo '${listed}' ;; 'load ollama/a'|'unload strata/b') exit 0 ;; *) exit 1 ;; esac")?
+    let mac = skep.Sources { mac: .Some("${tmp.path()}/tools"), ..sources.clone() }
+    let started = "17048944059592619554"
+    let watcher = APP.replace("501", "502")
+    let mac_stop = skep.actions.Action { machine: "tower", kind: "stop", pid: 501, started: .Some(started.clone()) }
+    queued(tmp, "[{\"pid\":501,\"started\":${started},\"ram\":8,\"vram\":0,\"running\":true,\"cancellable\":true,\"watcher\":[502,${started}]}]")?
+    script(tmp, "tools/ps", "echo '${APP}'")?
+    assert denied(mac, mac_stop)
+    script(tmp, "tools/ps", "echo '${APP}'; echo '${watcher}'")?
+    skep.actions.apply(mac, mac_stop)?
+    assert std.sys.Fs.exists("${tmp.path()}/run/skep/stop-501-${started}")?
+    let listed = "{\"models\":[{\"id\":\"ollama/a\",\"runtime\":\"ollama\",\"loaded\":false},{\"id\":\"strata/b\",\"runtime\":\"strata\",\"loaded\":true},{\"id\":\"strata/c\",\"runtime\":\"strata\",\"loaded\":false,\"configured\":false}]}"
+    script(tmp, "bin/kiln", "case \"$*\" in 'list --json') echo '${listed}' ;; 'load ollama/a'|'unload strata/b'|'load strata/c') exit 0 ;; *) exit 1 ;; esac")?
     let load = skep.actions.Action { machine: "tower", kind: "load", model: "ollama/a" }
     skep.actions.apply(sources, load)?
     skep.actions.apply(sources, skep.actions.Action { machine: "tower", kind: "unload", model: "strata/b" })?
     assert denied(sources, skep.actions.Action { model: "strata/b", ..load.clone() })
+    assert denied(sources, skep.actions.Action { model: "strata/c", ..load.clone() })
     assert denied(sources, skep.actions.Action { model: "unknown", ..load.clone() })
     let part = skep.drift.Part { name: "model", found: .Some("old"), wanted: .Some("new") }
     let change = skep.setups.Change { baseline: "base", agent: "Codex", item: "config.toml", part }
@@ -196,4 +208,21 @@ pub fn an_agent_verifies_actions(tmp: std.r#test.TempDir) needs { std.sys.Host, 
     skep.setups.apply(sources, json)?
     assert std.sys.Fs.read_text("${tmp.path()}/home/.claude/settings.json")? == "{\"other\":\"old\",\"model\": \"new\"}"
     assert denied(sources, skep.actions.Action { setting: .Some(skep.setups.Change { item: "../config.toml", ..change.clone() }), ..sync.clone() })
+}
+
+fn actions_survive_searches() needs { std.sys.Host, std.tasks.Tasks } fails { skep.run.Refused } {
+    let asked = skep.hub_asked.open(10000000)
+    defer skep.hub_asked.Asked.close(move asked)
+    let seen = std.Map.new<str, skep.attention.Seen>()
+    seen.insert("tower", skep.attention.Seen { at: skep.settings.now() })
+    let _ = asked.next("tower")
+    let change = skep.asked.Question { action: .Some(skep.actions.Action { machine: "tower", kind: "pause" }) }
+    let opened = asked.ask(change, seen, std.Map.new())?
+    let id = std.text.split(std.text.from_utf8_lossy(opened.body), "\"")[3]
+    for round in 0..2 {
+        assert asked.ask(change, seen, std.Map.new())?.status == 429
+        for _ in 0..21 { let _ = asked.ask(skep.asked.Question { inspect: .Some("router") }, seen, std.Map.new())? }
+        assert asked.so_far(id).status == 200
+        if round == 0 { assert std.text.from_utf8_lossy(asked.next("tower").body).contains(id) }
+    }
 }
