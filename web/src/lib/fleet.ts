@@ -2,6 +2,7 @@ import { parts } from "./comb.ts";
 import type { Disk, Job, Machine, Place, Report } from "./types.ts";
 
 export const LATE = 60;
+const WORKER_FRESH_SECONDS = 45;
 
 export type State = "new" | "silent" | "broken" | "reserved" | "busy" | "ready";
 export const STATES: Record<State, string> = {
@@ -39,7 +40,7 @@ export type Availability = "ready" | "busy" | "reserved" | "unavailable" | "loca
 
 export function availability(machine: Machine, now: number): Availability {
   const { report, seen } = machine;
-  if (!report || report.error || now - seen > 45) return "unavailable";
+  if (!report || report.error || now - seen > WORKER_FRESH_SECONDS) return "unavailable";
   if (!report.takes?.projects.length) return "local";
   if (report.reserved && report.reserved.until > now) return "reserved";
   if (report.jobs.length || !freeForJobs(report, now)) return "busy";

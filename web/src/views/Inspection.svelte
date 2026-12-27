@@ -3,7 +3,7 @@
   import { Asking, type Replies } from "../lib/asking.svelte.ts";
   import { count, stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
-  import { hasInventory, proxyPage, tools, type Inspection } from "../lib/inspect.ts";
+  import { hasInventory, proxyPage, tools, validTime, type Inspection } from "../lib/inspect.ts";
   import type { Machine } from "../lib/types.ts";
   import Ago from "../parts/Ago.svelte";
   import Head from "../parts/Head.svelte";
@@ -80,7 +80,7 @@
             <tr>
               <td>
                 <Name {name} />
-                {#if value?.reported_at}<small>Reported <Ago at={value.reported_at} /></small>{/if}
+                {#if validTime(value?.reported_at)}<small>Reported <Ago at={value.reported_at} /></small>{/if}
               </td>
               {#if !value || (router && !value.installed)}
                 <td colspan="4" class="wide none">{error || "Remuda is not installed"}</td>

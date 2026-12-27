@@ -1,4 +1,4 @@
-import { ask, reason, Refused } from "./api.ts";
+import { ask, reason, Refused, setBaseline } from "./api.ts";
 import { cellSize } from "./comb.ts";
 import { readable } from "./fleet.ts";
 import { looks } from "./look.ts";
@@ -30,6 +30,7 @@ class Hub {
   #timer = 0;
   #setupsAt = 0;
   #comparison = 0;
+  #readingSetups = false;
   savingBaseline = $state(false);
   #usageAt = 0;
   #session = 0;
@@ -70,8 +71,9 @@ class Hub {
   }
 
   async #loadSetups() {
-    if (this.savingBaseline || this.now - this.#setupsAt < READ_SETUPS_EVERY) return;
-    const request = ++this.#comparison;
+    if (this.#readingSetups || this.savingBaseline || this.now - this.#setupsAt < READ_SETUPS_EVERY) return;
+    this.#readingSetups = true;
+    const request = this.#comparison;
     try {
       const setups = await ask<Setups>("/api/setups");
       if (request !== this.#comparison) return;
@@ -80,15 +82,18 @@ class Hub {
       this.#setupsAt = this.now;
     } catch (problem) {
       if (request === this.#comparison) this.setupsLost = reason(problem);
+    } finally {
+      if (request === this.#comparison) this.#readingSetups = false;
     }
   }
 
   async chooseBaseline(machine: string) {
     if (this.savingBaseline) return;
     const request = ++this.#comparison;
+    this.#readingSetups = false;
     this.savingBaseline = true;
     try {
-      const updated = await ask<Setups>("/api/baseline", { machine }, { "X-Skep-Action": "baseline" });
+      const updated = await setBaseline(machine);
       if (request !== this.#comparison) return;
       this.setups = updated;
       this.setupsLost = null;
@@ -159,6 +164,7 @@ class Hub {
   #forget() {
     this.#session += 1;
     this.#comparison++;
+    this.#readingSetups = false;
     this.savingBaseline = false;
     clearTimeout(this.#timer);
     this.isOut = true;

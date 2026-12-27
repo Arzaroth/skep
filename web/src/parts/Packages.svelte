@@ -16,7 +16,7 @@
   const drifted = $derived(all.filter((one) => differing(one, alike).length));
   const isSearch = $derived(!!wanted.trim());
   const single = $derived(stocks.find((stock) => stock.machine === machine));
-  const available = $derived(single ? all.filter((one) => one.versions[single.machine] !== undefined) : all);
+  const available = $derived(single ? packages([single]) : all);
   const found = $derived(isSearch ? search(available, wanted) : single ? available : drifted);
   const columns = $derived(single ? [single] : isSearch ? stocks : alike);
   const isCut = ({ found }: Stock) => (found.count ?? 0) > (found.packages?.length ?? 0);

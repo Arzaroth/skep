@@ -17,6 +17,7 @@
   let wanted = $state<"all" | "low">("all");
   let order = $state<DiskOrder>("full");
   let pointed = $state("");
+  let focused = $state("");
   let pinned = $state("");
   const key = (disk: DiskRow) => `${disk.machine} ${disk.folder}`;
   const tint = (disk: DiskRow) => `tint-${hub.looks.get(disk.machine)?.tint ?? 1}`;
@@ -26,7 +27,7 @@
   const low = $derived(all.filter(({ isLow }) => isLow));
   const kind = $derived(low.length ? wanted : "all");
   const picked = $derived(ordered(kind === "low" ? low : all, order));
-  const active = $derived(picked.find((disk) => key(disk) === (pointed || pinned)));
+  const active = $derived(picked.find((disk) => key(disk) === (pointed || focused || pinned)));
   const total = $derived(space(picked));
   const whole = $derived(space(all));
   const failed = $derived(
@@ -82,7 +83,7 @@
           {#each picked as disk (key(disk))}
             <tr class={{ picked: active === disk }}
               onpointerenter={() => (pointed = key(disk))} onpointerleave={() => (pointed = "")}
-              onfocusin={() => (pointed = key(disk))} onfocusout={() => (pointed = "")}
+              onfocusin={() => (focused = key(disk))} onfocusout={() => (focused = "")}
             >
               <td><Name name={disk.machine} /></td>
               <td class="path">

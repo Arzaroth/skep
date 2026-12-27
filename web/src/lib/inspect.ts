@@ -10,6 +10,10 @@ export interface Inspection {
   error?: string | null;
 }
 
+export function validTime(at: unknown): at is number {
+  return typeof at === "number" && Number.isInteger(at) && at > 0 && at <= 8_640_000_000_000;
+}
+
 export const tools = ["skep", "Remuda", "TokenGauge", "Kiln"];
 
 export function proxyPage(address: string): string | null {
