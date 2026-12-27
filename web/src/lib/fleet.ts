@@ -71,6 +71,16 @@ export function disks(machines: Machine[]): DiskRow[] {
     .sort((a, b) => b.share - a.share);
 }
 
+export type DiskOrder = "full" | "room" | "name";
+
+export function ordered(rows: DiskRow[], by: DiskOrder): DiskRow[] {
+  return rows.toSorted((a, b) => {
+    if (by === "room") return (a.free - a.keeps) - (b.free - b.keeps);
+    if (by === "name") return a.machine.localeCompare(b.machine) || a.folder.localeCompare(b.folder);
+    return b.share - a.share;
+  });
+}
+
 export const places = (machines: Machine[]): Row<Place>[] =>
   readable(machines)
     .flatMap(({ name, report }) => (report.storage?.places ?? []).map((place) => ({ ...place, machine: name })))
