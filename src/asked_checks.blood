@@ -96,8 +96,7 @@ pub fn a_machine_answers_from_its_transcripts(tmp: std.r#test.TempDir) needs { s
     assert found_for(sources, search).contains("config.toml")
 }
 
-pub fn an_agent_answers_until_it_is_stopped(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked, std.Malformed, skep.run.Refused, skep.store.BadFile } {
-    an_agent_verifies_actions(tmp)?
+pub fn an_agent_answers_until_it_is_stopped(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked, std.Malformed } {
     let sources = linked(tmp)?
     let link = skep.agent.link(sources)?
     let path = "${tmp.path()}/bin/curl.asked"
@@ -141,7 +140,7 @@ fn denied(sources: skep.Sources, action: skep.actions.Action) -> bool needs { st
     false
 }
 
-fn an_agent_verifies_actions(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused, std.Malformed } {
+pub fn an_agent_verifies_actions(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused, std.Malformed } {
     let sources = host(tmp)?
     let pause = skep.actions.Action { machine: "tower", kind: "pause" }
     assert denied(sources, pause)
@@ -180,6 +179,12 @@ fn an_agent_verifies_actions(tmp: std.r#test.TempDir) needs { std.sys.Host, skep
     assert denied(sources, skep.actions.Action { model: "unknown", ..load.clone() })
     let part = skep.drift.Part { name: "model", found: .Some("old"), wanted: .Some("new") }
     let change = skep.setups.Change { baseline: "base", agent: "Codex", item: "config.toml", part }
+    let compared = skep.drift.Compared { baseline: .Some("base"), baseline_at: .Some(1), machines: std.Map.new() }
+    let diff = skep.drift.Difference { agent: "Codex", item: "config.toml", what: .Differs, parts: [change.part.clone()] }
+    compared.machines.insert("tower", skep.drift.Differences { at: 1, differences: [diff] })
+    assert change.matches("tower", compared) && !change.matches("other", compared)
+    compared.baseline = .Some("other")
+    assert !change.matches("tower", compared)
     let sync = skep.actions.Action { machine: "tower", kind: "sync", setting: .Some(change.clone()) }
     let path = "home/.codex/config.toml"
     write(tmp, path, "model = 'old' # choice\n[projects]\nother = 'old'\n")?
