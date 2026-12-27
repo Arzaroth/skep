@@ -130,6 +130,7 @@ h3 {
   font-weight: 600;
 }
 
+select,
 button,
 input {
   border: 1px solid transparent;
@@ -151,6 +152,23 @@ button:hover {
 
 button:active {
   background: var(--other);
+}
+
+select {
+  max-width: 100%;
+  min-width: 0;
+  border-color: var(--edge);
+  background: var(--ground);
+}
+
+.apply:enabled {
+  background: var(--honey);
+  color: var(--bar-ink);
+  font-weight: 600;
+}
+
+.apply:enabled:hover {
+  background: var(--bar-hover);
 }
 
 button:disabled {
@@ -428,6 +446,8 @@ main {
 }
 
 .picks {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
