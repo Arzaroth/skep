@@ -45,6 +45,40 @@
 :root[data-theme="Light"] { color-scheme: light; }
 :root[data-theme="Dark"] { color-scheme: dark; }
 
+:root[data-theme="Midnight"] {
+  color-scheme: dark;
+  --ground: #070809;
+  --raised: #151719;
+  --ink: #edeef0;
+  --soft: #a4a8ae;
+  --edge: #292c30;
+  --honey: #efb347;
+  --honey-ink: #ffc966;
+  --bar: #101113;
+  --bar-ink: #151109;
+  --bar-field: #222427;
+  --bar-hover: #292c30;
+  --other: #52565b;
+  --free: #202327;
+  --held-1: #d3d5d9;
+  --held-2: #aeb2b7;
+  --held-3: #858990;
+  --held-4: #676b71;
+}
+
+:root[data-theme="Midnight"] .bar {
+  --bar-ink: var(--ink);
+  --selected: var(--honey);
+  box-shadow: inset 0 -1px var(--edge);
+}
+
+:root[data-theme="Midnight"] .apply:enabled:hover { background: var(--honey-ink); }
+:root[data-theme="Midnight"] body:has(.login) { background: var(--ground); color: var(--ink); }
+:root[data-theme="Midnight"] .login :is(button, input) { background: var(--raised); color: var(--ink); }
+:root[data-theme="Midnight"] .login button:hover { background: var(--edge); }
+:root[data-theme="Midnight"] .login :focus-visible { outline-color: var(--honey); }
+:root[data-theme="Midnight"] .login .error { color: var(--alarm); }
+
 :root[data-theme="Dusk"] {
   color-scheme: dark;
   --ground: #101721;
@@ -326,7 +360,7 @@ small {
 }
 
 .bar nav a[aria-current] {
-  background: var(--bar-ink);
+  background: var(--selected, var(--bar-ink));
   color: var(--bar);
 }
 

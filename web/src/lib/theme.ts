@@ -1,4 +1,4 @@
-export const themes = ["System", "Light", "Dark", "Dusk", "Grove"] as const;
+export const themes = ["System", "Light", "Dark", "Midnight", "Dusk", "Grove"] as const;
 export type Theme = (typeof themes)[number];
 
 const key = "skep.theme";
