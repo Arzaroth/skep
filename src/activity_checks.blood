@@ -53,7 +53,8 @@ fn jobs_in(body: str) -> u64 { std.text.split(body, "\"machine\":").len() - 1 }
 
 pub fn ended_jobs_are_read_a_page_at_a_time(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
     let events = "${tmp.path()}/state/skep/hub/events"
-    let now = skep.settings.now()
+    let today = skep.settings.now()
+    let now = today / 86400 * 86400 - 14 * 3600
     with_hub(tmp, 20000000, 100, { port, tower, _leaf =>
         for number in 0..150u64 {
             let at = now - 3600 - (if number == 99 { 98u64 } else { number }) * 1200
@@ -67,6 +68,8 @@ pub fn ended_jobs_are_read_a_page_at_a_time(tmp: std.r#test.TempDir) needs { std
         assert jobs_in(first) == 101 && first.contains("\"p0\"") && first.contains("\"p98\"") && first.contains("\"p99\"") && !first.contains("\"p100\"") && first.contains("\"run\":null")
         let next = now - 3600 - 98 * 1200
         assert first.ends_with("\"next\":${next}}")
+        let tied = call(port, "GET /api/ended?since=${next}", session).body
+        assert jobs_in(tied) == 101 && tied.ends_with("\"next\":${next}}")
         let second = call(port, "GET /api/ended?before=${next}", session).body
         assert jobs_in(second) == 50 && second.contains("\"p100\"") && second.contains("\"p149\"") && second.ends_with("\"next\":null}")
         assert jobs_in(call(port, "GET /api/ended?killed=1&machine=tower", session).body) == 4
@@ -74,7 +77,7 @@ pub fn ended_jobs_are_read_a_page_at_a_time(tmp: std.r#test.TempDir) needs { std
         assert jobs_in(all) == 122 && all.contains("\"p120\"") && all.ends_with("\"next\":${now - 3600 - 120 * 1200}}")
         for nobody in ["leaf", "gone"] { assert jobs_in(call(port, "GET /api/ended?machine=${nobody}", session).body) == 0 }
 
-        let report = "{\"version\":\"0.6.0\",\"ended\":[${std.json.encode(ended_run(now - 60, 900, false))},${std.json.encode(ended_run(now + 600, 901, false))},${std.json.encode(ended_run(now - 31 * 86400, 902, false))}]}"
+        let report = "{\"version\":\"0.6.0\",\"ended\":[${std.json.encode(ended_run(now - 60, 900, false))},${std.json.encode(ended_run(today + 600, 901, false))},${std.json.encode(ended_run(now - 31 * 86400, 902, false))}]}"
         assert call(port, "POST /api/report", bearer(tower), report).status == "200"
         let newest = call(port, "GET /api/ended", session).body
         assert std.text.split(newest, "\"p900\"").len() == 2 && !newest.contains("\"p901\"") && !call(port, "GET /api/ended?before=${now - 30 * 86400}", session).body.contains("\"p902\"")
