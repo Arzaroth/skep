@@ -1,13 +1,25 @@
 # Agent setups
 
 One machine is the baseline. skep shows how the coding agents of the others are set up
-differently: instructions, settings, skills, subagents and commands. The files stay as they are.
+differently: instructions, settings, skills, subagents and commands. Comparing leaves the files as they are.
 
 In **Tools → Agents**, choose a machine that has sent a setup and press **Set baseline**.
 The comparison changes immediately for this page and on the next read for other pages.
 `skep hub baseline <machine>` also chooses it on the hub. `skep drift` lists the differences
 of the machine it runs on, `--lines` what differs inside each file, and the page shows
 every agent on every machine: the same, different, not set up, or only there.
+
+## Applying one preference
+
+Choosing the baseline leaves the machines alone. With setup sharing and
+[actions](hub.md) enabled, a separate confirmation applies one visible string
+already present on both machines. Codex supports `model`, `model_reasoning_effort`,
+`model_verbosity` and `personality`. Claude Code supports `model`, `effortLevel`
+and `language`. OpenCode supports `model` and `small_model` in `opencode.json`.
+
+The hub checks the comparison. The agent checks the original value, parses the
+edit to verify only that key changed, then replaces the file privately. It
+refuses links, hidden values, instructions, skills, hooks and arbitrary paths.
 
 ## What is compared
 

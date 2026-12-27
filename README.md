@@ -106,6 +106,28 @@ The hub speaks plain HTTP, so keep it on a private network or put a proxy with T
 front. Add a machine that somebody else controls with `--only-reports`: its token can
 neither read about the others nor send them jobs.
 
+### Control a machine from the page
+
+Update both skep programs. On each trusted machine that should take actions,
+set `allow_actions = true` under `[hub]` in its `config.toml`. This lets the hub
+and its signed-in owner make the changes below. The agent checks the setting
+on each request. A report-only token cannot take actions.
+
+- **Machines**. Open a machine to reserve all of it or a number of GiB of RAM,
+  GiB of GPU memory and processor threads. Change or release a reservation there.
+- **Jobs**. Cancel a waiting job or stop a running one, including its processes.
+  Unsaved work may be lost. In Workers, pause new remote jobs or resume them.
+- **Tools → Models**. Load or unload a model through Kiln. Select the Strata
+  model in Kiln first. Unloading can interrupt an active client.
+- **Tools → Agents**. The baseline is the latest setup reported by one machine.
+  Selecting it changes only the comparison. Open a difference to apply one
+  supported preference to another machine. Skills and secrets stay local.
+
+Review the machine and change before confirming. The next report shows the
+result, usually within ten seconds or about a minute for tools and setups.
+
+### Keep skep running
+
 To keep either one running, save this as `~/.config/systemd/user/skep-agent.service`
 and run `systemctl --user enable --now skep-agent`. For the hub, change the command.
 
