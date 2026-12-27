@@ -69,13 +69,15 @@ pub fn read(sources: skep.Sources) -> std.Map<str, std.Map<str, Item>> needs { s
         }
         for kind in agent.folders { reader.folder("${folder}/${kind}", kind, mut items) }
         if agent.name == "Claude Code" {
-            for name in ["settings.local.json", "codex/hooks.json", "circuit-breaker.js", "skill-lock.json"] {
+            for name in ["settings.local.json", "codex/hooks.json", "circuit-breaker.js"] {
                 let path = "${folder}/${name}"
                 if std.sys.Fs.exists(path) ?? true {
-                    let one = try { Item { parts: reader.entry(path, false)? } } catch { Unreadable { why } => unread(why) }
+                    let one = Item {}
+                    try { one.parts.insert("file", digest_of(path)?) } catch { Unreadable { why } => one = unread(why) }
                     items.insert(name.clone(), one)
                 }
             }
+            keep(mut items, "skill-lock.json", try { reader.locked("${folder}/skill-lock.json")? } catch { Unreadable { why } => .Some(unread(why)) })
         }
         if !items.is_empty() { setup.insert(agent.name.clone(), move items) }
     }
@@ -103,14 +105,35 @@ pub fn read(sources: skep.Sources) -> std.Map<str, std.Map<str, Item>> needs { s
     setup
 }
 
+@derive(std.Json)
+struct Lock { skills: std.Map<str, Revision> }
+
+@derive(std.Json)
+struct Revision { skillFolderHash: str }
+
+fn Reader.locked(reader: Reader, path: str) -> Option<Item> needs { std.sys.Fs } fails { Unreadable } {
+    let .Some(text) = reader.load(path)? else { return .None }
+    let lock = std.json.decode<Lock>(text) catch { _ => fail Unreadable { why: "cannot read skill revisions" } }
+    let item = Item {}
+    for key in lock.skills.keys() {
+        let .Some(record) = lock.skills.lookup(key) else { continue }
+        item.parts.insert(key.clone(), digest(record.skillFolderHash))
+    }
+    .Some(item)
+}
+
 fn checkout(folder: str) -> str needs { std.sys.Process } {
-    let .Some(text) = skep.tools.ask("git", ["--no-optional-locks", "-C", folder.clone(), "-c", "core.fsmonitor=false", "status", "--porcelain", "--branch", "--untracked-files=no"], 5000000000) ?? .None else { return "Unreadable" }
-    let status = std.text.trim(text)
-    if status.contains("\n") { return "Local changes" }
-    if !status.starts_with("## ") || !status.contains("...") || status.contains("[gone]") { return "No upstream" }
-    if status.contains("behind ") { return "Behind" }
-    if status.contains("ahead ") { return "Ahead" }
-    "Matches upstream"
+    let .Some(text) = skep.tools.ask("git", ["--no-optional-locks", "-C", folder.clone(), "-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch", "--ahead-behind", "--untracked-files=no"], 5000000000) ?? .None else { return "Unreadable" }
+    let state = "No upstream"
+    for line in std.text.lines(text) {
+        if line != "" && !line.starts_with("# ") { return "Local changes" }
+        if !line.starts_with("# branch.ab ") { continue }
+        state = if line == "# branch.ab +0 -0" { "Matches upstream" }
+            else if line.starts_with("# branch.ab +0 ") { "Behind" }
+            else if line.ends_with(" -0") { "Ahead" }
+            else { "Diverged" }
+    }
+    state
 }
 
 fn unread(why: str) -> Item { Item { error: .Some(why.clone()) } }
