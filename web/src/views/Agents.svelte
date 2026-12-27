@@ -67,7 +67,7 @@
 {:else if machine}
   <dl class="readings">
     <div><dt>Reporting</dt><dd>{fleet.length}</dd><small>{count(fleet.length, "machine")}</small></div>
-    <div><dt>In sync</dt><dd>{fleet.filter((m) => m.name !== base && m.list.length && !m.changes.length).length} / {names.length}</dd><small>Compared with {base}</small></div>
+    <div><dt>In sync</dt><dd>{fleet.filter((m) => m.matches).length} / {names.length}</dd><small>Compared with {base}</small></div>
     {#if compared.inventory?.[base]}
       <div><dt>Instructions</dt><dd>{fleet[0]?.counts[0]?.total}</dd><small>On {base}</small></div>
       <div><dt>Skills</dt><dd>{new Set(fleet[0]?.list.filter((f) => f.item.startsWith("skills/")).map((f) => f.item)).size}</dd><small>Distinct names on {base}</small></div>
@@ -86,7 +86,7 @@
               <button class="pick" aria-pressed={one.name === machine.name} onclick={() => select(one.name)}>
                 {#if one.name === base}Baseline
                 {:else if one.changes.length}<span class="dot warn">{count(one.changes.length, "difference")}</span>
-                {:else if one.list.length}<span class="dot good">In sync</span>
+                {:else if one.matches}<span class="dot good">In sync</span>
                 {:else}No inventory{/if}
               </button>
             </td>

@@ -33,7 +33,7 @@ export const sections = ["Instructions", "Settings", "Skills", "Other files"] as
 export function category(item: string) {
   if (item === "skills" || item.startsWith("skills/")) return "Skills";
   if (["AGENTS.md", "CLAUDE.md", "GEMINI.md"].includes(item)) return "Instructions";
-  if (["config.toml", "settings.json", "settings.local.json", ".claude.json", "opencode.json"].includes(item)) return "Settings";
+  if (["config.toml", "settings.json", "settings.local.json", ".claude.json", "opencode.json", "opencode.jsonc"].includes(item)) return "Settings";
   return "Other files";
 }
 
@@ -81,6 +81,7 @@ export function overview(setups: Setups) {
       total: inventory?.files.filter((f) => category(f.item) === title).length,
       differences: changes.filter((f) => category(f.item) === title).length,
     }));
-    return { name, list, changes, counts, source, skills, issues, at: name === baseline ? setups.baseline_at : setups.machines[name]?.at };
+    const matches = name !== baseline && !!setups.baseline_at && !changes.length && (!inventory || list.length > 0);
+    return { name, list, changes, matches, counts, source, skills, issues, at: name === baseline ? setups.baseline_at : setups.machines[name]?.at };
   });
 }

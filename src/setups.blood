@@ -95,7 +95,7 @@ pub fn read(sources: skep.Sources) -> std.Map<str, std.Map<str, Item>> needs { s
                 let found = installed.lookup(key)
                 let state = if source.error is .Some(_) { "Unreadable" } else if found is .Some(here) {
                     if here.error is .Some(_) { "Unreadable" } else if source == here { "Matches" } else { "Differs" }
-                } else { "Missing" }
+                } else if installed.contains("skills") { "Unreadable" } else { "Missing" }
                 one.parts.insert(key.clone(), state)
             }
         }
