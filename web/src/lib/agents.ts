@@ -27,3 +27,60 @@ export function rows({ baseline_agents, machines }: Setups): Row[] {
     ),
   }));
 }
+
+export const sections = ["Instructions", "Settings", "Skills", "Other files"] as const;
+
+export function category(item: string) {
+  if (item === "skills" || item.startsWith("skills/")) return "Skills";
+  if (["AGENTS.md", "CLAUDE.md", "GEMINI.md"].includes(item)) return "Instructions";
+  if (["config.toml", "settings.json", "settings.local.json", ".claude.json", "opencode.json"].includes(item)) return "Settings";
+  return "Other files";
+}
+
+const labels = new Map([
+  ["model", "Model"], ["model_reasoning_effort", "Reasoning effort"], ["effortLevel", "Reasoning effort"],
+  ["model_verbosity", "Verbosity"], ["small_model", "Small model"], ["personality", "Personality"], ["language", "Language"],
+]);
+export const settingLabel = (name: string) => labels.get(name) ?? name;
+
+export function files(setups: Setups, name: string) {
+  const reference = setups.inventory?.[setups.baseline ?? ""]?.files;
+  const installed = setups.inventory?.[name]?.files;
+  const changed = setups.machines[name]?.differences ?? [];
+  const all = new Map<string, { agent: string; item: string; change?: Difference; unreadable: boolean }>();
+  const key = (agent: string, item: string) => JSON.stringify([agent, item]);
+  for (const file of [...(reference ?? []), ...(installed ?? [])]) {
+    const id = key(file.agent, file.item);
+    all.set(id, { ...file, unreadable: file.unreadable || !!all.get(id)?.unreadable });
+  }
+  for (const change of changed) {
+    const { agent, item } = change;
+    const matches = item ? [item] : [...all.values()].filter((f) => f.agent === agent).map((f) => f.item);
+    if (!matches.length) matches.push("");
+    for (const path of matches) {
+      const id = key(agent, path);
+      all.set(id, { agent, item: path, change, unreadable: change.what === "unreadable" || !!all.get(id)?.unreadable });
+    }
+  }
+  return [...all.values()].sort((a, b) => Number(!!b.change) - Number(!!a.change) ||
+    a.agent.localeCompare(b.agent) || a.item.localeCompare(b.item));
+}
+
+export function overview(setups: Setups) {
+  const baseline = setups.baseline;
+  const names = [...(baseline && setups.baseline_at ? [baseline] : []), ...Object.keys(setups.machines).sort()];
+  return names.map((name) => {
+    const list = files(setups, name);
+    const inventory = setups.inventory?.[name];
+    const changes = list.filter((f) => f.change || f.unreadable);
+    const source = inventory?.repositories ?? {};
+    const skills = Object.entries(source.skills ?? {}).filter(([key]) => key.startsWith("skills/"));
+    const issues = skills.filter(([, state]) => state !== "Matches");
+    const counts = sections.map((title) => ({
+      title,
+      total: inventory?.files.filter((f) => category(f.item) === title).length,
+      differences: changes.filter((f) => category(f.item) === title).length,
+    }));
+    return { name, list, changes, counts, source, skills, issues, at: name === baseline ? setups.baseline_at : setups.machines[name]?.at };
+  });
+}

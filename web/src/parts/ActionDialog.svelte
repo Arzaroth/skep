@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import { settingLabel } from "../lib/agents.ts";
   import { size } from "../lib/comb.ts";
   import { actions, canClean, cleanupRequest, enabled, submit, type Request } from "../lib/actions.svelte.ts";
   import ActionStatus from "./ActionStatus.svelte";
@@ -97,7 +98,7 @@
         {:else if target.tool === "Kiln"}<p>Kiln also updates its installed widget.</p>{/if}
       {:else if target.kind === "sync"}
         {const setting = $derived(target.setting)}
-        <p>In {setting.agent}’s {setting.item}, change <b>{setting.part.name}</b> from <b>{setting.part.found}</b> to <b>{setting.part.wanted}</b> to match {setting.baseline}.</p>
+        <p>In {setting.agent}’s {setting.item}, change <b>{settingLabel(setting.part.name)}</b> from <b>{setting.part.found}</b> to <b>{setting.part.wanted}</b> to match {setting.baseline}.</p>
       {/if}
       <footer>
         <button type="button" onclick={() => dialog.close()}>Back</button>
