@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { HEIGHT, highest, trace, WIDTH, type Line } from "../lib/chart.ts";
+  import { ends, HEIGHT, highest, trace, WIDTH, type Line } from "../lib/chart.ts";
   import { span } from "../lib/comb.ts";
   import { percent } from "../lib/fleet.ts";
+  import Badge from "./Badge.svelte";
 
   interface Props {
     lines: Line[];
@@ -10,6 +11,8 @@
     what: string;
   }
   let { lines, start, end, what }: Props = $props();
+
+  const GAP = 0.11;
 
   let at = $state<number | null>(null);
 
@@ -35,9 +38,9 @@
 
 <ul class="legend">
   <li><span class="when">{when}</span></li>
-  {#each lines as line (line.name)}<li><i class={line.look}></i>{line.name} <b>{shown(line)}</b></li>{/each}
+  {#each lines as line (line.name)}<li>{#if line.isMachine}<Badge name={line.name} />{:else}<i class={line.look}></i>{/if}{line.name} <b>{shown(line)}</b></li>{/each}
 </ul>
-<div class="chart">
+<div class={["chart", { named: lines.some(({ isMachine }) => isMachine) }]}>
   <svg
     viewBox="0 0 {WIDTH} {HEIGHT}"
     preserveAspectRatio="none"
@@ -52,6 +55,9 @@
     {#each lines as line (line.name)}<path class={line.look} d={trace(line.values)} />{/each}
     {#if index !== null}<line class="marker" x1={x} x2={x} y1="0" y2={HEIGHT} />{/if}
   </svg>
+  {#each ends(lines.filter(({ isMachine }) => isMachine), GAP) as { name, at } (name)}
+    <div class="end" style:top="{at * 100}%"><Badge {name} /></div>
+  {/each}
   <span>100%</span><span>50%</span><span>0</span>
 </div>
 <p class="axis"><span>{span(end - start)} ago</span><span>now</span></p>

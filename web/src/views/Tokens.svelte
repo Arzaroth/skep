@@ -58,6 +58,8 @@
     return `tint-${by === "machine" ? tints.get(name) : (names[by].indexOf(name) % TINTS) + 1}`;
   }
 
+  const lookIn = (by: By) => (by === split ? (name: string) => look(by, name) : undefined);
+
   const date = (key: string) =>
     new Date(`${key.length === 7 ? `${key}-01` : key}T00:00:00Z`).toLocaleDateString("en-GB", {
       ...(key.length === 7 ? { month: "long", year: "numeric" } : { weekday: "long", day: "numeric", month: "long" }),
@@ -103,9 +105,9 @@
   </section>
 
   <div class="trio">
-    <Ranks title="Models" when={range === "7d" ? "last 7 days" : "this month"} parts={recent("model")} look={(name) => look("model", name)} {of} {show} />
-    <Ranks title="Machines" when={range === "7d" ? "last 7 days" : "this month"} parts={recent("machine")} look={(name) => look("machine", name)} {of} {show} />
-    <Ranks title="Accounts" when="last {RANGES[range]}" parts={together(whole)} look={(name) => look("account", name)} {of} {show} />
+    <Ranks title="Models" when={range === "7d" ? "last 7 days" : "this month"} parts={recent("model")} look={lookIn("model")} {of} {show} />
+    <Ranks title="Machines" when={range === "7d" ? "last 7 days" : "this month"} parts={recent("machine")} look={lookIn("machine")} isMachines {of} {show} />
+    <Ranks title="Accounts" when="last {RANGES[range]}" parts={together(whole)} look={lookIn("account")} {of} {show} />
   </div>
   {#if read.length}<p class="none more">Read by TokenGauge <Ago at={Math.max(...read)} />.</p>{/if}
   {#if hub.usageLost}<p class="none">Newer figures can't be read: {hub.usageLost}</p>{/if}

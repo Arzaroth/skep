@@ -16,7 +16,7 @@ FILES = {
     "script": "app.js",
     "style": "app.css",
     "icon": "icon.svg",
-    "font": "familjen-grotesk.woff2",
+    "font": "red-hat-text.woff2",
 }
 
 built, out = map(pathlib.Path, sys.argv[1:])

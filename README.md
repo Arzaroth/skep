@@ -129,7 +129,7 @@ On machines that have them, skep also shows the quotas of
 [Kiln](https://github.com/Arzaroth/Kiln).
 
 **Router** checks Remuda on each machine. Enter the address of its Remuda page
-to open the proxy controls there. **Maintenance** compares tool versions and
+to open the proxy controls there. **Versions** compares tool versions and
 searches installed packages by name or version. Both read on demand.
 
 Open **Activity** to see jobs that ended, alerts that cleared, changes to agents and
@@ -233,5 +233,5 @@ npx skills add Arzaroth/skep -s skep -g
 [AGENTS.md](AGENTS.md) before changing anything. To work on the page with live reload, run
 `npm run dev` in `web/` with `SKEP_HUB` set to the address of a hub.
 
-[MIT](LICENSE). The page uses Familjen Grotesk under the
-[SIL Open Font License](web/public/familjen-grotesk-license.txt).
+[MIT](LICENSE). The page uses Red Hat Text under the
+[SIL Open Font License](web/public/red-hat-text-license.txt).
