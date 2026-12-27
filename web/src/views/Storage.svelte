@@ -51,13 +51,19 @@
 
 <Head title="Storage">
   {#snippet says()}
-    {#if all.length}<b>{size(whole.free)}</b> free of {size(whole.total)} on {count(all.length, "disk")}{#if low.length}, <strong class="error">{low.length} low on space</strong>{/if}.{/if}
-    {#if cleanable[0]}<b>{size(freed)}</b> worth cleaning, most of it {cleanable[0][0]}.{/if}
     <Silent {machines} />
   {/snippet}
 </Head>
 
 {#if counted.length}
+  {#if all.length}
+    <dl class="readings">
+      <div><dt>Used</dt><dd>{size(whole.total - whole.free)}</dd><small>of {size(whole.total)}</small></div>
+      <div><dt>Free</dt><dd>{size(whole.free)}</dd><small>Across {count(all.length, "disk")}</small></div>
+      <div><dt>Low on space</dt><dd class={{ error: low.length }}>{low.length}</dd><small>Below reserve</small></div>
+      {#if cleanable[0]}<div><dt>Worth cleaning</dt><dd>{size(freed)}</dd><small>Mostly {cleanable[0][0]}</small></div>{/if}
+    </dl>
+  {/if}
   <section>
     <div class="over">
       <h2>Disks</h2>

@@ -70,15 +70,15 @@
 <Head title="Tokens">
   <Choice label="Range" options={Object.entries(RANGES) as [Range, string][]} bind:value={range} />
   <Choice label="Measure" options={[["tokens", "Tokens"], ["usd", "Cost"]] as const} bind:value={of} />
-  {#snippet says()}
-    {#if all.length}
-      <b>{tokens(sum.tokens)}</b> tokens in the last {RANGES[range]}, <b>{dollars(sum.usd)}</b> at API prices.
-      <b>{show(today[of])}</b> so far today.
-      {#if more !== null}{of === "usd" ? "The cost" : "The use"} of the last {days} full days is {compared(more)} than that of the {days} before.{/if}
-      {#if busiest}Most {range === "12m" ? "in" : "on"} {date(busiest.key)}: <b>{show(total([busiest])[of])}</b>.{/if}
-    {/if}
-  {/snippet}
 </Head>
+{#if all.length}
+  <dl class="readings">
+    <div><dt>Tokens</dt><dd>{tokens(sum.tokens)}</dd><small>Last {RANGES[range]}</small></div>
+    <div><dt>Estimated cost</dt><dd>{dollars(sum.usd)}</dd><small>At API prices</small></div>
+    <div><dt>Today</dt><dd>{show(today[of])}</dd>{#if more !== null}<small>{compared(more)} over {days} full days</small>{/if}</div>
+    {#if busiest}<div><dt>Busiest {range === "12m" ? "month" : "day"}</dt><dd>{show(total([busiest])[of])}</dd><small>{date(busiest.key)}</small></div>{/if}
+  </dl>
+{/if}
 
 {#if !hub.usage}
   <p class="none">{hub.usageLost ? `Token use can't be read: ${hub.usageLost}` : "Reading token use..."}</p>

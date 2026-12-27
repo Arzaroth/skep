@@ -65,6 +65,14 @@
 {:else if !compared.baseline_at}
   <p>{base} has not sent its setup yet.</p>
 {:else if machine}
+  <dl class="readings">
+    <div><dt>Reporting</dt><dd>{fleet.length}</dd><small>{count(fleet.length, "machine")}</small></div>
+    <div><dt>In sync</dt><dd>{fleet.filter((m) => m.name !== base && m.list.length && !m.changes.length).length} / {names.length}</dd><small>Compared with {base}</small></div>
+    {#if compared.inventory?.[base]}
+      <div><dt>Instructions</dt><dd>{fleet[0]?.counts[0]?.total}</dd><small>On {base}</small></div>
+      <div><dt>Skills</dt><dd>{new Set(fleet[0]?.list.filter((f) => f.item.startsWith("skills/")).map((f) => f.item)).size}</dd><small>Distinct names on {base}</small></div>
+    {/if}
+  </dl>
   <div class="scroll">
     <table class="inventory">
       <thead>

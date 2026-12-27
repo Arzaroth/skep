@@ -3,8 +3,10 @@
   import { pagePath, sectionOf, SECTIONS } from "../lib/route.ts";
   import { router } from "../lib/router.svelte.ts";
   import { chooseTheme, themes, type Theme } from "../lib/theme.ts";
+  import Icon from "./Icon.svelte";
   import SearchField from "./SearchField.svelte";
 
+  const icons = { Machines: "machines", Jobs: "jobs", Storage: "storage", Usage: "usage", Tools: "tools", Activity: "activity" } as const;
   let theme = $state(document.documentElement.dataset.theme as Theme);
   const here = $derived(sectionOf(router.route.view));
 </script>
@@ -14,7 +16,7 @@
     <a class="name" href="/"><img src="/icon.svg" alt="" width="28" height="28" />skep</a>
     <nav aria-label="Pages">
       {#each SECTIONS as section (section.name)}
-        <a href={pagePath(section.pages[0])} aria-current={here === section ? "true" : undefined}>{section.name}</a>
+        <a href={pagePath(section.pages[0])} aria-current={here === section ? "true" : undefined}><Icon name={icons[section.name as keyof typeof icons]} />{section.name}</a>
       {/each}
     </nav>
     <SearchField />
