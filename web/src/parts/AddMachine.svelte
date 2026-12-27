@@ -56,7 +56,14 @@
 <button class="apply" onclick={() => dialog.showModal()}>Add machine</button>
 <dialog bind:this={dialog} aria-labelledby="add-title" onclose={reset} oncancel={(event) => { if (pending) event.preventDefault(); }}>
   <h2 id="add-title">Add machine</h2>
-  {#if !invitation}
+  {#if location.protocol !== "https:"}
+    <p>Open this dashboard over HTTPS for automatic setup. On a trusted private network, you can also pair manually.</p>
+    <p>On the hub, replace <b>tower</b> with your machine name. Omit <code>--only-reports</code> for a trusted machine.</p>
+    <code>skep hub add tower --only-reports</code>
+    <p>On the new machine, join with the printed token and keep the agent running.</p>
+    <code>skep join {location.origin}<br />skep agent</code>
+    <footer><button onclick={() => dialog.close()}>Close</button></footer>
+  {:else if !invitation}
     <form onsubmit={(e) => { e.preventDefault(); void invite(); }}>
       <fieldset disabled={pending}>
         <label class="name">Machine name
@@ -99,7 +106,6 @@
       <p role="status">This setup command expired.</p>
     {:else if command}
       <p>Run this once in a terminal on <b>{name}</b> as the user who will run Skep. It installs the agent and starts it at sign-in.</p>
-      {#if location.protocol === "http:"}<p class="warn">HTTP is unencrypted. Use only on a trusted private network.</p>{/if}
       <textarea bind:this={field} readonly aria-label="Setup command" value={command} spellcheck="false" onclick={() => field?.select()}></textarea>
       <small>Keep this command private. The code expires in {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}.</small>
       <p class="working" role="status">Waiting for {name}…</p>
@@ -107,7 +113,7 @@
       <p class="error">Could not build a setup command for this address.</p>
     {/if}
     <footer>
-      <button onclick={() => dialog.close()}>{known?.report ? "Done" : "Close"}</button>
+      <button disabled={pending} onclick={() => dialog.close()}>{known?.report ? "Done" : "Close"}</button>
       {#if !known && seconds && command}
         <button class="apply" onclick={copy}>{copied ? "Copied" : "Copy command"}</button>
       {:else if !known}

@@ -65,7 +65,7 @@ setup_agent() {
   read -r code
   [[ $code =~ ^[0-9a-f]{64}$ ]] || stop "Invalid setup code."
   local bin="$HOME/.local/bin/skep" state="$HOME/.local/state/skep" config="$HOME/.config/skep/config.toml"
-  case "$hub" in https://*|http://*) ;; *) stop "Invalid hub address." ;; esac
+  case "$hub" in https://*) ;; *) stop "Invalid hub address." ;; esac
   case "$platform/$(uname -s)/$(uname -m)" in
     linux/Linux/x86_64|linux/Linux/aarch64)
       asset=skep-linux-$(uname -m)
@@ -81,7 +81,7 @@ setup_agent() {
   esac
   [[ ${XDG_STATE_HOME:-$HOME/.local/state} == "$HOME/.local/state" && ${XDG_CONFIG_HOME:-$HOME/.config} == "$HOME/.config" ]] ||
     stop "Custom XDG directories detected. Use skep join and configure the service manually."
-  for path in "$unit" "$state/link.json"; do
+  for path in "$unit" "$state/link.json" "$state/pending-token"; do
     [[ ! -e $path && ! -L $path ]] || stop "$path already exists. Keeping your setup."
   done
   case "$access/$options" in
