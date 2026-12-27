@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Choose a theme in the top bar. Quotas explains missing TokenGauge readings
+  even when a machine has reported its logins.
+- Permanently delete one ignored output folder or clean, merged worktree from
+  Storage or a machine. This also needs `allow_cleanup = true` under `[storage]`.
+
 - Opt a machine into page controls with `allow_actions = true` under `[hub]`.
   Reserve resources, stop or cancel jobs, pause remote work, load or unload
   Kiln models and apply individual agent preferences from the baseline.

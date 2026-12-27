@@ -49,6 +49,10 @@ Usage and Tools hold several pages, shown as tabs. Each view has its own address
 | `/search` | what was said to the agents of every machine that [shares it](search.md) |
 | `/agents` | the [agent setups](setups.md) of all machines. `/setups` opens it too |
 
+The theme control beside search follows the system by default. Light, Dark,
+Dusk and Grove override it for this browser. Quotas explains when TokenGauge
+has no readings, even if Remuda already knows the accounts.
+
 Each machine has a colour and a sign, always shown with its name. The mark on a
 disk is the point where the space to keep starts, and on a quota where an even pace would be.
 A machine that cannot be read is left out of the totals and named. When none can be read,
@@ -86,6 +90,8 @@ hub did not confirm it, because the session may then still be open.
 | `GET /api/setups` | how every machine differs |
 
 ## Actions
+
+[Storage cleanup](storage.md#clean-up-from-the-page) also requires the machine owner to enable deletion.
 
 A signed-in owner confirms one change with `POST /api/action` and
 `X-Skep-Action: control`. The hub asks only the selected machine, using its

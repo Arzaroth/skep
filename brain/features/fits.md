@@ -22,6 +22,8 @@ which is why [`skep run`](run.md) counts what it already admitted.
 
 ## Settings
 
+The disk reserve still applies when [cleanup](storage.md#clean-up-from-the-page) is enabled. Only a new disk reading changes how much room a job can use.
+
 `$XDG_CONFIG_HOME/skep/config.toml` is optional:
 
 ```toml

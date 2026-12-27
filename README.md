@@ -106,6 +106,8 @@ The hub speaks plain HTTP, so keep it on a private network or put a proxy with T
 front. Add a machine that somebody else controls with `--only-reports`: its token can
 neither read about the others nor send them jobs.
 
+The theme selector beside search remembers System, Light, Dark, Dusk or Grove in this browser.
+
 ### Control a machine from the page
 
 Update both skep programs. On each trusted machine that should take actions,
@@ -117,6 +119,10 @@ on each request. A report-only token cannot take actions.
   GiB of GPU memory and processor threads. Change or release a reservation there.
 - **Jobs**. Cancel a waiting job or stop a running one, including its processes.
   Unsaved work may be lost. In Workers, pause new remote jobs or resume them.
+- **Storage**. Also enable `allow_cleanup = true` under `[storage]` on the machine.
+  After the next scan, choose **Clean up** to permanently delete one ignored
+  output folder or a clean, merged worktree. Worktrunk keeps the branch and
+  removes the whole worktree, including ignored files. See [cleanup](brain/features/storage.md#clean-up-from-the-page).
 - **Tools → Models**. Load or unload a model through Kiln. Select the Strata
   model in Kiln first. Unloading can interrupt an active client.
 - **Tools → Agents**. The baseline is the latest setup reported by one machine.
