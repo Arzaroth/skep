@@ -12,7 +12,7 @@
 
 **Why** A row can represent several folders or an entire project. A vanished upstream does not prove a merge. Existing grants for jobs or model changes should not grant deletion on upgrade.
 
-**Where** `src/actions.blood`, `src/cleanup.blood`, `src/machine.blood`, `src/settings.blood`, `src/report.blood`, `src/storage.blood`, `web/src/**`
+**Where** `src/actions.blood`, `src/cleanup.blood`, `src/machine.blood`, `src/mac.blood`, `src/settings.blood`, `src/report.blood`, `src/storage.blood`, `web/src/**`
 
 **Tests** `src/storage_checks.blood`, `src/storage_tests.blood`, `src/covered.blood`, `web/tests.test.ts`
 

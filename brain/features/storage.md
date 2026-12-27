@@ -55,7 +55,8 @@ what remains and the next scan measures it again.
   in the foreground with hooks off and keeps the branch.
 
 The agent checks its saved paths, folder identity and modification time,
-configured roots, mounts and skep jobs again. It checks the branch and commit
+configured roots, mounts and skep jobs again. A scan that overlaps a
+deletion cannot put the deleted entry back. It checks the branch and commit
 of a worktree too. Stop other programs using a folder first. Skep cannot see
 every writer or detect every edit inside a generated directory.
 

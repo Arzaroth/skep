@@ -21,6 +21,9 @@ shells and would give each its own queue.
 
 A Mac has no GPU memory of its own, so `--vram` never fits there. Ask for RAM instead.
 
+Storage cleanup checks every mount listed by `mount`, including network
+shares. A partial or unreadable list blocks deletion.
+
 ## Limits
 
 The watcher adds up the memory of the command and all it started, five times a second.
