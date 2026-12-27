@@ -19,6 +19,16 @@
   let pointed = $state("");
   let focused = $state("");
   let pinned = $state("");
+  function focusDisk(disk: DiskRow) {
+    pointed = "";
+    focused = key(disk);
+  }
+
+  function pin(disk: DiskRow) {
+    pointed = "";
+    pinned = pinned === key(disk) ? "" : key(disk);
+  }
+
   const key = (disk: DiskRow) => `${disk.machine} ${disk.folder}`;
   const tint = (disk: DiskRow) => `tint-${hub.looks.get(disk.machine)?.tint ?? 1}`;
   const offline = $derived(disks(machines.filter((machine) => stateOf(machine, hub.now) === "silent")));
@@ -82,13 +92,13 @@
         <tbody>
           {#each picked as disk (key(disk))}
             <tr class={{ picked: active === disk }}
-              onpointerenter={() => (pointed = key(disk))} onpointerleave={() => (pointed = "")}
-              onfocusin={() => (focused = key(disk))} onfocusout={() => (focused = "")}
+              onpointermove={() => (pointed = key(disk))} onpointerleave={() => (pointed = "")}
+              onfocusin={() => focusDisk(disk)} onfocusout={() => (focused = "")}
             >
               <td><Name name={disk.machine} /></td>
               <td class="path">
                 <button class="disk-path" aria-label="Reserve details for {disk.machine} {disk.folder}" aria-pressed={pinned === key(disk)}
-                  onclick={() => (pinned = pinned === key(disk) ? "" : key(disk))}>{disk.folder}</button>
+                  onclick={() => pin(disk)}>{disk.folder}</button>
               </td>
               <td class="wide most">
                 <Meter tint={tint(disk)} name="{disk.machine} {disk.folder}" share={disk.share} mark={1 - disk.keeps / disk.total} isLow={disk.isLow} />
