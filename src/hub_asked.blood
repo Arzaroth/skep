@@ -12,8 +12,10 @@ struct Turn { is_told: bool = false, reply: Option<skep.asked.Reply> = .None }
 
 struct Open { question: skep.asked.Question, since: u64, turns: std.Map<str, Turn> }
 
+struct Inventory { at: u64, reply: skep.asked.Reply }
+
 /// `heard` is when each machine last waited for a question.
-struct State { inventories: std.Map<str, skep.inspect.Maintenance> = std.Map.new(), open: std.Vec<Open>, heard: std.Map<str, u64>, changed: std.sync.Shared<std.sync.WaitFlag> }
+struct State { inventories: std.Map<str, Inventory> = std.Map.new(), open: std.Vec<Open>, heard: std.Map<str, u64>, changed: std.sync.Shared<std.sync.WaitFlag> }
 
 /// What browsers ask of all machines, and what those said. It is never written to the disk.
 pub struct Asked { second: u64, state: std.sync.Mutex<State> }
@@ -56,22 +58,23 @@ pub fn Asked.inventory(asked: Asked, key: str, mut c: skep.listen.Connection) ->
         return skep.hub.refused(400, "incomplete inventory")
     }
     found.reported_at = skep.settings.now()
+    let value = std.json.Value.parse(std.json.encode(found)) catch { _ => return skep.hub.refused(400, "cannot read the inventory") }
+    let stock = Inventory { at: found.reported_at, reply: skep.asked.Reply { value } }
     asked.state.with({ mut state =>
         for old in state.inventories.keys() {
-            if state.inventories.get_view(old) is .Some(one) && std.u64.saturating_sub(found.reported_at, one.reported_at) > INVENTORY_SECONDS {
+            if state.inventories.get_view(old) is .Some(one) && std.u64.saturating_sub(stock.at, one.at) > INVENTORY_SECONDS {
                 let _ = state.inventories.remove(old)
             }
         }
-        state.inventories.insert(key.clone(), found.clone())
+        state.inventories.insert(key.clone(), stock.clone())
     })
     skep.hub.json(200, Done {})
 }
 
 fn inventory_reply(state: State, key: str) -> Option<skep.asked.Reply> needs { std.sys.Clock } {
-    let .Some(found) = state.inventories.lookup(key) else { return failed("report only, no inventory received. Set share_packages = true under [hub] on this machine") }
-    if std.u64.saturating_sub(skep.settings.now(), found.reported_at) > INVENTORY_SECONDS { return failed("the last inventory is over two hours old") }
-    let value = std.json.Value.parse(std.json.encode(found)) catch { _ => return failed("cannot read the inventory") }
-    .Some(skep.asked.Reply { value })
+    let .Some(found) = state.inventories.get_view(key) else { return failed("report only, no inventory received. Set share_packages = true under [hub] on this machine") }
+    if std.u64.saturating_sub(skep.settings.now(), found.at) > INVENTORY_SECONDS { return failed("the last inventory is over two hours old") }
+    .Some(found.reply.clone())
 }
 
 /// Asks every machine that can answer, and says why the others cannot.
