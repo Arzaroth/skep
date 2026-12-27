@@ -8,6 +8,7 @@
   import Head from "../parts/Head.svelte";
   import Queue from "../parts/Queue.svelte";
   import Silent from "../parts/Silent.svelte";
+  import Workers from "../parts/Workers.svelte";
   import Unread from "../parts/Unread.svelte";
 
   let { machines }: { machines: Machine[] } = $props();
@@ -44,4 +45,5 @@
 {:else}
   <Unread isLinked={machines.length > 0} />
 {/if}
+{#if chosen.length}<Workers machines={chosen} />{/if}
 {#if machines.length}<Ended machines={chosen} {only} isLast />{/if}

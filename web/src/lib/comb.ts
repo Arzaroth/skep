@@ -54,7 +54,8 @@ export function parts(
   const held = report.held.map(({ name, ram }): Part => ({ kind: "held", name, bytes: ram }));
   const used = report.ram_total - report.ram_free;
   const named = [...jobs, ...held].reduce((sum, part) => sum + part.bytes, 0);
-  const kept = Math.min(report.ram_free, report.ram_kept);
+  const extra = report.reserved && report.reserved.until > now ? report.reserved.ram : 0;
+  const kept = Math.min(report.ram_free, report.ram_kept + extra);
   const spoken = Math.min(report.ram_free - kept, promised);
   const rest = report.ram_free - kept - spoken;
   const isClosed = !!report.reserved?.whole && report.reserved.until > now;
