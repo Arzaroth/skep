@@ -14,7 +14,7 @@
 
 **Where** `src/actions.blood`, `src/asked.blood`, `src/hub.blood`, `src/hub_jobs.blood`, `src/hub_asked.blood`, `src/enter.blood`, `src/job.blood`, `src/run.blood`, `src/report.blood`, `src/readings.blood`, `src/worker.blood`, `src/settings.blood`, `src/setups.blood`, `web/src/**`
 
-**Tests** `src/asked_checks.blood` and `web/tests.test.ts` cover target selection, permissions, changes and stale requests.
+**Tests** `src/asked_checks.blood`, `src/asked_tests.blood`, `src/covered.blood` and `web/tests.test.ts` cover target selection, permissions, changes and stale requests.
 
 **Evidence** The synthetic worker rejected a job whose start time differed and a release that no longer matched. A settings edit left the same value in a different section untouched.
 
