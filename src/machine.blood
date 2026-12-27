@@ -109,10 +109,21 @@ fn mount(line: str) -> Option<skep.queue.Disk> {
     let halves = std.text.split_once(line, " - ") catch { std.NotFound { .. } => return .None }
     let left = std.text.split(halves.before, " ")
     let right = std.text.split(halves.after, " ")
-    if left.len() < 5 || right.len() < 2 { return .None }
+    if left.len() < 6 || right.len() < 3 || !left[4].starts_with("/") { return .None }
     let folder = left[4].replace("\\040", " ").replace("\\011", "\t").replace("\\012", "\n").replace("\\134", "\\")
     let device = if right[1].starts_with("/") { right[1].clone() } else { folder.clone() }
     .Some(skep.queue.Disk { device, folder })
+}
+
+pub fn mount_points(sources: skep.Sources) -> std.Vec<str> needs { std.sys.Fs, std.sys.Process } fails { skep.store.BadFile } {
+    if sources.mac is .Some(tools) { return skep.mac.mount_points(tools)? }
+    let found = std.Vec.new<str>()
+    for line in std.text.lines(read(sources.mounts)?) {
+        if line == "" { continue }
+        let .Some(disk) = mount(line) else { fail unusable(sources.mounts, "cannot read a mount point") }
+        found.push(disk.folder.clone())
+    }
+    found
 }
 
 fn mounts(sources: skep.Sources) -> std.Vec<skep.queue.Disk> needs { std.sys.Fs, std.sys.Process } fails { skep.store.BadFile } {

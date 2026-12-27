@@ -1,11 +1,25 @@
 namespace skep.storage
 
 @derive(std.Json)
-pub struct Storage { read_at: u64 = 0, error: Option<str> = .None, places: std.Vec<Place> = std.Vec.new() }
+pub struct Storage {
+    read_at: u64 = 0,
+    error: Option<str> = .None,
+    places: std.Vec<Place> = std.Vec.new(),
+    revision: u64 = 0,
+}
 
 /// A folder that can be made again or is not needed any more. `used` is when its project last changed.
 @derive(std.Json)
-pub struct Place { folder: str = "", what: str = "", size: skep.Bytes = skep.Bytes { count: 0 }, used: u64 = 0 }
+pub struct Place {
+    folder: str = "",
+    what: str = "",
+    size: skep.Bytes = skep.Bytes { count: 0 },
+    used: u64 = 0,
+    targets: std.Vec<Target> = std.Vec.new(),
+}
+
+@derive(std.Json)
+pub struct Target { path: str, stamp: str, size: skep.Bytes }
 
 fn folder(sources: skep.Sources) -> str fails { skep.store.BadFile } { "${sources.state_folder()?}/storage" }
 
@@ -15,11 +29,20 @@ pub fn last(sources: skep.Sources) -> Storage needs { std.sys.Fs } fails { skep.
 
 /// The large folders of this machine, kept for whoever asks later. A failure is kept too.
 pub fn read(sources: skep.Sources) -> Storage needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Files } fails { skep.store.BadFile } {
-    let storage = Storage {}
+    let storage = Storage { revision: last(sources)?.revision }
     try { storage.places = places(sources)? } catch { skep.store.BadFile.Unusable { path, why } => storage.error = .Some("${path}: ${why}") }
     storage.read_at = skep.settings.now()
-    skep.store.update<Storage, ()>(folder(sources)?, "storage", Storage {}, { mut kept => kept = storage.clone() })?
-    storage
+    publish(sources, storage)?
+}
+
+pub fn publish(sources: skep.Sources, storage: Storage) -> Storage needs { std.sys.Fs } fails { skep.store.BadFile } {
+    skep.store.update<Storage, Storage>(folder(sources)?, "storage", Storage {}, { mut kept =>
+        if kept.revision == storage.revision {
+            kept = storage.clone()
+            kept.revision += 1
+        }
+        kept.clone()
+    })?
 }
 
 struct Output { project: str, what: str, path: str }
@@ -36,7 +59,9 @@ fn places(sources: skep.Sources) -> std.Vec<Place> needs { std.sys.Fs, std.sys.P
     let measured = std.BTreeSet.new<(u64, u64)>()
     let found = std.Vec.new<Place>()
     for one in search.merged() {
-        found.push(Place { folder: one.path.clone(), what: one.what.clone(), size: size(one.path, mut measured), used: used(one.path) })
+        let place = Place { folder: one.path.clone(), what: one.what.clone(), size: size(one.path, mut measured), used: used(one.path) }
+        if wanted.allow_cleanup && one.what == "Merged worktree" && allowed(sources, wanted, one.path) { place.offer(one.path, place.size) }
+        found.push(move place)
     }
     let merged = found.len()
     for output in search.outputs {
@@ -44,14 +69,16 @@ fn places(sources: skep.Sources) -> std.Vec<Place> needs { std.sys.Fs, std.sys.P
         for index in 0..merged { if found[index].folder == output.project { is_named = true } }
         if is_named { continue }
         let size = size(output.path, mut measured)
-        let is_new = true
+        let at = found.len()
         for index in merged..found.len() {
             if found[index].folder == output.project && found[index].what == output.what {
-                found[index].size = found[index].size.plus(size)
-                is_new = false
+                at = index
+                break
             }
         }
-        if is_new { found.push(Place { folder: output.project.clone(), what: output.what.clone(), size, used: used(output.project) }) }
+        if at == found.len() { found.push(Place { folder: output.project.clone(), what: output.what.clone(), used: used(output.project) }) }
+        found[at].size = found[at].size.plus(size)
+        if wanted.allow_cleanup { found[at].offer(output.path, size) }
     }
     found.sort_by_key({ one => 18446744073709551615 - one.size.count })
     let large = std.Vec.new<Place>()

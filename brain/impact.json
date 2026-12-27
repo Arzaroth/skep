@@ -6,6 +6,6 @@
   "brain/features/setups.md": ["src/setups.blood", "src/drift.blood", "src/secrets.blood", "src/agent.blood"],
   "brain/features/search.md": ["src/search.blood", "src/asked.blood", "src/transcripts.blood", "src/places.blood", "src/sql.blood", "c/sql.c"],
   "brain/features/mac.md": ["src/mac.blood"],
-  "brain/features/storage.md": ["src/storage.blood", "src/file_blocks.blood"],
+  "brain/features/storage.md": ["src/storage.blood", "src/cleanup.blood", "src/file_blocks.blood"],
   "brain/architecture/shape.md": ["src/act.blood", "src/store.blood", "src/main.blood"]
 }

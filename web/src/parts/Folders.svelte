@@ -1,6 +1,8 @@
 <script lang="ts">
+  import ActionButton from "./ActionButton.svelte";
+  import { withPendingCleanup, canClean } from "../lib/actions.svelte.ts";
   import { short, size } from "../lib/comb.ts";
-  import { byKind, places } from "../lib/fleet.ts";
+  import { byKind } from "../lib/fleet.ts";
   import type { Machine } from "../lib/types.ts";
   import Ago from "./Ago.svelte";
   import Choice from "./Choice.svelte";
@@ -15,10 +17,11 @@
   let wanted = $state("");
 
   const isFleet = $derived(machines.length > 1);
-  const all = $derived(places(machines));
+  const all = $derived(withPendingCleanup(machines));
   const kinds = $derived(byKind(all));
   const kind = $derived(kinds.some(([what]) => what === wanted) ? wanted : "");
   const picked = $derived(all.filter(({ what }) => !kind || what === kind));
+  const offers = $derived(picked.some((place) => place.targets?.length && canClean(place.machine)));
   const biggest = $derived(picked[0]?.size ?? 0);
   const failed = $derived(
     machines.flatMap(({ name, report }) => (report?.storage?.error ? [`${name}: ${report.storage.error}`] : [])),
@@ -40,7 +43,7 @@
   {#if picked.length}
     <table class="rows">
       <thead>
-        <tr><th>Folder</th>{#if isFleet}<th>Machine</th>{/if}<th>Holds</th><th>Size</th><th class="number">Last used</th></tr>
+        <tr><th>Folder</th>{#if isFleet}<th>Machine</th>{/if}<th>Holds</th><th>Size</th><th class="number">Last used</th>{#if offers}<th class="number">Cleanup</th>{/if}</tr>
       </thead>
       <tbody>
         {#each picked.slice(0, shown) as place (`${place.machine} ${place.what} ${place.folder}`)}
@@ -53,10 +56,24 @@
               <b>{size(place.size)}</b>
             </td>
             <td class="age"><Ago at={place.used} /></td>
+            {#if offers}
+              <td class="number">
+                {#if place.targets?.length && canClean(place.machine)}
+                  {const targets = $derived(place.targets)}
+                  <ActionButton label="Clean up" description="Clean up {place.what} in {place.folder} on {place.machine}"
+                    target={{ machine: place.machine, kind: "clean", what: place.what, targets, place }} />
+                {/if}
+              </td>
+            {/if}
           </tr>
         {/each}
       </tbody>
     </table>
+    {#if machines.some(({ report }) => report?.controls && !report.cleanup)}
+      <p class="none about">To enable deletion on a machine, set <code>allow_cleanup = true</code> under <code>[storage]</code> in its skep config.</p>
+    {:else if !offers && machines.some(({ report }) => report?.cleanup && report.controls)}
+      <p class="none about">Only ignored output and clean, merged worktrees on available machines can be deleted.</p>
+    {/if}
     {#if picked.length > shown}
       <button class="more" onclick={() => (shown += STEP * 2)}>Show {Math.min(STEP * 2, picked.length - shown)} more</button>
     {/if}

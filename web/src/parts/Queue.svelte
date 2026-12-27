@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { actions, enabled } from "../lib/actions.svelte.ts";
+  import ActionButton from "./ActionButton.svelte";
+  import { enabled } from "../lib/actions.svelte.ts";
   import { short, span } from "../lib/comb.ts";
   import { jobs, projectOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
@@ -53,9 +54,9 @@
           {#if controls}
             <td class="job-action">
               {#if canStop(job)}
-                <button onclick={() => (actions.selected = {
+                <ActionButton label={isWaiting ? "Cancel" : "Stop"} target={{
                   machine: job.machine, kind: isWaiting ? "cancel" : "stop", pid: job.pid, started: job.started!, program: job.program,
-                })}>{isWaiting ? "Cancel" : "Stop"}</button>
+                }} />
               {/if}
             </td>
           {/if}

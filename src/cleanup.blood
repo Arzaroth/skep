@@ -1,0 +1,112 @@
+namespace skep.storage
+
+fn blocked(why: str) -> skep.run.Refused { skep.run.Refused { why: why.clone() } }
+
+fn inside(path: str, root: str) -> bool { path == root || path.starts_with("${root}/") }
+
+fn allowed(sources: skep.Sources, settings: skep.settings.Settings, path: str, include_root: bool = false) -> bool needs { std.sys.Fs } {
+    for entry in settings.look_in {
+        let root = std.sys.Fs.resolve(skep.settings.at_home(sources, entry)) catch { _ => continue }
+        if (include_root && path == root) || path.starts_with("${root}/") { return true }
+    }
+    false
+}
+
+fn stamp(path: str, worktree: bool) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    if !path.starts_with("/") || path != (std.sys.Fs.resolve(path) ?? "") || skep.printable(path) != path { return .None }
+    let known = std.sys.Fs.stat(path) catch { _ => return .None }
+    if known.kind != .Dir { return .None }
+    let mark = "${known.inode}:${known.modified.ns}"
+    if !worktree { return .Some(mark) }
+    let .Some(branch) = git(path, ["symbolic-ref", "HEAD"]) else { return .None }
+    let .Some(head) = git(path, ["rev-parse", "--verify", "HEAD"]) else { return .None }
+    .Some("${mark}:${std.text.trim(head)}:${std.text.trim(branch)}")
+}
+
+fn ignored(path: str, what: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let parts = std.text.rsplit_once(path, "/") catch { _ => return false }
+    if output(parts.before, parts.after) != .Some(what.clone()) || is_there("${path}/.git") { return false }
+    if parts.after == "node_modules" && !is_there("${parts.before}/package.json") { return false }
+    if git(parts.before, ["check-ignore", "-q", "--", "./${parts.after}"]) is .None { return false }
+    git(parts.before, ["--literal-pathspecs", "ls-files", "--", parts.after.clone()]) == .Some("")
+}
+
+fn Place.offer(mut place: Place, path: str, size: skep.Bytes) needs { std.sys.Fs, std.sys.Process } {
+    if place.targets.len() >= 16 || path.len > 1024 || size.count == 0 { return () }
+    let worktree = place.what == "Merged worktree"
+    if !worktree && !ignored(path, place.what) { return () }
+    if stamp(path, worktree) is .Some(mark) { place.targets.push(Target { path: path.clone(), stamp: mark.clone(), size }) }
+}
+
+fn remove_worktree(sources: skep.Sources, settings: skep.settings.Settings, path: str) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+    let list = git(path, ["worktree", "list", "--porcelain"]) ?? ""
+    let main = std.text.split_once(list, "\n") catch { _ => fail blocked("cannot verify the main checkout") }
+    if !main.before.starts_with("worktree ") { fail blocked("cannot verify the main checkout") }
+    let project = main.before[9..main.before.len]
+    if project == path || !allowed(sources, settings, project, true) || !list.contains("\nworktree ${path}\n") {
+        fail blocked("only linked worktrees in the configured folders can be removed")
+    }
+    let .Some(base) = trunk(project) else { fail blocked("cannot verify the default branch") }
+    if spent(path, base) != .Some("Merged worktree") || git(path, ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"]) != .Some("") {
+        fail blocked("the worktree must still be clean and merged")
+    }
+    let command = std.sys.command("${sources.bin}wt")
+    for word in ["-C", project.clone(), "remove", "--foreground", "--no-hooks", "--no-delete-branch", "--", path.clone()] { std.sys.arg(mut command, word) }
+    let done = std.sys.Process.run_status(command) catch { _ => fail blocked("cannot run Worktrunk on this machine") }
+    if !(done.status is .Code { code: 0 }) { fail blocked("Worktrunk could not remove this worktree") }
+}
+
+fn erase(sources: skep.Sources, settings: skep.settings.Settings, place: Place, target: Target) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused, skep.store.BadFile } {
+    let path = target.path.clone()
+    let worktree = place.what == "Merged worktree"
+    if !allowed(sources, settings, path) || stamp(path, worktree) != .Some(target.stamp.clone()) {
+        fail blocked("the folder changed, check the next storage scan")
+    }
+    let mounts = skep.machine.mount_points(sources)?
+    let root = false
+    for point in mounts {
+        if point == "/" { root = true }
+        if inside(point, path) { fail blocked("the folder contains a mounted disk") }
+    }
+    if !root { fail blocked("cannot verify the mounted disks") }
+    if worktree {
+        remove_worktree(sources, settings, path)?
+    } else {
+        if !inside(path, place.folder) || path == place.folder || !ignored(path, place.what) { fail blocked("this is no longer ignored build output") }
+        let parts = std.text.rsplit_once(path, "/") catch { _ => fail blocked("cannot identify the folder") }
+        if git(parts.before, ["--literal-pathspecs", "clean", "-fdX", "--", parts.after.clone()]) is .None {
+            fail blocked("Git could not clean the folder")
+        }
+    }
+    if std.sys.Fs.exists(path) ?? true { fail blocked("the folder was not fully removed, check it on the machine") }
+}
+
+pub fn clean(sources: skep.Sources, settings: skep.settings.Settings, path: str, mark: str) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused, skep.store.BadFile } {
+    if !settings.allow_cleanup { fail blocked("the owner has not enabled storage cleanup") }
+    skep.store.update<Storage, ()>(folder(sources)?, "storage", Storage {}, { mut storage =>
+        for i in 0..storage.places.len() {
+            let place = storage.places[i].clone()
+            for j in 0..place.targets.len() {
+                let target = place.targets[j].clone()
+                if target.path != path || target.stamp != mark { continue }
+                skep.queue.update<()>(sources, { mut jobs =>
+                    for entry in jobs {
+                        let at = entry.job.folder.clone()
+                        if !entry.job.ended && (at == "" || inside(at, place.folder) || inside(place.folder, at)) {
+                            fail blocked("a job may be using this project")
+                        }
+                    }
+                    erase(sources, settings, place, target)?
+                })?
+                let _ = storage.places[i].targets.remove(j) catch { _ => fail blocked("cannot update the storage listing") }
+                storage.revision += 1
+                storage.places[i].size = place.size.minus(target.size)
+                if storage.places[i].size < settings.at_least || storage.places[i].size.count == 0 {
+                    let _ = storage.places.remove(i) catch { _ => fail blocked("cannot update the storage listing") }
+                }
+                return ()
+            }
+        }
+        fail blocked("the folder is no longer listed, check the next storage scan")
+    })?
+}

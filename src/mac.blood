@@ -88,6 +88,18 @@ pub fn threads_busy(tools: str, threads: u64) -> f64 needs { std.sys.Process } f
     if share > 1.0 { 1.0 } else { share }
 }
 
+pub fn mount_points(tools: str) -> std.Vec<str> needs { std.sys.Process } fails { skep.store.BadFile } {
+    let found = std.Vec.new<str>()
+    for line in std.text.lines(ask(tools, ["mount"].to_vec())?) {
+        if line == "" { continue }
+        let parts = std.text.rsplit_once(line, " (") catch { _ => fail unusable("mount", "missing mount options") }
+        let at = std.text.split_once(parts.before, " on /") catch { _ => fail unusable("mount", "missing mount point") }
+        if at.after.contains(" on /") || !parts.after.ends_with(")") { fail unusable("mount", "ambiguous mount point") }
+        found.push("/${at.after}")
+    }
+    found
+}
+
 /// The disks, or the one that holds this folder.
 pub fn mounts(tools: str, holding: Option<str>) -> std.Vec<skep.queue.Disk> needs { std.sys.Process } fails { skep.store.BadFile } {
     let words = ["df", "-kP"].to_vec()

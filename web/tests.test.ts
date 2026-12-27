@@ -703,15 +703,19 @@ test("ended jobs are read on from where the list stops", async () => {
 
 test("controls need a fresh report and a visible preference", async () => {
   const { hub } = await open();
-  const { canSync, enabled } = await import("./src/lib/actions.svelte.ts");
+  const { canClean, canSync, enabled } = await import("./src/lib/actions.svelte.ts");
   const worker = machine("forge", { takes: { projects: ["*"] }, controls: true, paused: true }, 55);
   assert.equal(fleet.availability(worker, 100), "paused");
   hub.state = { now: 100, attention: [], machines: [worker] };
   hub.now = 100;
   assert.equal(enabled("forge"), true);
   assert.equal(enabled("other"), false);
+  assert.equal(canClean("forge"), false);
+  hub.state = { ...hub.state, machines: [{ ...worker, report: { ...worker.report!, cleanup: true } }] };
+  assert.equal(canClean("forge"), true);
   hub.now = 101;
   assert.equal(enabled("forge"), false);
+  assert.equal(canClean("forge"), false);
   hub.state = null;
   const part = { name: "model", found: "small", wanted: "large" };
   assert.equal(canSync("Codex", "config.toml", part), true);
@@ -755,4 +759,91 @@ test("a Mac job keeps its full start identifier through the browser", async () =
   const [job] = fleet.jobs(JSON.parse(JSON.stringify([worker])));
   await new Asking<boolean>().send({ kind: "stop", machine: job!.machine, pid: job!.pid, started: job!.started }, 1, true);
   assert.deepEqual(calls, [id]);
+});
+
+test("the browser remembers only known themes and tolerates blocked storage", async (t) => {
+  const { chooseTheme, restoreTheme, themes } = await import("./src/lib/theme.ts");
+  const saved = new Map<string, string>();
+  const root = { dataset: { theme: "" } };
+  const globals = {
+    document: { documentElement: root },
+    localStorage: { getItem: (key: string) => saved.get(key), setItem: (key: string, value: string) => saved.set(key, value) },
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true });
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, name, original);
+      else Reflect.deleteProperty(globalThis, name);
+    });
+  }
+  assert.equal(restoreTheme(), "System");
+  for (const name of themes) {
+    chooseTheme(name);
+    assert.equal(root.dataset.theme, name);
+    assert.equal(restoreTheme(), name);
+  }
+  saved.set("skep.theme", "Unknown");
+  assert.equal(restoreTheme(), "System");
+  Object.defineProperty(globalThis, "localStorage", { get() { throw new Error("blocked"); }, configurable: true });
+  chooseTheme("Dusk");
+  assert.equal(root.dataset.theme, "Dusk");
+  assert.equal(restoreTheme(), "System");
+});
+
+test("a cleanup dialog sends only the chosen folder and forgets it on close", async () => {
+  const { actions, cleanupRequest } = await import("./src/lib/actions.svelte.ts");
+  const targets = [
+    { path: "/app/web/node_modules", stamp: "first", size: 100 },
+    { path: "/app/docs/node_modules", stamp: "second", size: 200 },
+  ];
+  const request = { machine: "forge", kind: "clean" as const, what: "Node packages", targets };
+  actions.selected = { ...request };
+  assert.equal(cleanupRequest(actions.selected), null);
+  actions.selected.choice = targets[1]!.path;
+  assert.deepEqual(cleanupRequest(actions.selected), {
+    machine: "forge", kind: "clean", path: "/app/docs/node_modules", stamp: "second",
+  });
+  actions.selected = null;
+  actions.selected = { ...request };
+  assert.equal(cleanupRequest(actions.selected), null);
+  assert.equal(cleanupRequest({ ...request, choice: "/app" }), null);
+  assert.equal(cleanupRequest({ ...request, targets: targets.slice(0, 1) })?.stamp, "first");
+  actions.selected = null;
+});
+
+test("an action belongs to its machine until confirmed, even across a storage refresh", async () => {
+  const { hub, next } = await open();
+  const { actions, current, running, submit, withPendingCleanup, forgetActions } = await import("./src/lib/actions.svelte.ts");
+  const targets = [{ path: "/app/node_modules", stamp: "123", size: 100 }];
+  const place = { folder: "/app", what: "Node packages", used: 2, size: 100, targets };
+  const clean = { machine: "forge", kind: "clean" as const, what: place.what, targets, place };
+  const machines = ["forge", "moor"].map((name) => machine(name, { controls: true, cleanup: true }, 99));
+  hub.now = 100;
+  hub.lost = null;
+  hub.state = { now: 100, attention: [], machines };
+  const pending = submit(clean);
+  assert.ok(pending);
+  assert.equal(submit(clean), undefined);
+  assert.equal(current(clean), pending);
+  assert.equal(running("forge"), pending);
+  assert.equal(withPendingCleanup(machines).length, 1);
+  assert.equal(withPendingCleanup(machines.slice(1)).length, 0);
+  assert.equal(submit({ machine: "forge", kind: "pause" }), undefined);
+  next("/api/action")(200, { id: "del" });
+  await settled();
+  const other = submit({ machine: "moor", kind: "pause" });
+  next("/api/action")(409, { error: "Already paused" });
+  next("/api/ask?id=del")(200, { machines: { forge: { value: true } } });
+  await settled();
+  assert.equal(other?.problem, "Already paused");
+  assert.equal(running("forge"), undefined);
+  assert.equal(withPendingCleanup(machines).length, 0);
+  assert.equal(submit(clean), undefined);
+  submit({ machine: "moor", kind: "resume" });
+  forgetActions();
+  next("/api/action")(200, { id: "expired" });
+  await settled();
+  assert.equal(actions.tasks.length, 0);
+  hub.state = null;
 });

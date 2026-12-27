@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { actions, enabled } from "../lib/actions.svelte.ts";
+  import ActionButton from "../parts/ActionButton.svelte";
+  import { enabled } from "../lib/actions.svelte.ts";
   import { size } from "../lib/comb.ts";
   import { freeForJobs, stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
@@ -26,9 +27,9 @@
 <div class={["machine", { old: state === "silent" }]}>
   <Head title={machine.name} badge={machine.name}>
     {#if enabled(machine.name)}
-      <button onclick={() => (actions.selected = { kind: "reserve", machine: machine.name, reserved })}>{reserved ? "Change reservation" : "Reserve"}</button>
+      <ActionButton label={reserved ? "Change reservation" : "Reserve"} target={{ kind: "reserve", machine: machine.name, reserved }} />
       {#if reserved}
-        <button onclick={() => (actions.selected = { kind: "release", machine: machine.name, reserved })}>Release</button>
+        <ActionButton label="Release" target={{ kind: "release", machine: machine.name, reserved }} />
       {/if}
     {:else if report?.controls === false}
       <small class="none">To enable controls, set <code>allow_actions = true</code> under [hub] on {machine.name}.</small>

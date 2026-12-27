@@ -71,7 +71,6 @@
   {/snippet}
 </Head>
 
-{#if gauges.length + logins.length === 0}<p class="none">No machine has read TokenGauge or Remuda yet.</p>{/if}
 {#if rows.length}
   <table class="rows plans">
     <thead>
@@ -105,6 +104,8 @@
     {/each}
   </table>
   <p class="none about">The mark on a bar is where an even pace would be.</p>
+{:else}
+  <p class="none">{known.length ? "TokenGauge reported no quota windows." : "No machine has reported quotas yet. Quotas come from TokenGauge."}</p>
 {/if}
 
 {#if courses.length}

@@ -42,6 +42,77 @@
   --round: 0.375rem;
 }
 
+:root[data-theme="Light"] { color-scheme: light; }
+:root[data-theme="Dark"] { color-scheme: dark; }
+
+:root[data-theme="Midnight"] {
+  color-scheme: dark;
+  --ground: #070809;
+  --raised: #151719;
+  --ink: #edeef0;
+  --soft: #a4a8ae;
+  --edge: #292c30;
+  --honey: #efb347;
+  --honey-ink: #ffc966;
+  --bar: #101113;
+  --bar-ink: #151109;
+  --bar-field: #222427;
+  --bar-hover: #292c30;
+  --other: #52565b;
+  --free: #202327;
+  --held-1: #d3d5d9;
+  --held-2: #aeb2b7;
+  --held-3: #858990;
+  --held-4: #676b71;
+}
+
+:root[data-theme="Midnight"] .bar {
+  --bar-ink: var(--ink);
+  --selected: var(--honey);
+  box-shadow: inset 0 -1px var(--edge);
+}
+
+:root[data-theme="Midnight"] .apply:enabled:hover { background: var(--honey-ink); }
+:root[data-theme="Midnight"] body:has(.login) { background: var(--ground); color: var(--ink); }
+:root[data-theme="Midnight"] .login :is(button, input) { background: var(--raised); color: var(--ink); }
+:root[data-theme="Midnight"] .login button:hover { background: var(--edge); }
+:root[data-theme="Midnight"] .login :focus-visible { outline-color: var(--honey); }
+:root[data-theme="Midnight"] .login .error { color: var(--alarm); }
+
+:root[data-theme="Dusk"] {
+  color-scheme: dark;
+  --ground: #101721;
+  --raised: #1c2736;
+  --ink: #e6edf7;
+  --soft: #a7b5ca;
+  --edge: #303e53;
+  --honey: #9ebcff;
+  --honey-ink: #adcbff;
+  --bar: #a7c5ff;
+  --bar-ink: #102441;
+  --bar-field: #d3e2ff;
+  --bar-hover: #89aef0;
+  --free: #29394e;
+  --other: #58677c;
+}
+
+:root[data-theme="Grove"] {
+  color-scheme: light;
+  --ground: #f7faf6;
+  --raised: #e8f0ea;
+  --ink: #102d26;
+  --soft: #526a60;
+  --edge: #cfdfd5;
+  --honey: #70cead;
+  --honey-ink: #006549;
+  --bar: #94d8bc;
+  --bar-ink: #0c3025;
+  --bar-field: #c9efdf;
+  --bar-hover: #6ac6a5;
+  --free: #dfece4;
+  --other: #99b4a7;
+}
+
 .tint-1 { --tint: var(--tint-1); }
 .tint-2 { --tint: var(--tint-2); }
 .tint-3 { --tint: var(--tint-3); }
@@ -289,7 +360,7 @@ small {
 }
 
 .bar nav a[aria-current] {
-  background: var(--bar-ink);
+  background: var(--selected, var(--bar-ink));
   color: var(--bar);
 }
 
@@ -297,8 +368,31 @@ small {
   outline-color: var(--bar);
 }
 
+.theme {
+  display: grid;
+  place-items: center;
+  position: relative;
+  margin-left: 0.5rem;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--round);
+}
+
+.theme:hover { background: var(--bar-hover); }
+.theme:has(:focus-visible) { outline: 2px solid currentColor; }
+.theme select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--ink);
+  opacity: 0;
+  cursor: pointer;
+}
+
 .bar button {
-  margin-left: 0.75rem;
+  margin-left: 0.15rem;
   margin-right: -0.8rem;
   background: none;
 }
@@ -328,7 +422,7 @@ small {
 }
 
 .find input::placeholder {
-  color: #5a4306;
+  color: color-mix(in srgb, var(--bar-ink) 80%, var(--bar-field));
 }
 
 /* Page */
@@ -1502,6 +1596,12 @@ body:has(.login) {
   }
 }
 
+@media (width < 30rem) {
+  .find:not(:focus-within) input::placeholder { color: transparent; }
+  .find:has(:placeholder-shown):not(:focus-within) .icon { left: calc(50% - 0.6rem); }
+  .bar > div:has(.find:focus-within) .name { position: absolute; clip-path: inset(50%); }
+}
+
 @media (width < 48rem) {
   h1 {
     font-size: 1.45rem;
@@ -1774,4 +1874,29 @@ body:has(.login) {
   * {
     transition: none !important;
   }
+}
+
+.working {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--honey-ink);
+  white-space: nowrap;
+}
+
+.working::before {
+  content: "";
+  width: 0.8em;
+  height: 0.8em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .working::before { animation: turning 0.85s linear infinite; }
+}
+
+@keyframes turning {
+  to { transform: rotate(1turn); }
 }
