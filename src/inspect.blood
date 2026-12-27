@@ -71,6 +71,7 @@ fn program(sources: skep.Sources, tool: str) -> Option<str> {
 
 pub fn update(sources: skep.Sources, tool: str, expected: str) needs { std.sys.Process } fails { skep.run.Refused } {
     let .Some(path) = program(sources, tool) else { fail skep.run.Refused { why: "unknown tool" } }
+    if tool == "skep" && !path.starts_with("/") { fail skep.run.Refused { why: "cannot find the installed skep" } }
     if expected == "" || !std.text.is_ascii_digit(std.text.byte(expected, 0)) || version(path) != expected {
         fail skep.run.Refused { why: "the installed version changed or cannot be read, read Versions again" }
     }
