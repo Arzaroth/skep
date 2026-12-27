@@ -218,7 +218,9 @@ pub fn what_machines_tell_is_shown(tmp: std.r#test.TempDir) needs { std.sys.Host
         assert call(port, choose, action, "{\"machine\":\"leaf\"}").status == "200"
         let own = call(port, "GET /api/setup", bearer(tower)).body
         assert own.contains("\"baseline\":\"leaf\"") && own.contains("\"tower\":{") && own.contains("\"what\":\"extra\"")
-        assert call(port, "GET /api/setups", cookie).body == own
+        assert !own.contains("\"inventory\"")
+        let dashboard = call(port, "GET /api/setups", cookie).body
+        assert dashboard.contains("\"inventory\"") && dashboard.contains("\"leaf\":{\"files\"") && dashboard.contains("CLAUDE.md")
         skep.auth.remove_machine("${tmp.path()}/state/skep/hub", "leaf") ?? ()
         assert call(port, "POST /api/setup", bearer(tower), setup).status == "200"
         let again = skep.auth.add_machine("${tmp.path()}/state/skep/hub", "leaf", false) ?? ""

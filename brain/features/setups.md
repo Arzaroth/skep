@@ -7,7 +7,16 @@ In **Tools → Agents**, choose a machine that has sent a setup and press **Set 
 The comparison changes immediately for this page and on the next read for other pages.
 `skep hub baseline <machine>` also chooses it on the hub. `skep drift` lists the differences
 of the machine it runs on, `--lines` what differs inside each file, and the page shows
-every agent on every machine: the same, different, not set up, or only there.
+a file inventory for the baseline and each reporting machine. Select a machine or
+category to see individual files. Filter by agent or switch between all files
+and changes. The two columns show the selected machine and the baseline.
+
+When `~/.claude` (cc-plans) or `~/repos/skills` is a Git checkout, the page also
+shows tracked changes or the branch position against the last fetched upstream.
+The agent does no network fetch. It compares each skill in the checkout’s
+`skills/` folder with its installed copy under `~/.agents/skills`. This check
+is independent of the selected baseline. A machine without the checkout still
+reports installed skills.
 
 ## Applying one preference
 
@@ -37,6 +46,9 @@ refuses links, hidden values, instructions, skills, hooks and arbitrary paths.
   since they belong to one machine.
 - Skills, subagents, commands and hooks are compared file by file. One that links into
   `~/.agents` is compared by the link, so it does not count twice.
+- Claude Code includes workflows, skill configuration, local settings, Codex
+  hooks, circuit-breaker.js and the skill lock. Only the names and digests of
+  locked skill revisions are compared. Installation dates are ignored.
 - The home folder reads as `~`, so two machines with different users can match.
 - A file that cannot be read is shown as such, and never as the same.
 
@@ -50,6 +62,7 @@ comparison back.
 - The names of settings. Numbers and switches are sent as they are, and so are short texts
   that do not look secret. Everything under `env` and `headers`, under a name such as
   `token`, or that looks random is sent as eight digits of a checksum.
+- Checkout states and the match status of skills in the local checkout.
 - The names of the files of a skill with such digits, and never what is in them.
 
 Whoever can read the files of the hub could check a guess of a weak secret against its

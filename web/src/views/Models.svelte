@@ -1,7 +1,6 @@
 <script lang="ts">
   import ActionButton from "../parts/ActionButton.svelte";
   import { enabled } from "../lib/actions.svelte.ts";
-  import { count } from "../lib/fleet.ts";
   import { problems, readings } from "../lib/tools.ts";
   import type { Kiln, Machine } from "../lib/types.ts";
   import Ago from "../parts/Ago.svelte";
@@ -20,15 +19,15 @@
   const down = $derived(services.filter(isDown).length);
 </script>
 
-<Head title="Models">
-  {#snippet says()}
-    {#if kilns.length}
-      <b>{loaded}</b> of {count(models.length, "model")} in GPU memory{kilns.length > 1 ? `, on ${count(kilns.length, "machine")}` : ""}.
-      {#if down}<strong class="error">{down} of {count(services.length, "service")} down.</strong>
-      {:else if services.length}{count(services.length, "service")} up.{/if}
-    {/if}
-  {/snippet}
-</Head>
+<Head title="Models" />
+{#if kilns.length}
+  <dl class="readings">
+    <div><dt>Machines with Kiln</dt><dd>{kilns.length}</dd></div>
+    <div><dt>Installed models</dt><dd>{models.length}</dd></div>
+    <div><dt>Loaded</dt><dd>{loaded}</dd></div>
+    <div><dt>Services up</dt><dd class={{ error: down }}>{services.length - down} / {services.length}</dd></div>
+  </dl>
+{/if}
 
 {#each kilns as { name, value, read_at } (name)}
   <section class="kiln">

@@ -265,12 +265,13 @@ fn Hub.take_setup(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection)
     let text = c.text(MOST_BYTES)?
     let setup = std.json.decode<std.Map<str, std.Map<str, skep.setups.Item>>>(text) catch { std.json.Bad { .. } => return refused(400, "this is not a setup") }
     let machines = skep.auth.machines(hub.folder)?
+    let repositories = setup.remove("Repositories") ?? std.Map.new<str, skep.setups.Item>()
     let at = skep.settings.now()
     let events = std.Vec.new<skep.events.Event>()
     skep.store.update<skep.drift.Kept, ()>(hub.folder, "setups", skep.drift.Kept {}, { mut kept =>
         kept.keep_only(machines)
         if kept.machines.lookup(machine) is .Some(before) { if skep.events.of_setup(machine, before.setup, setup, at) is .Some(event) { events.push(event) } }
-        kept.machines.insert(machine.clone(), skep.drift.Read { at, setup: setup.clone() })
+        kept.machines.insert(machine.clone(), skep.drift.Read { at, setup: setup.clone(), repositories: repositories.clone() })
     })?
     hub.record(events)
     json(200, Done {})
@@ -281,6 +282,7 @@ fn Hub.own_setup(hub: Hub, ask: skep.listen.Ask) -> skep.listen.Answer needs { s
         .Err(refused) => refused.clone(),
         .Ok(machine) => {
             let compared = hub.setups()?.compared()
+            compared.inventory = std.Map.new()
             let mine = compared.machines.lookup(machine)
             compared.machines = std.Map.new()
             if mine is .Some(differences) { compared.machines.insert(machine.clone(), differences.clone()) }

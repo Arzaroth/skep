@@ -51,7 +51,11 @@ Usage and Tools hold several pages, shown as tabs. Each view has its own address
 
 The theme control beside search follows the system by default. Light, Dark,
 Midnight, Dusk and Grove override it for this browser. Quotas explains when TokenGauge
-has no readings, even if Remuda already knows the accounts.
+has no readings, even if Remuda already knows the accounts. Quotas plots
+remaining or used capacity and hourly drain for each window on the machine
+with the latest provider reading. Select 6 hours, 24 hours, 3 days or 8 days.
+The dashed line uses TokenGauge’s forecast. Drain excludes resets and gaps
+longer than two hours. Remuda identifies active logins separately.
 
 Each machine has a colour and a sign, always shown with its name. The mark on a
 disk is the point where the space to keep starts, and on a quota where an even pace would be.
@@ -131,7 +135,14 @@ and on **Read again**. A silent machine or failed check is labelled. Router show
 Remuda service check separately from the proxy settings. Enter the origin of a machine's
 Remuda page to open its own proxy controls. No proxy key is sent to skep's hub.
 
-Versions compares the versions of skep, Remuda, TokenGauge and Kiln. It checks pacman,
+Versions compares skep, Remuda, TokenGauge, Kiln, TailGauge and Veil. On a
+machine with controls enabled, select an installed version and confirm the
+update. The agent checks the tool name and installed version, then runs the
+tool’s own `--update` with a 150 second timeout. The page reads versions again
+after confirmation. Veil may restart the desktop shell. Running skep processes
+keep their previous version until restarted. Report-only machines cannot update.
+
+For system packages the agent checks pacman,
 dpkg-query, rpm and Homebrew in order. The first installed one supplies the list.
 A machine sends its first 5,000 packages. The page lists those whose versions differ between
 machines that share a package manager, and finds any other by name or version.

@@ -46,6 +46,26 @@ pub fn two_machines_set_up_alike_do_not_differ(tmp: std.r#test.TempDir) needs { 
     assert !all.contains("visits") && !all.contains("node_modules") && all.contains("Look in ~/repos")
     assert all.contains("\"skills/build\":{\"parts\":{\"links to\":\"~/.agents/skills/build\"}}")
     assert skep.drift.compare(one, skep.setups.read(set_up(tmp, "other")?)?).is_empty()
+    let sources = set_up(tmp, "local")?
+    let folder = "home/local/repos/skills"
+    write(tmp, "${folder}/skills/build/SKILL.md", "Build it.")?
+    write(tmp, "${folder}/skills/run/SKILL.md", "Run it.")?
+    write(tmp, "home/local/.claude/workflows/run.js", "private workflow")?
+    write(tmp, "home/local/.claude/settings.local.json", "private settings")?
+    git(tmp, folder, "init -q")?
+    git(tmp, "home/local/.claude", "init -q")?
+    write(tmp, "home/local/.claude/skill-lock.json", "{\"skills\":{\"build\":{\"skillFolderHash\":\"private\",\"installedAt\":\"yesterday\"}}}")?
+    let now = skep.setups.read(sources)?
+    write(tmp, "home/local/.claude/skill-lock.json", "{\"skills\":{\"build\":{\"skillFolderHash\":\"private\",\"installedAt\":\"today\"}}}")?
+    assert skep.drift.compare(now, skep.setups.read(sources)?).is_empty()
+    write(tmp, "home/local/.claude/skill-lock.json", "{\"skills\":{\"build\":{\"skillFolderHash\":\"another\"}}}")?
+    assert !skep.drift.compare(now, skep.setups.read(sources)?).is_empty()
+    let encoded = std.json.encode(now)
+    assert !encoded.contains("private") && encoded.contains("workflows/run.js") && encoded.contains("settings.local.json")
+    let .Some(repos) = now.lookup("Repositories") else { assert false; return () }
+    let .Some(skills) = repos.lookup("skills") else { assert false; return () }
+    assert skills.parts.lookup("skills/build") == .Some("Matches") && skills.parts.lookup("skills/run") == .Some("Missing")
+    assert repos.contains("cc-plans") && skills.parts.lookup("checkout") == .Some("No upstream")
 }
 
 pub fn every_kind_of_difference_is_named(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.setups.Unreadable } {

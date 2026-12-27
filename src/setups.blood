@@ -21,7 +21,7 @@ fn agents() -> std.Vec<Agent> {
             folder: ".claude",
             text: "CLAUDE.md",
             settings: [File { name: "settings.json" }, File { name: "../.claude.json", key: .Some("mcpServers") }],
-            folders: ["skills", "agents", "commands", "hooks", "output-styles"],
+            folders: ["skills", "agents", "commands", "hooks", "output-styles", "workflows", "skill-config"],
         },
         Agent {
             name: "Codex",
@@ -52,7 +52,7 @@ const MOST_SHOWN: u64 = 100
 
 struct Reader { home: str, rules: skep.secrets.Rules }
 
-pub fn read(sources: skep.Sources) -> std.Map<str, std.Map<str, Item>> needs { std.sys.Fs } fails { Unreadable } {
+pub fn read(sources: skep.Sources) -> std.Map<str, std.Map<str, Item>> needs { std.sys.Fs, std.sys.Process } fails { Unreadable } {
     let .Some(home) = sources.home else { fail Unreadable { why: "HOME is not set" } }
     let rules = skep.secrets.rules() catch { regex.Refused { .. } => fail Unreadable { why: "the rules that hide secrets cannot be read" } }
     let reader = Reader { home: real(home)?, rules: move rules }
@@ -68,9 +68,72 @@ pub fn read(sources: skep.Sources) -> std.Map<str, std.Map<str, Item>> needs { s
             keep(mut items, name, try { reader.settings(path, file.key)? } catch { Unreadable { why } => .Some(unread(why)) })
         }
         for kind in agent.folders { reader.folder("${folder}/${kind}", kind, mut items) }
+        if agent.name == "Claude Code" {
+            for name in ["settings.local.json", "codex/hooks.json", "circuit-breaker.js"] {
+                let path = "${folder}/${name}"
+                if std.sys.Fs.exists(path) ?? true {
+                    let one = Item {}
+                    try { one.parts.insert("file", digest_of(path)?) } catch { Unreadable { why } => one = unread(why) }
+                    items.insert(name.clone(), one)
+                }
+            }
+            keep(mut items, "skill-lock.json", try { reader.locked("${folder}/skill-lock.json")? } catch { Unreadable { why } => .Some(unread(why)) })
+        }
         if !items.is_empty() { setup.insert(agent.name.clone(), move items) }
     }
+    let repositories = std.Map.new<str, Item>()
+    for (name, folder) in [("cc-plans", "${reader.home}/.claude"), ("skills", "${reader.home}/repos/skills")] {
+        if !(std.sys.Fs.exists("${folder}/.git") ?? false) { continue }
+        let one = Item {}
+        one.parts.insert("checkout", checkout(folder))
+        if name == "skills" {
+            let from_repo = std.Map.new<str, Item>()
+            reader.folder("${folder}/skills", "skills", mut from_repo)
+            let installed = setup.lookup("Shared") ?? std.Map.new<str, Item>()
+            for key in from_repo.keys() {
+                let .Some(source) = from_repo.lookup(key) else { continue }
+                let found = installed.lookup(key)
+                let state = if source.error is .Some(_) { "Unreadable" } else if found is .Some(here) {
+                    if here.error is .Some(_) { "Unreadable" } else if source == here { "Matches" } else { "Differs" }
+                } else if installed.contains("skills") { "Unreadable" } else { "Missing" }
+                one.parts.insert(key.clone(), state)
+            }
+        }
+        repositories.insert(name.clone(), one)
+    }
+    if !repositories.is_empty() { setup.insert("Repositories", move repositories) }
     setup
+}
+
+@derive(std.Json)
+struct Lock { skills: std.Map<str, Revision> }
+
+@derive(std.Json)
+struct Revision { skillFolderHash: str }
+
+fn Reader.locked(reader: Reader, path: str) -> Option<Item> needs { std.sys.Fs } fails { Unreadable } {
+    let .Some(text) = reader.load(path)? else { return .None }
+    let lock = std.json.decode<Lock>(text) catch { _ => fail Unreadable { why: "cannot read skill revisions" } }
+    let item = Item {}
+    for key in lock.skills.keys() {
+        let .Some(record) = lock.skills.lookup(key) else { continue }
+        item.parts.insert(key.clone(), digest(record.skillFolderHash))
+    }
+    .Some(item)
+}
+
+fn checkout(folder: str) -> str needs { std.sys.Process } {
+    let .Some(text) = skep.tools.ask("git", ["--no-optional-locks", "-C", folder.clone(), "-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch", "--ahead-behind", "--untracked-files=no"], 5000000000) ?? .None else { return "Unreadable" }
+    let state = "No upstream"
+    for line in std.text.lines(text) {
+        if line != "" && !line.starts_with("# ") { return "Local changes" }
+        if !line.starts_with("# branch.ab ") { continue }
+        state = if line == "# branch.ab +0 -0" { "Matches upstream" }
+            else if line.starts_with("# branch.ab +0 ") { "Behind" }
+            else if line.ends_with(" -0") { "Ahead" }
+            else { "Diverged" }
+    }
+    state
 }
 
 fn unread(why: str) -> Item { Item { error: .Some(why.clone()) } }

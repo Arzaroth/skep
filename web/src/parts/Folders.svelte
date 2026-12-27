@@ -1,6 +1,7 @@
 <script lang="ts">
   import ActionButton from "./ActionButton.svelte";
   import { withPendingCleanup, canClean } from "../lib/actions.svelte.ts";
+  import { hub } from "../lib/hub.svelte.ts";
   import { short, size } from "../lib/comb.ts";
   import { byKind } from "../lib/fleet.ts";
   import type { Machine } from "../lib/types.ts";
@@ -52,7 +53,7 @@
             {#if isFleet}<td><Name name={place.machine} /></td>{/if}
             <td>{place.what}</td>
             <td class="wide sized">
-              <Meter name="Size of {short(place.folder)}" share={biggest ? place.size / biggest : 0} />
+              <Meter tint="tint-{hub.looks.get(place.machine)?.tint ?? 1}" name="Size of {short(place.folder)}" share={biggest ? place.size / biggest : 0} />
               <b>{size(place.size)}</b>
             </td>
             <td class="age"><Ago at={place.used} /></td>

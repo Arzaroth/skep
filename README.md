@@ -127,7 +127,12 @@ on each request. A report-only token cannot take actions.
   model in Kiln first. Unloading can interrupt an active client.
 - **Tools → Agents**. The baseline is the latest setup reported by one machine.
   Selecting it changes only the comparison. Open a difference to apply one
-  supported preference to another machine. Skills and secrets stay local.
+  supported preference to another machine. Inspect installed instructions, skills,
+  hooks and settings by agent. Git status uses the last fetched upstream.
+- **Tools → Versions**. Select an installed version of skep, Remuda, TokenGauge,
+  Kiln, TailGauge or Veil to confirm an update on that machine. The tool runs
+  its own updater. Updating Veil can restart the desktop shell. Restart running
+  skep services separately to use the new binary.
 
 Review the machine and change before confirming. Watch progress in the row or at the bottom of the page, even after switching views. The next report shows the
 result, usually within ten seconds or about a minute for tools and setups.
@@ -155,6 +160,10 @@ On machines that have them, skep also shows the quotas of
 [TokenGauge](https://github.com/Arzaroth/tokengauge), the logins of
 [Remuda](https://github.com/Arzaroth/remuda) and the models of
 [Kiln](https://github.com/Arzaroth/Kiln).
+
+**Usage → Quotas** graphs remaining quota, use and hourly drain over six hours
+to eight days. Point to a graph or use its arrow keys to inspect readings.
+Dashed lines show TokenGauge forecasts when available.
 
 **Router** checks Remuda on each machine. Enter the address of its Remuda page
 to open the proxy controls there. **Versions** compares tool versions and

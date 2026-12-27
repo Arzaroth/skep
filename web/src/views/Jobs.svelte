@@ -34,13 +34,17 @@
     />
   {/if}
   {#snippet says()}
-    {#if queue.length}<b>{running.length}</b> running{#if running.length}{isFleet ? ` on ${count(new Set(running.map((job) => job.machine)).size, "machine")}` : ""}, with <b>{size(promised)}</b> of RAM promised and <b>{size(used)}</b> used{/if}.
-    <b>{queue.length - running.length}</b> waiting.{/if}
     <Silent machines={chosen} />
   {/snippet}
 </Head>
 
 {#if picked.length}
+  <dl class="readings">
+    <div><dt>Running</dt><dd>{running.length}</dd><small>On {count(new Set(running.map((job) => job.machine)).size, "machine")}</small></div>
+    <div><dt>Waiting</dt><dd>{queue.length - running.length}</dd></div>
+    <div><dt>RAM promised</dt><dd>{size(promised)}</dd></div>
+    <div><dt>RAM used</dt><dd>{size(used)}</dd></div>
+  </dl>
   <Queue machines={picked} {isFleet} />
 {:else}
   <Unread isLinked={machines.length > 0} />

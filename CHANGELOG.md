@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Plot remaining quota, usage, hourly drain and TokenGauge forecasts in Usage.
+  Navigate the dashboard with a quieter header and compare machine totals across views.
+- Browse installed agent files and compare settings side by side. Check cc-plans
+  and skills against their last fetched upstream and compare installed skills with local sources.
+- Update installed tools from Versions on machines with actions enabled. Versions
+  now includes TailGauge and Veil.
+
 - Track action progress across pages and choose Midnight for a darker header and workspace.
 
 - Choose a theme in the top bar. Quotas explains missing TokenGauge readings

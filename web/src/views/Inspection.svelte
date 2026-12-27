@@ -1,9 +1,11 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
+  import { actions, enabled as canAct } from "../lib/actions.svelte.ts";
+  import ActionButton from "../parts/ActionButton.svelte";
   import { Asking, type Replies } from "../lib/asking.svelte.ts";
   import { count, stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
-  import { hasInventory, proxyPage, tools, validTime, type Inspection } from "../lib/inspect.ts";
+  import { hasInventory, proxyPage, tools, updatable, validTime, type Inspection } from "../lib/inspect.ts";
   import type { Machine } from "../lib/types.ts";
   import Ago from "../parts/Ago.svelte";
   import Head from "../parts/Head.svelte";
@@ -44,6 +46,17 @@
     void check.send({ inspect: view });
   }
 
+  const checked = new WeakSet(actions.tasks.filter((task) => task.finished !== null));
+  $effect(() => {
+    if (router || check.isAsking) return;
+    const updated = actions.tasks.filter((task) =>
+      task.target.kind === "update" && task.finished !== null && !task.problem && !checked.has(task));
+    if (updated.length) {
+      for (const task of updated) checked.add(task);
+      untrack(refresh);
+    }
+  });
+
   onMount(() => {
     refresh();
     return () => check.forget();
@@ -83,7 +96,7 @@
                 {#if validTime(value?.reported_at)}<small>Reported <Ago at={value.reported_at} /></small>{/if}
               </td>
               {#if !value || (router && !value.installed)}
-                <td colspan="4" class="wide none">{error || "Remuda is not installed"}</td>
+                <td colspan={router ? 4 : tools.length} class="wide none">{error || "Remuda is not installed"}</td>
               {:else if router}
                 <td data-label="Remuda service"><span class="dot {value.service === 'ok' ? 'good' : 'absent'}">{value.service === "ok" ? "up" : (value.service ?? "unknown")}</span></td>
                 <td data-label="Proxy">{value.proxy?.enabled ? "Enabled" : "Off"}</td>
@@ -91,7 +104,13 @@
                 <td data-label="Access">{value.proxy?.lan ? "LAN" : "Local only"}</td>
               {:else}
                 {#each tools as tool}
-                  <td data-label={tool} class={{ drift: versions.includes(tool) }}>{value.tools?.[tool] ?? "Unknown"}</td>
+                  {const version = $derived(value.tools?.[tool] ?? "Unknown")}
+                  <td data-label={tool} class={{ drift: versions.includes(tool) }}>
+                    {#if updatable(value).includes(tool) && canAct(name) && /^\d/.test(version)}
+                      <span class="upgrade"><ActionButton label={version} description="Update {tool} {version} on {name}"
+                        target={{ kind: "update", machine: name, tool, version }} /></span>
+                    {:else}{version}{/if}
+                  </td>
                 {/each}
               {/if}
             </tr>
@@ -100,6 +119,9 @@
       </table>
     </div>
   </section>
+  {#if !router && rows.some(({ value, name }) => updatable(value).length && canAct(name))}
+    <p class="none about">Select an installed version to update that tool on its machine.</p>
+  {/if}
   {#if router && installed.length}
     <section class="block">
       <div class="over"><h2>Logins and proxy pages</h2></div>
@@ -132,3 +154,9 @@
     <Packages {stocks} failed={rows.flatMap(({ name, value }) => (value?.error ? [{ name, error: value.error }] : []))} />
   {/if}
 {/if}
+
+<style>
+  .upgrade :global(button) { display: inline-flex; gap: .55rem; align-items: center; padding: .3rem .5rem; margin-inline: -.5rem; background: transparent; font-variant-numeric: tabular-nums; }
+  .upgrade :global(button:enabled:hover) { background: var(--raised); }
+  .upgrade :global(svg) { color: var(--honey-ink); }
+</style>

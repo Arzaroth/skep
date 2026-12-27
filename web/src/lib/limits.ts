@@ -2,8 +2,8 @@ import type { Course, QuotaWindow } from "./types.ts";
 
 const SILENT_AFTER = 2 * 3600;
 
-export function courseOf(courses: Course[], account: string, window: string): Course["points"] {
-  const found = courses.filter((course) => course.account === account && course.window === window);
+export function courseOf(courses: Course[], account: string, window: string, machine?: string): Course["points"] {
+  const found = courses.filter((course) => course.account === account && course.window === window && (!machine || course.machine === machine));
   return found.sort((a, b) => b.points.length - a.points.length)[0]?.points ?? [];
 }
 
@@ -23,4 +23,70 @@ export function forecast({ fraction, tooltip }: QuotaWindow): { text: string; is
   if (empty) return { text: `Runs out in ${empty.trim()} at this pace`, isOut: true };
   const [, ends] = /· ends ~(\d+%)$/m.exec(tooltip ?? "") ?? [];
   return { text: ends ? `About ${ends} used by the reset` : "", isOut: false };
+}
+
+export type View = "left" | "used" | "drain";
+
+export function seconds(value: string) {
+  const match = value.trim().match(/^(?:in )?((?:\d+[wdhms]\s*)+)$/);
+  if (!match) return null;
+  const scale: Record<string, number> = { w: 604800, d: 86400, h: 3600, m: 60, s: 1 };
+  return [...match[1]!.matchAll(/(\d+)([wdhms])/g)].reduce((sum, [, n, unit]) => sum + Number(n) * scale[unit!]!, 0);
+}
+
+function remaining(duration: number) {
+  const minutes = Math.ceil(duration / 60);
+  if (minutes < 60) return minutes + "m";
+  const hours = Math.floor(minutes / 60);
+  if (hours >= 24) return Math.floor(hours / 24) + "d" + (hours % 24 ? " " + hours % 24 + "h" : "");
+  return hours + "h" + (minutes % 60 ? " " + minutes % 60 + "m" : "");
+}
+
+export function outlook(window: QuotaWindow, age: number, stale: boolean) {
+  const elapsed = Math.max(0, age);
+  const reset = seconds(window.reset ?? "");
+  if (stale || elapsed > SILENT_AFTER || (reset !== null && elapsed >= reset)) return null;
+  const next = forecast(window);
+  const future = projection(window, reset);
+  if (next.isOut && (window.fraction ?? 0) < 1) {
+    next.text = future && future.after > elapsed ? "Runs out in " + remaining(future.after - elapsed) + " at this pace" : "";
+  }
+  return { ...next, reset: reset ? remaining(reset - elapsed) : window.reset,
+    projected: !!future && future.after > elapsed };
+}
+
+export function projection(window: QuotaWindow, reset = seconds(window.reset ?? "")) {
+  if (!reset || window.fraction === null || window.fraction >= 1) return null;
+  const empty = seconds(/· empty in ([\dwdhms ]+)$/m.exec(window.tooltip ?? "")?.[1] ?? "");
+  if (empty && empty <= reset) return { after: empty, used: 1, reset };
+  const end = /· ends ~(\d+)%$/m.exec(window.tooltip ?? "");
+  if (!end) return null;
+  const used = Math.min(1, Number(end[1]) / 100);
+  return used < window.fraction ? null : { after: reset, used, reset };
+}
+
+export function series(points: Course["points"], start: number, end: number, view: View, steps: number) {
+  const step = (end - start) / steps;
+  if (view !== "drain")
+    return sampled(points, start, end, steps).map((v) => v === null || view === "used" ? v : 1 - v);
+  const used = Array<number>(steps).fill(0);
+  const duration = Array<number>(steps).fill(0);
+  const gaps = new Set<number>();
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!, b = points[i]!;
+    if (b.at <= start || a.at >= end || b.at <= a.at) continue;
+    const rate = (b.used - a.used) / (b.at - a.at);
+    for (let bin = Math.max(0, Math.floor((a.at - start) / step)); bin < steps; bin++) {
+      const left = start + bin * step;
+      if (left >= b.at) break;
+      if (rate < 0 || b.at - a.at > SILENT_AFTER) {
+        gaps.add(bin);
+        continue;
+      }
+      const seconds = Math.min(left + step, b.at) - Math.max(left, a.at);
+      used[bin]! += rate * seconds;
+      duration[bin]! += seconds;
+    }
+  }
+  return used.map((v, i) => gaps.has(i) || !duration[i] ? null : v * 3600 / duration[i]!);
 }

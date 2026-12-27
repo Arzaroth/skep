@@ -14,5 +14,12 @@
 >
   {#if task?.finished === null}<span class="working">{task.verb}…</span>
   {:else if task}<span title="Waiting for the next report">Confirmed</span>
-  {:else}{label}{/if}
+  {:else}
+    {label}
+    {#if target.kind === "update"}
+      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+        <path d="M10 13V3m-4 4 4-4 4 4M3 12v4h14v-4" />
+      </svg>
+    {/if}
+  {/if}
 </button>

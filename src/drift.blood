@@ -133,7 +133,32 @@ pub fn describe(differences: std.Vec<Difference>, with_lines: bool) -> str {
 }
 
 @derive(std.Json)
-pub struct Read { at: u64, setup: std.Map<str, std.Map<str, skep.setups.Item>> }
+pub struct Read {
+    at: u64,
+    setup: std.Map<str, std.Map<str, skep.setups.Item>>,
+    @std.Json(omit_empty) repositories: std.Map<str, skep.setups.Item> = std.Map.new(),
+}
+
+@derive(std.Json)
+pub struct File { agent: str, item: str, unreadable: bool }
+
+@derive(std.Json)
+pub struct Inventory { files: std.Vec<File> = std.Vec.new(), repositories: std.Map<str, std.Map<str, str>> = std.Map.new() }
+
+fn inventory(read: Read) -> Inventory {
+    let result = Inventory {}
+    for agent in names(read.setup, read.setup) {
+        let .Some(items) = read.setup.get_view(agent) else { continue }
+        for item in names(items, items) {
+            let .Some(one) = items.get_view(item) else { continue }
+            result.files.push(File { agent: agent.clone(), item: item.clone(), unreadable: one.error is .Some(_) })
+        }
+    }
+    for name in ["cc-plans", "skills"] {
+        if read.repositories.lookup(name) is .Some(repo) { result.repositories.insert(name.clone(), repo.parts.clone()) }
+    }
+    result
+}
 
 /// What each machine last read, and the one the others are compared with.
 @derive(std.Json)
@@ -143,7 +168,7 @@ pub struct Kept { baseline: Option<str> = .None, machines: std.Map<str, Read> = 
 pub struct Differences { at: u64, agents: std.Vec<str> = std.Vec.new(), differences: std.Vec<Difference> }
 
 @derive(std.Json)
-pub struct Compared { baseline: Option<str>, baseline_at: Option<u64>, baseline_agents: std.Vec<str> = std.Vec.new(), machines: std.Map<str, Differences> }
+pub struct Compared { baseline: Option<str>, baseline_at: Option<u64>, baseline_agents: std.Vec<str> = std.Vec.new(), machines: std.Map<str, Differences>, @std.Json(omit_empty) inventory: std.Map<str, Inventory> = std.Map.new() }
 
 pub fn Kept.keep_only(mut kept: Kept, known: std.Vec<str>) {
     for name in kept.machines.keys() { if !known.contains(name) { let _ = kept.machines.remove(name) } }
@@ -158,8 +183,9 @@ pub fn Kept.compared(kept: Kept) -> Compared {
         compared.baseline_agents = names(read.setup, read.setup)
     }
     for name in names(kept.machines, kept.machines) {
-        if kept.baseline == .Some(name.clone()) { continue }
         let .Some(read) = kept.machines.lookup(name) else { continue }
+        compared.inventory.insert(name.clone(), inventory(read))
+        if kept.baseline == .Some(name.clone()) { continue }
         let differences = if wanted is .Some(base) { compare(base.setup, read.setup) } else { std.Vec.new<Difference>() }
         compared.machines.insert(name.clone(), Differences { at: read.at, agents: names(read.setup, read.setup), differences })
     }
