@@ -338,13 +338,18 @@ fn Hub.state(hub: Hub, now: u64) -> State needs { std.sys.Fs, std.sys.Stdio } fa
     let start = std.u64.saturating_sub(now, HOUR)
     let last_hour = skep.history.since("${hub.folder}/history", start, now)?
     let seen = hub.known_machines()?
+    let reporters = skep.auth.reporters(hub.folder)?
     let machines = std.Vec.new<Machine>()
     for name in skep.auth.machines(hub.folder)? {
         let one = seen.lookup(name)
         machines.push(Machine {
             name: name.clone(),
             seen: if one is .Some(one) { .Some(one.at) } else { .None },
-            report: if one is .Some(one) { .Some(brief(one.report)) } else { .None },
+            report: if one is .Some(one) {
+                let shown = brief(one.report)
+                if reporters.contains(name) { shown.takes = .None }
+                .Some(shown)
+            } else { .None },
             peak: skep.history.peaks(of(last_hour, name), start, now, 1)[0].clone(),
         })
     }
