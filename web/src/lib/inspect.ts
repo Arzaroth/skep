@@ -1,6 +1,6 @@
 export interface Inspection {
   reported_at?: number;
-  updates?: boolean;
+  updates?: string[];
   installed?: boolean;
   service?: string | null;
   proxy?: { enabled: boolean; port: number | null; lan: boolean } | null;

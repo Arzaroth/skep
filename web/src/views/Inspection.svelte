@@ -46,7 +46,7 @@
     void check.send({ inspect: view });
   }
 
-  const checked = new WeakSet();
+  const checked = new WeakSet(actions.tasks.filter((task) => task.finished !== null));
   $effect(() => {
     if (router || check.isAsking) return;
     const updated = actions.tasks.filter((task) =>
@@ -106,7 +106,7 @@
                 {#each tools as tool}
                   {const version = $derived(value.tools?.[tool] ?? "Unknown")}
                   <td data-label={tool} class={{ drift: versions.includes(tool) }}>
-                    {#if value.updates && !validTime(value.reported_at) && canAct(name) && /^\d/.test(version)}
+                    {#if value.updates?.includes(tool) && !validTime(value.reported_at) && canAct(name) && /^\d/.test(version)}
                       <span class="upgrade"><ActionButton label={version} description="Update {tool} {version} on {name}"
                         target={{ kind: "update", machine: name, tool, version }} /></span>
                     {:else}{version}{/if}
@@ -119,7 +119,7 @@
       </table>
     </div>
   </section>
-  {#if !router && rows.some(({ value, name }) => value?.updates && !validTime(value.reported_at) && canAct(name))}
+  {#if !router && rows.some(({ value, name }) => value?.updates?.length && !validTime(value.reported_at) && canAct(name))}
     <p class="none about">Select an installed version to update that tool on its machine.</p>
   {/if}
   {#if router && installed.length}
