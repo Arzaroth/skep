@@ -700,3 +700,36 @@ test("ended jobs are read on from where the list stops", async () => {
   await past.open("", false);
   assert.equal(past.list, null);
 });
+
+test("controls need a fresh report and a visible preference", async () => {
+  const { hub } = await open();
+  const { canSync, enabled } = await import("./src/lib/actions.svelte.ts");
+  const worker = machine("forge", { takes: { projects: ["*"] }, controls: true, paused: true }, 55);
+  assert.equal(fleet.availability(worker, 100), "paused");
+  hub.state = { now: 100, attention: [], machines: [worker] };
+  hub.now = 100;
+  assert.equal(enabled("forge"), true);
+  assert.equal(enabled("other"), false);
+  hub.now = 101;
+  assert.equal(enabled("forge"), false);
+  hub.state = null;
+  const part = { name: "model", found: "small", wanted: "large" };
+  assert.equal(canSync("Codex", "config.toml", part), true);
+  assert.equal(canSync("Claude Code", "settings.json", { ...part, wanted: "hidden #01234567" }), false);
+  assert.equal(canSync("Codex", "config.toml", { ...part, name: "approval_policy" }), false);
+  assert.equal(canSync("OpenCode", "opencode.json", { ...part, found: null }), false);
+});
+
+test("actions are posted once and a dismissed request ignores late replies", async () => {
+  const { next } = await open();
+  const { Asking } = await import("./src/lib/asking.svelte.ts");
+  const request = new Asking<boolean>();
+  const pending = request.send({ kind: "pause", machine: "forge" }, 1, true);
+  next("/api/action")(200, { id: "abc" });
+  await settled();
+  request.forget();
+  next("/api/ask?id=abc")(200, { machines: { forge: { value: true } } });
+  await pending;
+  assert.equal(request.replies, null);
+  assert.equal(request.isAsking, false);
+});

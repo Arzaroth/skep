@@ -28,6 +28,7 @@ pub fn every_machine_is_asked_once_and_answers_once(tmp: std.r#test.TempDir) nee
             ("POST /api/asked?id=x", bearer(leaf), "{}", "403"), ("POST /api/asked?id=x", bearer(tower), "[", "400"), ("POST /api/asked?id=x", bearer(tower), "{}", "404"),
         ] { assert call(port, what, headers, body).status == wanted }
         assert call(port, "GET /api/asked", bearer(tower)).body == "null"
+        one_machine_is_controlled(port, tower, leaf, session)
         let id = searched(port, session)
         let so_far = call(port, "GET /api/ask?id=${id}", session).body
         assert so_far.contains("\"tower\":null") && so_far.contains("it may only report to this hub") && so_far.contains("it needs skep 0.6.0") && so_far.contains("\"gone\":{\"error\":\"it is silent\"")
@@ -95,7 +96,8 @@ pub fn a_machine_answers_from_its_transcripts(tmp: std.r#test.TempDir) needs { s
     assert found_for(sources, search).contains("config.toml")
 }
 
-pub fn an_agent_answers_until_it_is_stopped(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked, std.Malformed } {
+pub fn an_agent_answers_until_it_is_stopped(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked, std.Malformed, skep.run.Refused, skep.store.BadFile } {
+    an_agent_verifies_actions(tmp)?
     let sources = linked(tmp)?
     let link = skep.agent.link(sources)?
     let path = "${tmp.path()}/bin/curl.asked"
@@ -112,4 +114,81 @@ pub fn an_agent_answers_until_it_is_stopped(tmp: std.r#test.TempDir) needs { std
         }
         assert std.sys.Stdio.CaptureControl.stderr_text()?.contains("skep: the hub sent a question that cannot be read\n")
     }
+}
+
+fn one_machine_is_controlled(port: u16, tower: str, leaf: str, session: str) needs { std.sys.Net } {
+    let owner = "${session}X-Skep-Action: control\r\n"
+    let path = "POST /api/action"
+    let body = "{\"machine\":\"tower\",\"kind\":\"pause\"}"
+    assert call(port, path, "", body).status == "401"
+    assert call(port, path, session, body).status == "403"
+    assert call(port, path, owner, body).status == "403"
+    assert call(port, "POST /api/ask", session, "{\"action\":${body},\"inspect\":\"router\"}").status == "400"
+    for token in [tower.clone(), leaf.clone()] { assert call(port, "POST /api/report", bearer(token), "{\"controls\":true}").status == "200" }
+    assert call(port, path, owner, "{\"machine\":\"leaf\",\"kind\":\"pause\"}").status == "403"
+    assert call(port, path, owner, "{\"machine\":\"tower\",\"kind\":\"sync\"}").status == "400"
+    let answer = call(port, path, owner, body)
+    assert answer.status == "200"
+    let id = std.text.split(answer.body, "\"")[3]
+    assert call(port, "GET /api/ask?id=${id}", session).body == "{\"machines\":{\"tower\":null}}"
+    let next = call(port, "GET /api/asked", bearer(tower)).body
+    assert next.contains("\"kind\":\"pause\"") && next.contains(id)
+    assert call(port, "POST /api/asked?id=${id}", bearer(tower), "{\"value\":true}").status == "200"
+}
+
+fn denied(sources: skep.Sources, action: skep.actions.Action) -> bool needs { std.sys.Host } {
+    skep.actions.apply(sources, action) catch { _ => return true }
+    false
+}
+
+fn an_agent_verifies_actions(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused, std.Malformed } {
+    let sources = host(tmp)?
+    let pause = skep.actions.Action { machine: "tower", kind: "pause" }
+    assert denied(sources, pause)
+    write(tmp, "config.toml", "[hub]\nallow_actions = true\n[jobs]\nprojects = ['*']\n")?
+    let answer = skep.asked.reply(sources, skep.asked.Question { action: .Some(pause.clone()) })
+    assert answer.value.encode() == "true" && skep.worker.paused(sources)?
+    skep.actions.apply(sources, skep.actions.Action { machine: "tower", kind: "resume" })?
+    assert !skep.worker.paused(sources)?
+    let reserve = skep.actions.Action { machine: "tower", kind: "reserve", minutes: 5, ram: 2, cpus: 1 }
+    skep.actions.apply(sources, reserve)?
+    assert denied(sources, reserve)
+    let held = skep.settings.reservation(sources)?
+    assert held is .Some(one) && one.cpus == 1 && one.ram == skep.Bytes.gib(2)
+    skep.actions.apply(sources, skep.actions.Action { machine: "tower", kind: "release", reserved: held })?
+    assert skep.settings.reservation(sources)? is .None
+    assert denied(sources, skep.actions.Action { machine: "tower", kind: "reserve" })
+    process(tmp, 42, "S", 7)?
+    queued(tmp, "[{\"pid\":42,\"started\":7,\"ram\":8,\"vram\":0,\"running\":false}]")?
+    let cancel = skep.actions.Action { machine: "tower", kind: "cancel", pid: 42, started: .Some(7) }
+    assert denied(sources, skep.actions.Action { started: .Some(8), ..cancel.clone() })
+    skep.actions.apply(sources, cancel)?
+    assert queue(tmp).contains("\"cancelled\":true")
+    queued(tmp, "[{\"pid\":42,\"started\":7,\"ram\":8,\"vram\":0,\"running\":true}]")?
+    assert denied(sources, cancel)
+    let stop = skep.actions.Action { kind: "stop", ..cancel.clone() }
+    assert denied(sources, stop)
+    uses(tmp, 42, 3)?
+    script(tmp, "bin/systemctl", "test \"$*\" = '--user stop skep-42-7.scope'")?
+    skep.actions.apply(sources, stop)?
+    let listed = "{\"models\":[{\"id\":\"ollama/a\",\"runtime\":\"ollama\",\"loaded\":false},{\"id\":\"strata/b\",\"runtime\":\"strata\",\"loaded\":true}]}"
+    script(tmp, "bin/kiln", "case \"$*\" in 'list --json') echo '${listed}' ;; 'load ollama/a'|'unload strata/b') exit 0 ;; *) exit 1 ;; esac")?
+    let load = skep.actions.Action { machine: "tower", kind: "load", model: "ollama/a" }
+    skep.actions.apply(sources, load)?
+    skep.actions.apply(sources, skep.actions.Action { machine: "tower", kind: "unload", model: "strata/b" })?
+    assert denied(sources, skep.actions.Action { model: "strata/b", ..load.clone() })
+    assert denied(sources, skep.actions.Action { model: "unknown", ..load.clone() })
+    let part = skep.drift.Part { name: "model", found: .Some("old"), wanted: .Some("new") }
+    let change = skep.setups.Change { baseline: "base", agent: "Codex", item: "config.toml", part }
+    let sync = skep.actions.Action { machine: "tower", kind: "sync", setting: .Some(change.clone()) }
+    let path = "home/.codex/config.toml"
+    write(tmp, path, "model = 'old' # choice\n[projects]\nother = 'old'\n")?
+    skep.actions.apply(sources, sync)?
+    assert std.sys.Fs.read_text("${tmp.path()}/${path}")? == "model = 'new' # choice\n[projects]\nother = 'old'\n"
+    assert denied(sources, sync)
+    let json = skep.setups.Change { agent: "Claude Code", item: "settings.json", ..change.clone() }
+    write(tmp, "home/.claude/settings.json", "{\"other\":\"old\",\"model\": \"old\"}")?
+    skep.setups.apply(sources, json)?
+    assert std.sys.Fs.read_text("${tmp.path()}/home/.claude/settings.json")? == "{\"other\":\"old\",\"model\": \"new\"}"
+    assert denied(sources, skep.actions.Action { setting: .Some(skep.setups.Change { item: "../config.toml", ..change.clone() }), ..sync.clone() })
 }
