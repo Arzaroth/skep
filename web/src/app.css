@@ -1759,6 +1759,12 @@ body:has(.login) {
   }
 }
 
+@media (width < 24rem) {
+  .checks:not(.packages) tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

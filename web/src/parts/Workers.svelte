@@ -63,5 +63,5 @@
   {:else}
     <p class="none">No machine matches this filter.</p>
   {/if}
-  <p class="about none">Ready workers have no queued jobs and RAM to spare. Each job still has to fit.</p>
+  <p class="about none">Ready workers have RAM to spare and no running or waiting jobs. Each job still has to fit.</p>
 </section>
