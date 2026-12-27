@@ -31,3 +31,19 @@ test "a file counts once for what it takes on the disk" {
         skep.checks.a_file_counts_once_for_what_it_takes_on_the_disk(tmp)?
     }
 }
+
+test "cleanup is limited to the measured output" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.cleanup_is_limited_to_the_measured_output(tmp)?
+    }
+}
+
+test "cleanup checks a worktree again" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.cleanup_checks_a_worktree_again(tmp)?
+    }
+}

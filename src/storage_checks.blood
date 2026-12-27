@@ -89,3 +89,84 @@ pub fn a_file_counts_once_for_what_it_takes_on_the_disk(tmp: std.r#test.TempDir)
         assert skep.storage.size_of("${tmp.path()}/nowhere").count == 0
     }
 }
+
+pub fn cleanup_is_limited_to_the_measured_output(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
+    let sources = host(tmp)?
+    let config = "[hub]\nallow_actions = true\n[storage]\nat_least = '64K'\n"
+    let enabled = "${config}allow_cleanup = true\n"
+    write(tmp, "config.toml", enabled)?
+    let app = "home/repos/app"
+    write(tmp, "${app}/.gitignore", "node_modules/\n")?
+    git(tmp, app, "init -q")?
+    for name in ["docs", "web", "other"] {
+        fill(tmp, "${app}/${name}/node_modules")?
+        if name != "other" { write(tmp, "${app}/${name}/package.json", "{}")? }
+    }
+    let scanned = provide { WholeFiles } { skep.storage.read(sources)? }
+    assert scanned.places.len() == 1 && scanned.places[0].targets.len() == 2
+    let target = scanned.places[0].targets[0].clone()
+    let action = skep.actions.Action { machine: "tower", kind: "clean", path: target.path.clone(), stamp: target.stamp.clone() }
+    let changed = action.clone()
+    changed.path = scanned.places[0].folder.clone()
+    assert denied(sources, changed)
+    changed = action.clone()
+    changed.stamp = "other"
+    assert denied(sources, changed)
+    write(tmp, "config.toml", config)?
+    assert denied(sources, action)
+    write(tmp, "config.toml", "${enabled}look_in = ['~/code']\n")?
+    assert denied(sources, action)
+    write(tmp, "config.toml", enabled)?
+    write(tmp, "mounts", "1 0 0:1 / ${target.path}/disk rw - ext4 /dev/sda rw\n")?
+    assert denied(sources, action)
+    write(tmp, "mounts", "1 0 0:1 / / rw - ext4 /dev/sda rw\n")?
+    process(tmp, 42, "S", 7)?
+    queued(tmp, "[{\"pid\":42,\"started\":7,\"ram\":8,\"vram\":0,\"running\":false,\"folder\":\"${tmp.path()}/${app}\"}]")?
+    assert denied(sources, action)
+    queued(tmp, "[]")?
+    write(tmp, "${app}/.gitignore", "")?
+    assert denied(sources, action)
+    write(tmp, "${app}/.gitignore", "node_modules/\n")?
+    assert std.sys.Fs.exists(target.path)?
+    skep.actions.apply(sources, action)?
+    assert !std.sys.Fs.exists(target.path)? && denied(sources, action)
+    let rest = skep.storage.last(sources)?
+    assert rest.places.len() == 1 && rest.places[0].targets.len() == 1 && rest.places[0].size == scanned.places[0].size.minus(target.size)
+    let other = rest.places[0].targets[0].clone()
+    assert std.sys.Fs.exists(other.path)?
+    std.sys.Fs.rename(other.path, "${other.path}.old")?
+    std.sys.Fs.make_dir_all(other.path)?
+    assert denied(sources, skep.actions.Action { machine: "tower", kind: "clean", path: other.path.clone(), stamp: other.stamp.clone() })
+}
+
+pub fn cleanup_checks_a_worktree_again(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused } {
+    let sources = host(tmp)?
+    write(tmp, "config.toml", "[hub]\nallow_actions = true\n[storage]\nallow_cleanup = true\nat_least = '64K'\n")?
+    let app = "home/repos/app"
+    let tree = "home/repos/topic"
+    fill(tmp, app)?
+    git(tmp, app, "init -q")?
+    git(tmp, app, "add large")?
+    git(tmp, app, "commit -qm base")?
+    git(tmp, app, "worktree add -q -b topic ../topic")?
+    git(tmp, tree, "commit -q --allow-empty -m topic")?
+    git(tmp, app, "merge -q topic")?
+    git(tmp, app, "update-ref refs/remotes/origin/main main")?
+    let scanned = provide { WholeFiles } { skep.storage.read(sources)? }
+    assert scanned.places.len() == 1 && scanned.places[0].targets.len() == 1
+    let target = scanned.places[0].targets[0].clone()
+    let action = skep.actions.Action { machine: "tower", kind: "clean", path: target.path.clone(), stamp: target.stamp.clone() }
+    write(tmp, "${tree}/large", "changed")?
+    assert denied(sources, action)
+    git(tmp, tree, "restore large")?
+    let refreshed = provide { WholeFiles } { skep.storage.read(sources)? }
+    action.stamp = refreshed.places[0].targets[0].stamp.clone()
+    git(tmp, app, "update-ref refs/remotes/origin/main main~1")?
+    assert denied(sources, action)
+    git(tmp, app, "update-ref refs/remotes/origin/main main")?
+    assert denied(sources, action)
+    script(tmp, "bin/wt", "test \"$1 $3 $4 $5 $6 $7\" = '-C remove --foreground --no-hooks --no-delete-branch --' && test \"$2\" = '${tmp.path()}/${app}' && test \"$8\" = '${target.path}' && mv \"$8\" \"$8.removed\"")?
+    skep.actions.apply(sources, action)?
+    assert !std.sys.Fs.exists(target.path)? && skep.storage.last(sources)?.places.is_empty()
+    assert std.sys.Fs.exists("${tmp.path()}/${app}/large")?
+}

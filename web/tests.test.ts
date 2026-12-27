@@ -703,15 +703,19 @@ test("ended jobs are read on from where the list stops", async () => {
 
 test("controls need a fresh report and a visible preference", async () => {
   const { hub } = await open();
-  const { canSync, enabled } = await import("./src/lib/actions.svelte.ts");
+  const { canClean, canSync, enabled } = await import("./src/lib/actions.svelte.ts");
   const worker = machine("forge", { takes: { projects: ["*"] }, controls: true, paused: true }, 55);
   assert.equal(fleet.availability(worker, 100), "paused");
   hub.state = { now: 100, attention: [], machines: [worker] };
   hub.now = 100;
   assert.equal(enabled("forge"), true);
   assert.equal(enabled("other"), false);
+  assert.equal(canClean("forge"), false);
+  hub.state = { ...hub.state, machines: [{ ...worker, report: { ...worker.report!, cleanup: true } }] };
+  assert.equal(canClean("forge"), true);
   hub.now = 101;
   assert.equal(enabled("forge"), false);
+  assert.equal(canClean("forge"), false);
   hub.state = null;
   const part = { name: "model", found: "small", wanted: "large" };
   assert.equal(canSync("Codex", "config.toml", part), true);
@@ -755,4 +759,34 @@ test("a Mac job keeps its full start identifier through the browser", async () =
   const [job] = fleet.jobs(JSON.parse(JSON.stringify([worker])));
   await new Asking<boolean>().send({ kind: "stop", machine: job!.machine, pid: job!.pid, started: job!.started }, 1, true);
   assert.deepEqual(calls, [id]);
+});
+
+test("the browser remembers only known themes and tolerates blocked storage", async (t) => {
+  const { chooseTheme, restoreTheme, themes } = await import("./src/lib/theme.ts");
+  const saved = new Map<string, string>();
+  const root = { dataset: { theme: "" } };
+  const globals = {
+    document: { documentElement: root },
+    localStorage: { getItem: (key: string) => saved.get(key), setItem: (key: string, value: string) => saved.set(key, value) },
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true });
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, name, original);
+      else Reflect.deleteProperty(globalThis, name);
+    });
+  }
+  assert.equal(restoreTheme(), "System");
+  for (const name of themes) {
+    chooseTheme(name);
+    assert.equal(root.dataset.theme, name);
+    assert.equal(restoreTheme(), name);
+  }
+  saved.set("skep.theme", "Unknown");
+  assert.equal(restoreTheme(), "System");
+  Object.defineProperty(globalThis, "localStorage", { get() { throw new Error("blocked"); }, configurable: true });
+  chooseTheme("Dusk");
+  assert.equal(root.dataset.theme, "Dusk");
+  assert.equal(restoreTheme(), "System");
 });
