@@ -319,6 +319,22 @@ pub fn a_hub_knows_its_owner_and_its_machines(tmp: std.r#test.TempDir) needs { s
     write(tmp, "file", "")?
     for what in ["add", "machines", "login"] { assert told(skep.Sources { state: .Some("${tmp.path()}/file"), ..sources.clone() }, what, "tower").contains("/file") }
     assert told(skep.Sources { state: .None, ..sources.clone() }, "", "").contains("XDG_STATE_HOME")
+    let expired = skep.auth.invite(folder, "unused", true)?
+    let saved = text_of(tmp, "state/skep/hub/secrets.json")
+    write(tmp, "state/skep/hub/secrets.json", std.text.replace(saved, "${expired.until}", "${skep.settings.now()}"))?
+    assert skep.auth.redeem(folder, expired.code)? is .None
+    let cancelled = skep.auth.invite(folder, "unused", true)?
+    skep.auth.set_password(folder, OWNER)?
+    assert skep.auth.redeem(folder, cancelled.code)? is .None
+    let once = skep.auth.invite(folder, "race", false)?
+    scope {
+        let other = fork { skep.auth.redeem(folder, once.code) ?? .None }
+        let first = skep.auth.redeem(folder, once.code) ?? .None
+        let second = std.tasks.Task.join_ok(move other)
+        assert (first is .Some(_)) != (second is .Some(_))
+    }
+    assert !skep.auth.only_reports(folder, "race")?
+    skep.auth.remove_machine(folder, "race")?
     let pending = skep.auth.invite(folder, "tower", false)?
     assert !(std.sys.Fs.read_text("${folder}/secrets.json") ?? pending.code).contains(pending.code)
     let token = skep.auth.add_machine(folder, "tower", true)?

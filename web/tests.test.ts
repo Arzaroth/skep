@@ -950,9 +950,10 @@ test("a setup command carries only the chosen local permissions and a one-time c
   const code = "a".repeat(64), origin = "https://hub.example.org:7077";
   const report = setupCommand(origin, code, "linux", true, true, true, true);
   assert.match(report, /linux report packages$/);
-  assert.ok(report.startsWith("printf") && report.includes(origin + "/setup.sh"));
+  assert.ok(report.startsWith("printf") && report.includes(origin) && report.includes("/setup.sh"));
   assert.match(setupCommand(origin, code, "mac", false, false, true, true), /mac trusted none$/);
   assert.match(setupCommand(origin, code, "mac", false, true, true, true), /mac trusted cleanup$/);
+  assert.equal(setupCommand("http://hub", code, "linux", false, false, false, false), "");
   assert.equal(setupCommand(origin + "';ls", code, "linux", false, false, false, false), "");
   assert.equal(setupCommand(origin, "wrong", "linux", false, false, false, false), "");
 });
@@ -987,12 +988,19 @@ test("bulk updates run serially per machine, isolate failures and abandon queued
   await settled();
   assert.equal(first.problem, "Version changed");
   assert.equal(first.confirmed, 1);
+  assert.equal(first.attempted, 2);
+  assert.deepEqual(list("moor").map((tool) => tool.tool), ["Kiln", "TailGauge"]);
+  assert.equal(submit(groups[0]![0]!), undefined);
   assert.equal(running("moor"), undefined);
   assert.equal(running("loft")?.queued, false);
   next("/api/action")(200, { id: "l" });
   next("/api/ask?id=f")(200, { machines: { forge: { value: true } } });
   await settled();
   assert.equal(other.index, 1);
+  const { actions } = await import("./src/lib/actions.svelte.ts");
+  actions.tasks = actions.tasks.filter((task) => task !== first);
+  assert.equal(actions.updates.length, 2);
+  assert.deepEqual(list("moor").map((tool) => tool.tool), ["Kiln", "TailGauge"]);
   const late = next("/api/action");
   forgetActions();
   late(200, { id: "late" });
@@ -1017,7 +1025,7 @@ test("the setup command verifies the release, pairs privately and enables a user
     stub("release", 'if [[ $1 == --version ]]; then echo "skep 1.0.0"; else [[ $1 == join && $2 == https://hub && $(cat) == "$TOKEN" ]]; fi');
     stub("curl", [
       'case "$*" in',
-      '*setup.sh) cat "$HOME/installer" ;;',
+      '*setup.sh) cat "$HOME/installer"; if [[ $ANSWER == fail ]]; then exit 18; fi ;;',
       '*SHA256SUMS*) echo "$CHECKSUM  $ASSET" > "$6" ;;',
       '*download/skep-*) [[ $4 == */"$ASSET" ]] && cp "$HOME/release" "$6" ;;',
       '*api/enroll) [[ $(cat) == "$CODE" ]] && echo "$TOKEN" ;;',
@@ -1031,6 +1039,7 @@ test("the setup command verifies the release, pairs privately and enables a user
       HOME: home, PATH: home + ":/usr/bin:/bin", CODE: code, TOKEN: token, CHECKSUM: sum, ANSWER: answer,
       ASSET: platform === "mac" ? "skep-macos-aarch64" : "skep-linux-x86_64",
     } });
+    assert.equal(run("fail", checksum).status, 18);
     assert.match(run("n", checksum).stderr, /Cancelled/);
     assert.match(run("y", "0".repeat(64)).stderr, /checksum mismatch/);
     const result = run("y", checksum);
