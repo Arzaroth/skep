@@ -174,6 +174,10 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
     }
     let what = "${ask.method} ${ask.path}"
     match what {
+        "POST /api/inventory" => {
+            let .Some(key) = skep.auth.reporter_key(hub.folder, token(ask))? else { return refused(403, "a report-only token is required") }
+            return hub.asked.inventory(key, mut c)?
+        },
         "POST /api/report" => return hub.take_report(ask, mut c)?,
         "POST /api/login" => return hub.log_in(mut c)?,
         "POST /api/setup" => return hub.take_setup(ask, mut c)?,
@@ -224,9 +228,7 @@ fn Hub.ask_all(hub: Hub, mut c: skep.listen.Connection) -> skep.listen.Answer ne
     let question = std.json.decode<skep.asked.Question>(text) catch { std.json.Bad { .. } => return refused(400, "this is not a question") }
     if question.is_empty() { return refused(400, "say what to ask") }
     let seen = hub.known_machines()?
-    let only_report = std.Vec.new<str>()
-    for name in seen.keys() { if skep.auth.only_reports(hub.folder, name)? { only_report.push(name.clone()) } }
-    hub.asked.ask(question, seen, only_report)?
+    hub.asked.ask(question, seen, skep.auth.reporters(hub.folder)?)?
 }
 
 fn Hub.setups(hub: Hub) -> skep.drift.Kept needs { std.sys.Fs } fails { skep.store.BadFile } {

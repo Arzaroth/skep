@@ -36,6 +36,7 @@ pub fn send(sources: skep.Sources, link: Link, tools: std.Map<str, skep.readings
 pub fn report_once(sources: skep.Sources) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, skep.machine.Disks } fails { Unlinked } {
     let link = link(sources)?
     send(sources, link, skep.readings.all(sources, mut skep.readings.Downloaded {}))?
+    share_inventory(sources, link, mut .None)?
     share_setup(sources, link, mut Sent {})?
     link.url
 }
@@ -122,9 +123,20 @@ fn keep_sending(sources: skep.Sources, link: Link, shared: std.sync.Mutex<Shared
     }
 }
 
+pub fn share_inventory(sources: skep.Sources, link: Link, mut last: Option<u64>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Unlinked } {
+    let settings = skep.settings.settings(sources) catch { error => fail unusable(error) }
+    if !settings.share_packages { last = .None; return () }
+    let now = std.sys.Clock.now()
+    if last is .Some(at) && std.u64.saturating_sub(now, at) < HOUR { return () }
+    let text = std.json.encode(skep.inspect.maintenance(sources))
+    let _ = call(sources, link, "/api/inventory", .Text { text }) catch { error => fail Unlinked { why: error.text() } }
+    last = .Some(now)
+}
+
 fn keep_sharing(sources: skep.Sources, link: Link, shared: std.sync.Mutex<Shared>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, skep.enter.LibcThreads } {
     let _ = skep.enter.LibcThreads.nice(19)
     let sent = Sent {}
+    let last: Option<u64> = .None
     loop {
         let is_wanted = shared.with({ mut now =>
             let is_wanted = now.is_wanted
@@ -133,7 +145,8 @@ fn keep_sharing(sources: skep.Sources, link: Link, shared: std.sync.Mutex<Shared
         })
         if is_wanted {
             let error: Option<str> = try { share_setup(sources, link, mut sent)?; .None } catch { Unlinked { why } => .Some(why) }
-            shared.with({ mut now => now.error = error.clone() })
+            let inventory: Option<str> = try { share_inventory(sources, link, mut last)?; .None } catch { Unlinked { why } => .Some(why) }
+            shared.with({ mut now => now.error = if error is .Some(_) { error.clone() } else { inventory.clone() } })
         }
         std.tasks.sleep(std.time.Duration { ns: sources.poll.to_i64() }) catch { std.tasks.Cancelled { .. } => return () }
     }
