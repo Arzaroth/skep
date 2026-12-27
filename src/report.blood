@@ -120,7 +120,9 @@ fn read(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) -> Repor
     report
 }
 
-/// The last 100 jobs that ended within a day, newest first.
+pub const MOST_ENDED: u64 = 100;
+
+/// The last jobs that ended within a day, newest first.
 fn ended(sources: skep.Sources) -> std.Vec<Ended> needs { std.sys.Fs, std.sys.Clock } fails { skep.store.BadFile } {
     let oldest = std.u64.saturating_sub(skep.settings.now(), 86400)
     let ended = std.Vec.new<Ended>()
@@ -131,6 +133,6 @@ fn ended(sources: skep.Sources) -> std.Vec<Ended> needs { std.sys.Fs, std.sys.Cl
         }
     }
     ended.sort_by({ one, other => std.Ord.cmp(other.at, one.at) })
-    ended.truncate(100)
+    ended.truncate(MOST_ENDED)
     ended
 }

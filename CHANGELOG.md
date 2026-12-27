@@ -14,6 +14,11 @@
 - The quotas page opens again when TokenGauge gives several quotas the same name. A page that
   fails no longer takes the menu with it.
 - Jobs and Storage say when no machine could be read, instead of looking idle and clean.
+- Jobs lists every job that ended in the last 30 days, and loads older ones as you scroll. It
+  stopped at 100 for each machine before. Jobs that ended before this version only show in
+  Activity, except those of the last day. The list says where some may be missing.
+- Versions compares packages between the machines that share a package manager and lists those
+  that differ. The list no longer closes while the page refreshes.
 
 ## 0.6.0 - 2026-12-26
 

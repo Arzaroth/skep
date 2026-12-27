@@ -572,15 +572,76 @@ test("inventory counts distinguish empty lists from failed reads in both agents"
   assert.equal(hasInventory({ tools: {} }), false);
 });
 
-test("package searches match versions and proxy links keep keys out of URLs", async () => {
-  const { packages, proxyPage } = await import("./src/lib/inspect.ts");
-  const inventory = { packages: ["curl 7.9", "git 2.4"] };
-  assert.deepEqual(packages(inventory, " GIT "), ["git 2.4"]);
-  assert.deepEqual(packages(inventory, "7.9"), ["curl 7.9"]);
-  assert.deepEqual(packages({}, ""), []);
+test("packages are compared between machines that share a package manager", async () => {
+  const { comparable, differing, packages, search } = await import("./src/lib/inspect.ts");
+  const stocks = [
+    { machine: "a", found: { manager: "pacman", packages: ["curl 8.1", "git 2.4", "libgit 1.0", "vi 9"] } },
+    { machine: "b", found: { manager: "pacman", packages: ["curl 8.2", "git 2.4", "python 3.1", "python 3.2"] } },
+    { machine: "c", found: { manager: "brew", packages: ["git 2.5"] } },
+    { machine: "d", found: {} },
+  ];
+  const all = packages(stocks);
+  assert.deepEqual(all.map(({ name }) => name), ["curl", "git", "libgit", "python", "vi"]);
+  assert.deepEqual({ ...all[1].versions }, { a: "2.4", b: "2.4", c: "2.5" });
+  assert.equal(all[3].versions.b, "3.1, 3.2");
+  assert.deepEqual(comparable(stocks).map(({ machine }) => machine), ["a", "b"]);
+  assert.deepEqual(all.map((one) => differing(one, stocks)), [["a", "b"], [], [], [], []]);
+  const names = (text: string) => search(all, text).map(({ name }) => name);
+  assert.deepEqual([names(" GIT "), names("i"), names("8.2"), names("nothing")], [["git", "libgit"], ["git", "libgit", "vi"], ["curl"], []]);
+  assert.deepEqual(packages([]), []);
+});
+
+test("proxy links keep keys out of URLs", async () => {
+  const { proxyPage } = await import("./src/lib/inspect.ts");
   assert.equal(proxyPage("https://remuda.example.org/"), "https://remuda.example.org/#/proxy");
   assert.equal(proxyPage("http://127.0.0.1:7429"), "http://127.0.0.1:7429/#/proxy");
   for (const bad of ["", "http://box", "https://user@box", "https://box?key=x", "https://box/#x", "https://box/path", "javascript:void(0)"]) {
     assert.equal(proxyPage(bad), null);
   }
+});
+
+test("older ended jobs stay listed only while the newest page reaches them", async () => {
+  const { renew } = await import("./src/lib/ended.svelte.ts");
+  const page = (next: number | null, ...ats: number[]) => ({ next, jobs: ats.map((at) => ({ at, machine: "a", run: null })) });
+  const ats = (list: { jobs: { at: number }[]; next: number | null }) => [list.next, ...list.jobs.map(({ at }) => at)];
+  assert.deepEqual(ats(renew(null, page(8, 9, 8))), [8, 9, 8]);
+  assert.deepEqual(ats(renew(page(3, 9, 8, 5, 3), page(9, 10, 9))), [3, 10, 9, 8, 5, 3]);
+  assert.deepEqual(ats(renew(page(3, 9, 8, 3), page(10, 11, 10))), [10, 11, 10]);
+  assert.deepEqual(ats(renew(page(3, 9, 3), page(null, 9))), [null, 9]);
+  assert.deepEqual(ats(renew(page(8, 9, 8), page(8, 9, 8))), [8, 9, 8]);
+  assert.deepEqual(ats(renew(page(3, 9), page(null))), [null]);
+});
+
+test("ended jobs are read on from where the list stops", async () => {
+  const { EndedJobs } = await import("./src/lib/ended.svelte.ts");
+  const asked: string[] = [];
+  let answer: () => Response = () => Response.json({ jobs: [{ at: 9, machine: "a", run: null }], next: 9 });
+  globalThis.fetch = (async (url: string) => (asked.push(url), answer())) as typeof fetch;
+  const past = new EndedJobs();
+  await past.open("a", true);
+  answer = () => Response.json({ jobs: [{ at: 4, machine: "a", run: null }], next: null });
+  await past.more();
+  await past.more();
+  assert.deepEqual(asked, ["/api/ended?machine=a&killed=1", "/api/ended?machine=a&killed=1&before=9"]);
+  assert.deepEqual(past.list?.jobs.map(({ at }) => at), [9, 4]);
+  answer = () => Response.json({ error: "no" }, { status: 500 });
+  await past.open("a", true);
+  assert.equal(asked.at(-1), "/api/ended?machine=a&killed=1&since=4");
+  assert.equal(past.list?.jobs.length, 2);
+  assert.ok(past.lost);
+  let reply = (_: Response) => {};
+  globalThis.fetch = ((url: string) => (asked.push(url), new Promise((resolve) => (reply = resolve)))) as typeof fetch;
+  past.list = { jobs: [{ at: 90009, machine: "a", run: null }, { at: 9, machine: "a", run: null }], next: 9 };
+  const older = past.more();
+  await past.open("a", true);
+  const count = asked.length;
+  reply(Response.json({ jobs: [{ at: 4, machine: "a", run: null }], next: null }));
+  await new Promise((resolve) => setTimeout(resolve));
+  assert.deepEqual([asked.length, asked.at(-1)], [count + 1, "/api/ended?machine=a&killed=1&since=9"]);
+  reply(Response.json({ jobs: [{ at: 90009, machine: "a", run: null }, { at: 9, machine: "a", run: null }], next: 9 }));
+  await older;
+  assert.deepEqual(past.list?.jobs.map(({ at }) => at), [90009, 9, 4]);
+  globalThis.fetch = (async () => answer()) as unknown as typeof fetch;
+  await past.open("", false);
+  assert.equal(past.list, null);
 });

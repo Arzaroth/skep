@@ -130,7 +130,7 @@ On machines that have them, skep also shows the quotas of
 
 **Router** checks Remuda on each machine. Enter the address of its Remuda page
 to open the proxy controls there. **Versions** compares tool versions and
-searches installed packages by name or version. Both read on demand.
+shows which installed packages differ between machines, or finds one by name or version. Both read on demand.
 
 Open **Activity** to see jobs that ended, alerts that cleared, changes to agents and
 skep upgrades. Its **Logs** tab asks the machines for recent Remuda and skep messages.

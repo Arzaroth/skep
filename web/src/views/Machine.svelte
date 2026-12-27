@@ -44,7 +44,7 @@
       <Queue machines={own} isFleet={false} hasComb isOld={state === "silent"} />
     </section>
     <Past name={machine.name} />
-    <Ended machines={own} isFleet={false} />
-    <Folders machines={own} />
   {/if}
+  <Ended machines={own} only={machine.name} isLast={false} />
+  {#if report && !report.error}<Folders machines={own} />{/if}
 </div>

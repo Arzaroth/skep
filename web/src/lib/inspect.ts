@@ -26,7 +26,53 @@ export function hasInventory(found: Inspection) {
   return !found.error && Array.isArray(found.packages);
 }
 
-export function packages(found: Inspection, filter: string) {
-  const match = filter.trim().toLowerCase();
-  return (found.packages ?? []).filter((line) => line.toLowerCase().includes(match));
+export interface Stock {
+  machine: string;
+  found: Inspection;
+}
+
+export interface Package {
+  name: string;
+  versions: Record<string, string>;
+}
+
+export function packages(stocks: Stock[]): Package[] {
+  const all = new Map<string, Package>();
+  for (const { machine, found } of stocks) {
+    for (const line of found.packages ?? []) {
+      const [name = line, version = ""] = line.split(" ");
+      const one = all.get(name) ?? { name, versions: Object.create(null) };
+      const known = one.versions[machine];
+      one.versions[machine] = known ? `${known}, ${version}` : version;
+      all.set(name, one);
+    }
+  }
+  return [...all.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
+}
+
+export function comparable(stocks: Stock[]): Stock[] {
+  const groups = Map.groupBy(stocks, ({ found }) => found.manager);
+  return stocks.filter(({ found }) => groups.get(found.manager)!.length > 1);
+}
+
+export function differing({ versions }: Package, stocks: Stock[]): string[] {
+  const having = stocks.filter(({ machine }) => versions[machine] !== undefined);
+  return [...Map.groupBy(having, ({ found }) => found.manager).values()]
+    .filter((group) => new Set(group.map(({ machine }) => versions[machine])).size > 1)
+    .flatMap((group) => group.map(({ machine }) => machine));
+}
+
+export function search(all: Package[], text: string): Package[] {
+  const wanted = text.trim().toLowerCase();
+  const rank = ({ name, versions }: Package) => {
+    const at = name.toLowerCase().indexOf(wanted);
+    if (at === 0) return name.length === wanted.length ? 0 : 1;
+    if (at > 0) return 2;
+    return Object.values(versions).some((version) => version.toLowerCase().includes(wanted)) ? 3 : 4;
+  };
+  return all
+    .map((one) => ({ one, rank: rank(one) }))
+    .filter(({ rank }) => rank < 4)
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ one }) => one);
 }
