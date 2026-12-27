@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-26T18:10:05+00:00",
+  "generatedAt": "2026-12-27T11:37:51+00:00",
   "title": "Design System: skep hub page",
   "extensions": {
     "colorMeta": {
@@ -571,6 +571,10 @@
       {
         "name": "rows stack",
         "value": "48rem"
+      },
+      {
+        "name": "version labels stack",
+        "value": "24rem"
       }
     ]
   },
