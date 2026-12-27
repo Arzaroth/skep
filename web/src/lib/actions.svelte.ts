@@ -10,6 +10,7 @@ type Action =
   | { kind: "cancel" | "stop"; pid: number; started: string; program: string }
   | { kind: "load" | "unload"; model: string }
   | { kind: "clean"; what: string; targets: CleanupTarget[]; choice?: string; place?: Place }
+  | { kind: "update"; tool: string; version: string }
   | { kind: "sync"; setting: { baseline: string; agent: string; item: string; part: Part } };
 
 export type Request = Action & { machine: string };
@@ -42,7 +43,7 @@ export function canSync(agent: string, item: string, part: Part) {
 }
 
 const verbs = {
-  clean: "Deleting", reserve: "Reserving", release: "Releasing", pause: "Pausing", resume: "Resuming",
+  update: "Updating", clean: "Deleting", reserve: "Reserving", release: "Releasing", pause: "Pausing", resume: "Resuming",
   cancel: "Cancelling", stop: "Stopping", load: "Loading", unload: "Unloading", sync: "Applying",
 };
 
@@ -66,6 +67,7 @@ export class Operation {
     const target = this.target;
     if (target.kind === "clean") return cleanupRequest(target)?.path;
     if ("pid" in target) return target.program + " (PID " + target.pid + ")";
+    if ("tool" in target) return target.tool + " " + target.version;
     if ("model" in target) return target.model;
     if ("setting" in target) return target.setting.agent + " · " + target.setting.part.name;
     return target.kind === "pause" || target.kind === "resume" ? "Remote worker" : "Reservation";
@@ -79,6 +81,7 @@ export class Operation {
       return other.kind === "clean" && other.targets.some((t) => t.path === chosen?.path && t.stamp === chosen.stamp);
     }
     if ("pid" in target) return "pid" in other && target.pid === other.pid && target.started === other.started;
+    if ("tool" in target) return "tool" in other && target.tool === other.tool && target.version === other.version;
     if ("model" in target) return "model" in other && target.model === other.model;
     if ("setting" in target) {
       if (!("setting" in other)) return false;
