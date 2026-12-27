@@ -44,7 +44,7 @@ before service installation finishes. Check the terminal for service status.
 
 Use the hub’s reachable HTTPS address. The command contains a temporary secret
 and runs a script from the hub. On plain HTTP the script and credentials can be
-intercepted. Run the command as the user who will run Skep. It uses an existing
+intercepted, so HTTP dashboards show manual instructions instead. Run the command as the user who will run Skep. It uses an existing
 `~/.local/bin/skep` or verifies the release download against SHA256SUMS.
 Linux uses a systemd user unit and macOS uses a LaunchAgent on Apple silicon.
 Use the manual instructions for custom XDG directories. The installer keeps
