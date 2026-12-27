@@ -54,7 +54,12 @@ pub fn two_machines_set_up_alike_do_not_differ(tmp: std.r#test.TempDir) needs { 
     write(tmp, "home/local/.claude/settings.local.json", "private settings")?
     git(tmp, folder, "init -q")?
     git(tmp, "home/local/.claude", "init -q")?
+    write(tmp, "home/local/.claude/skill-lock.json", "{\"skills\":{\"build\":{\"skillFolderHash\":\"private\",\"installedAt\":\"yesterday\"}}}")?
     let now = skep.setups.read(sources)?
+    write(tmp, "home/local/.claude/skill-lock.json", "{\"skills\":{\"build\":{\"skillFolderHash\":\"private\",\"installedAt\":\"today\"}}}")?
+    assert skep.drift.compare(now, skep.setups.read(sources)?).is_empty()
+    write(tmp, "home/local/.claude/skill-lock.json", "{\"skills\":{\"build\":{\"skillFolderHash\":\"another\"}}}")?
+    assert !skep.drift.compare(now, skep.setups.read(sources)?).is_empty()
     let encoded = std.json.encode(now)
     assert !encoded.contains("private") && encoded.contains("workflows/run.js") && encoded.contains("settings.local.json")
     let .Some(repos) = now.lookup("Repositories") else { assert false; return () }

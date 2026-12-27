@@ -847,3 +847,68 @@ test("an action belongs to its machine until confirmed, even across a storage re
   assert.equal(actions.tasks.length, 0);
   hub.state = null;
 });
+
+test("quota history follows the latest machine and projects only a reported forecast", async () => {
+  const { projection, seconds } = await import("./src/lib/limits.ts");
+  const weekly = { machine: "forge", account: "Codex", window: "Weekly", points: every([[1, 0], [2, .5]]) };
+  const newer = { ...weekly, machine: "moor", points: every([[2, .25]]) };
+  assert.deepEqual(courseOf([weekly, newer], "Codex", "Weekly", "moor"), newer.points);
+  assert.deepEqual(courseOf([weekly], "Codex", "Weekly", "moor"), []);
+  assert.equal(seconds("in 1d 3h 2m"), 27 * HOUR + 120);
+  assert.equal(seconds("tomorrow"), 0);
+  const window = { fraction: .5, label: "Weekly", value: "50%", marker: null, reset: "2h" };
+  assert.equal(projection(window), null);
+  assert.equal(projection({ ...window, tooltip: "Weekly · ends ~35%" }), null);
+  assert.deepEqual(projection({ ...window, tooltip: "Weekly · ends ~76%" }), { after: 7200, used: .76, reset: 7200 });
+  assert.deepEqual(projection({ ...window, tooltip: "Weekly · empty in 45m" }), { after: 2700, used: 1, reset: 7200 });
+});
+
+test("drain uses measured intervals and leaves gaps at resets and outages", async () => {
+  const { series } = await import("./src/lib/limits.ts");
+  const points = every([[0, .25], [.5, .5], [1, .5], [2, .25], [5, .5], [5.5, .75]]);
+  assert.deepEqual(series(points, 0, 6 * HOUR, "drain", 6), [.25, null, null, null, null, .5]);
+  assert.deepEqual(series(points, 0, 2 * HOUR, "left", 2), [.5, .75]);
+  assert.deepEqual(series(points, 0, 2 * HOUR, "used", 2), [.5, .25]);
+  assert.deepEqual(series([], 0, HOUR, "drain", 1), [null]);
+});
+
+test("the setup inventory counts installed files separately from missing files and repository drift", async () => {
+  const { overview, settingLabel } = await import("./src/lib/agents.ts");
+  const instruction = { agent: "Codex", item: "AGENTS.md", unreadable: false };
+  const skill = { agent: "Shared", item: "skills/build", unreadable: false };
+  const [base, other] = overview({
+    baseline: "forge", baseline_at: 4, baseline_agents: ["Codex", "Shared"],
+    inventory: {
+      forge: { files: [instruction, skill], repositories: {} },
+      moor: { files: [{ ...instruction, unreadable: true }], repositories: { skills: { checkout: "Behind", "skills/build": "Missing" } } },
+    },
+    machines: { moor: { at: 5, agents: ["Codex"], differences: [{ agent: "Shared", what: "missing", parts: [], lines: [] }] } },
+  });
+  assert.equal(base!.changes.length, 0);
+  assert.equal(other!.changes.length, 2);
+  assert.equal(other!.list[0]!.item, "skills/build");
+  assert.deepEqual(other!.counts[2], { title: "Skills", total: 0, differences: 1 });
+  assert.deepEqual(other!.issues, [["skills/build", "Missing"]]);
+  assert.equal(settingLabel("model_reasoning_effort"), "Reasoning effort");
+});
+
+test("a pending tool update is tied to the exact version and blocks another update on that machine", async () => {
+  const { hub, next } = await open();
+  const { current, submit, forgetActions } = await import("./src/lib/actions.svelte.ts");
+  hub.now = 100;
+  hub.lost = null;
+  hub.state = { now: 100, attention: [], machines: [machine("moor", { controls: true }, 99)] };
+  const target = { machine: "moor", kind: "update" as const, tool: "TailGauge", version: "1.0" };
+  const pending = submit(target);
+  assert.equal(pending?.subject, "TailGauge 1.0");
+  assert.equal(current(target), pending);
+  assert.equal(current({ ...target, version: "2.0" }), undefined);
+  assert.equal(submit({ ...target, tool: "Veil" }), undefined);
+  next("/api/action")(200, { id: "update" });
+  await settled();
+  next("/api/ask?id=update")(200, { machines: { moor: { value: true } } });
+  await settled();
+  assert.equal(pending?.finished, 100);
+  forgetActions();
+  hub.state = null;
+});
