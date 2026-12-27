@@ -105,7 +105,7 @@
   </table>
   <p class="none about">The mark on a bar is where an even pace would be.</p>
 {:else}
-  <p class="none">{gauges.length ? "TokenGauge reported no quota windows." : "No machine has reported quotas yet. Quotas come from TokenGauge."}</p>
+  <p class="none">{known.length ? "TokenGauge reported no quota windows." : "No machine has reported quotas yet. Quotas come from TokenGauge."}</p>
 {/if}
 
 {#if courses.length}

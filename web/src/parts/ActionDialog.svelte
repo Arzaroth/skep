@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { size } from "../lib/comb.ts";
-  import { actions, canClean, enabled, type Request } from "../lib/actions.svelte.ts";
+  import { actions, canClean, cleanupRequest, enabled, type Request } from "../lib/actions.svelte.ts";
   import { Asking } from "../lib/asking.svelte.ts";
   import Badge from "./Badge.svelte";
 
@@ -18,10 +18,6 @@
   let ram = $state(0);
   let vram = $state(0);
   let cpus = $state(0);
-  let choice = $state("");
-  const folder = $derived(action?.kind === "clean"
-    ? action.targets.length === 1 ? action.targets[0] : action.targets.find(({ path }) => path === choice)
-    : undefined);
   const available = (target: Request) => target.kind === "clean" ? canClean(target.machine) : enabled(target.machine);
   let result = $state("");
   let problem = $state("");
@@ -33,7 +29,7 @@
   function reset() {
     request.forget();
     actions.selected = null;
-    choice = result = problem = "";
+    result = problem = "";
     minutes = 60;
     partial = false;
     ram = vram = cpus = 0;
@@ -42,11 +38,11 @@
 
   async function send(target: Request) {
     if (request.isAsking || !available(target) || problem || result) return;
-    if (target.kind === "clean" && !folder) return;
     const payload = target.kind === "reserve"
       ? { ...target, minutes, ...(partial && { ram, vram, cpus }) }
-      : target.kind === "clean" ? { machine: target.machine, kind: "clean", path: folder!.path, stamp: folder!.stamp }
+      : target.kind === "clean" ? cleanupRequest(target)
       : "pid" in target ? { machine: target.machine, kind: target.kind, pid: target.pid, started: target.started } : target;
+    if (!payload) return;
     await request.send(payload, 500, true);
     if (action !== target) return;
     const reply = request.replies?.[target.machine];
@@ -76,6 +72,7 @@
       {:else if !available(target)}
         <p role="alert">This machine is no longer available.</p>
       {:else if target.kind === "clean"}
+        {const folder = $derived(target.targets[0])}
         {#if target.targets.length === 1 && folder}
           <p class="path"><b>{size(folder.size)}</b><br />{folder.path}</p>
         {:else}
@@ -83,7 +80,7 @@
             <legend>Choose one folder to delete</legend>
             {#each target.targets as item (item.path)}
               <label class="target">
-                <input type="radio" name="folder" value={item.path} bind:group={choice} required />
+                <input type="radio" name="folder" value={item.path} bind:group={target.choice} required />
                 <span class="path"><b>{size(item.size)}</b><br />{item.path}</span>
               </label>
             {/each}
@@ -127,7 +124,7 @@
         <button type="button" onclick={() => dialog.close()}>{result || problem || request.isAsking ? "Close" : "Back"}</button>
         {#if !result && !problem && !request.isAsking && available(target)}
           <button type="submit" class={["apply", { danger: target.kind === "clean" }]}
-            disabled={target.kind === "clean" ? !folder : target.kind === "reserve" && partial && !ram && !vram && !cpus}>{labels[target.kind]}</button>
+            disabled={target.kind === "clean" ? !cleanupRequest(target) : target.kind === "reserve" && partial && !ram && !vram && !cpus}>{labels[target.kind]}</button>
         {/if}
       </footer>
     </form>

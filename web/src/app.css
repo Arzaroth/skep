@@ -1563,8 +1563,9 @@ body:has(.login) {
 
 @media (width < 30rem) {
   .find:not(:focus-within) input::placeholder { color: transparent; }
-  .find:not(:focus-within) .icon { left: calc(50% - 0.6rem); }
-  .bar > div:has(.find:focus-within) :is(.name, .theme, button) { display: none; }
+  .find:has(:placeholder-shown):not(:focus-within) .icon { left: calc(50% - 0.6rem); }
+  .bar > div:has(.find:focus-within) .name { position: absolute; clip-path: inset(50%); }
+  .bar > div:has(.find:focus-within) .name:focus { position: static; clip-path: none; }
 }
 
 @media (width < 48rem) {

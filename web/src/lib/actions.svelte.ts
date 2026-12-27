@@ -8,7 +8,7 @@ type Action =
   | { kind: "pause" | "resume" }
   | { kind: "cancel" | "stop"; pid: number; started: string; program: string }
   | { kind: "load" | "unload"; model: string }
-  | { kind: "clean"; what: string; targets: CleanupTarget[] }
+  | { kind: "clean"; what: string; targets: CleanupTarget[]; choice?: string }
   | { kind: "sync"; setting: { baseline: string; agent: string; item: string; part: Part } };
 
 export type Request = Action & { machine: string };
@@ -20,6 +20,13 @@ const machines = $derived(new Map(hub.state?.machines.map((machine) => [machine.
 export function enabled(name: string) {
   const machine = machines.get(name);
   return !hub.lost && !!machine?.report?.controls && availability(machine, hub.now) !== "unavailable";
+}
+
+export function cleanupRequest(action: Extract<Request, { kind: "clean" }>) {
+  const { machine, targets, choice } = action;
+  const folder = targets.length === 1 ? targets[0] : targets.find(({ path }) => path === choice);
+  if (!folder) return null;
+  return { machine, kind: action.kind, path: folder.path, stamp: folder.stamp };
 }
 
 export function canClean(name: string) {
