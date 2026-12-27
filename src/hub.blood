@@ -282,6 +282,7 @@ fn Hub.own_setup(hub: Hub, ask: skep.listen.Ask) -> skep.listen.Answer needs { s
         .Err(refused) => refused.clone(),
         .Ok(machine) => {
             let compared = hub.setups()?.compared()
+            compared.inventory = std.Map.new()
             let mine = compared.machines.lookup(machine)
             compared.machines = std.Map.new()
             if mine is .Some(differences) { compared.machines.insert(machine.clone(), differences.clone()) }
