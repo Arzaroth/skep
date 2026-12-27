@@ -16,7 +16,10 @@
   let { machines, isFleet, hasComb = false, isOld = false }: Props = $props();
 
   const queue = $derived(jobs(machines).toSorted((a, b) => Number(a.state === "waiting") - Number(b.state === "waiting")));
-  const controls = $derived(!isOld && queue.some((job) => enabled(job.machine) && job.started != null));
+  function canStop(job: (typeof queue)[number]) {
+    return job.started != null && (job.state === "waiting" || job.state === "running") && enabled(job.machine);
+  }
+  const controls = $derived(!isOld && queue.some(canStop));
   const branch = (folder: string) => folder.slice(projectOf(folder).length).replace(/^\/?(\.worktrees)?\//, "");
 </script>
 
@@ -49,7 +52,7 @@
           <td class="age">{job.since ? span(hub.now - job.since) : ""}</td>
           {#if controls}
             <td class="job-action">
-              {#if enabled(job.machine) && job.started != null && (isWaiting || job.state === "running")}
+              {#if canStop(job)}
                 <button onclick={() => (actions.selected = {
                   machine: job.machine, kind: isWaiting ? "cancel" : "stop", pid: job.pid, started: job.started!, program: job.program,
                 })}>{isWaiting ? "Cancel" : "Stop"}</button>

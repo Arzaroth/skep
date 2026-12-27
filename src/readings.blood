@@ -188,7 +188,7 @@ pub fn change_model(program: str, kind: str, id: str) needs { std.sys.Process } 
     let .Ok(.Some(text)) = ask(program, ["list", "--json"]) else { fail failed }
     let known = std.json.decode<Models>(text) catch { _ => fail failed }
     for model in known.models {
-        if model.id != id || !id.starts_with("${model.runtime}/") || (model.runtime != "ollama" && model.runtime != "strata") { continue }
+        if !model.configured || model.id != id || !id.starts_with("${model.runtime}/") || (model.runtime != "ollama" && model.runtime != "strata") { continue }
         if model.loaded != .Some(kind == "unload") { fail skep.run.Refused { why: "the model state changed or is unknown" } }
         let done = skep.tools.ask(program, [kind.clone(), id.clone()], 120000000000) catch { _ => fail skep.run.Refused { why: "Kiln did not confirm the change, check the model before trying again" } }
         if done is .None { fail skep.run.Refused { why: "Kiln is not available" } }

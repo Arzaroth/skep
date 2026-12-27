@@ -2,7 +2,7 @@
   import { onDestroy } from "svelte";
   import { actions, enabled, type Request } from "../lib/actions.svelte.ts";
   import { Asking } from "../lib/asking.svelte.ts";
-  import Name from "./Name.svelte";
+  import Badge from "./Badge.svelte";
 
   const labels = {
     reserve: "Reserve", release: "Release reservation", pause: "Pause worker", resume: "Resume worker",
@@ -55,7 +55,7 @@
   {#if action}
     {const target = $derived(action)}
     <form onsubmit={(e) => { e.preventDefault(); void send(target); }}>
-      <Name name={target.machine} />
+      <span class="who"><Badge name={target.machine} />{target.machine}</span>
       <h2 id="action-title">{labels[target.kind]}</h2>
       {#if result}
         <p role="status">{result}</p>

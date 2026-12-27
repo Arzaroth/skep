@@ -39,7 +39,7 @@
           {#each value.models.toSorted((a, b) => Number(b.loaded) - Number(a.loaded)) as { id, loaded, configured, runtime }}
             <tr>
               <td class="path">{id}
-                {#if enabled(name) && loaded != null && (runtime === "ollama" || runtime === "strata")}
+                {#if enabled(name) && loaded != null && (runtime === "ollama" || runtime === "strata") && id.startsWith(`${runtime}/`)}
                   {#if configured === false}
                     <small class="none">Select in Kiln first</small>
                   {:else}
