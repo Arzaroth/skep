@@ -204,9 +204,18 @@ pub fn what_machines_tell_is_shown(tmp: std.r#test.TempDir) needs { std.sys.Host
         let usage = call(port, "GET /api/usage?days=x", cookie).body
         assert usage.contains("\"machines\":{\"tower\":{\"read_at\":6,") && usage.contains("\"window\":\"Weekly\",\"points\":[{\"at\":${now},\"used\":1.0}]}")
 
+        let choose = "POST /api/baseline"
+        let action = "${cookie}X-Skep-Action: baseline\r\n"
+        let body = "{\"machine\":\"tower\"}"
+        assert call(port, choose, bearer(tower), body).status == "401"
+        assert call(port, choose, cookie, body).status == "403"
+        assert call(port, choose, action, "[").status == "400"
+        assert call(port, choose, action, body).status == "400"
         let setup = "{\"Claude Code\":{\"CLAUDE.md\":{\"text\":\"a\"}}}"
         assert call(port, "POST /api/setup", bearer(tower), setup).status == "200" && call(port, "POST /api/setup", bearer(leaf), "{}").status == "200"
-        skep.hub.set_baseline("${tmp.path()}/state/skep/hub", "leaf") ?? ()
+        let changed = call(port, choose, action, body)
+        assert changed.status == "200" && changed.body.contains("\"baseline\":\"tower\"") && changed.body == call(port, "GET /api/setups", cookie).body
+        assert call(port, choose, action, "{\"machine\":\"leaf\"}").status == "200"
         let own = call(port, "GET /api/setup", bearer(tower)).body
         assert own.contains("\"baseline\":\"leaf\"") && own.contains("\"tower\":{") && own.contains("\"what\":\"extra\"")
         assert call(port, "GET /api/setups", cookie).body == own
