@@ -347,7 +347,7 @@ fn Hub.state(hub: Hub, now: u64) -> State needs { std.sys.Fs, std.sys.Stdio } fa
             seen: if one is .Some(one) { .Some(one.at) } else { .None },
             report: if one is .Some(one) {
                 let shown = brief(one.report)
-                if reporters.contains(name) { shown.takes = .None }
+                if reporters.contains(name) { shown.takes = .None; shown.controls = .None; shown.paused = false }
                 .Some(shown)
             } else { .None },
             peak: skep.history.peaks(of(last_hour, name), start, now, 1)[0].clone(),

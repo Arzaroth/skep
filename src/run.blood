@@ -119,8 +119,11 @@ fn wants(job: skep.queue.Job) -> skep.room.Amounts { skep.room.Amounts { ram: jo
 
 struct Answer { reasons: std.Vec<skep.room.Reason>, job: skep.queue.Job }
 
-fn admit(job: skep.queue.Job, sources: skep.Sources) -> Answer needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, skep.machine.Disks } fails { skep.store.BadFile } {
+fn admit(job: skep.queue.Job, sources: skep.Sources) -> Answer needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, skep.machine.Disks } fails { skep.store.BadFile, Refused } {
     skep.queue.update(sources, { mut entries =>
+        for entry in entries {
+            if entry.job.is_same(job) && entry.job.cancelled { fail Refused { why: "cancelled by the owner" } }
+        }
         let jobs = jobs_of(entries)
         let seen = look(jobs, sources)?
         let verdict = skep.room.verdict(job, jobs, seen.room, skep.settings.now(), { other => used(sources, other, seen) })

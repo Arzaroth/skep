@@ -136,7 +136,9 @@ fn follow_tree(sources: skep.Sources, tools: str, job: skep.queue.Job, me: u32) 
         if tree.members.len() == 0 { break }
         let has_ended = !tree.has(job)
         was_killed = was_killed || ram > job.ram
-        if was_killed || (has_ended && job.contained) { tree.kill() }
+        let current = skep.store.read(skep.queue.folder(sources)?, "jobs", std.Vec.new<skep.queue.Entry>()) catch { _ => std.Vec.new() }
+        let stopped = if the_job(current, skep.queue.Process { pid: job.pid, started: job.started }) is .Some(one) { one.cancelled } else { false }
+        if was_killed || stopped || (has_ended && job.contained) { tree.kill() }
         if has_ended {
             if took is .None { took = .Some(std.sys.Clock.now() - since) }
             if left != tree.members && is_noted(sources, job, tree.members) { left = tree.members.clone() }

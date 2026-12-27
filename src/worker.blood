@@ -49,7 +49,11 @@ pub fn keep_working(sources: skep.Sources, link: skep.agent.Link) needs { std.sy
     let _ = std.sync.Mutex.into_inner(move asking)
 }
 
-fn is_open(sources: skep.Sources) -> bool needs { std.sys.Fs } { try { !skep.settings.settings(sources)?.jobs.projects.is_empty() } catch { _ => false } }
+pub fn paused(sources: skep.Sources) -> bool needs { std.sys.Fs } fails { skep.store.BadFile } {
+    skep.store.read<bool>(sources.state_folder()?, "paused", false)?
+}
+
+fn is_open(sources: skep.Sources) -> bool needs { std.sys.Fs } { try { !skep.settings.settings(sources)?.jobs.projects.is_empty() && !paused(sources)? } catch { _ => false } }
 
 fn pause(sources: skep.Sources) needs { std.tasks.Tasks } fails { std.tasks.Cancelled } { std.tasks.sleep(std.time.Duration { ns: (sources.poll * 10).to_i64() })? }
 
@@ -170,6 +174,7 @@ fn Task.call(task: Task, what: str, send: skep.web.Send, save: Option<str>) need
 
 fn Task.carry_out(task: Task, state: std.sync.Mutex<State>) -> skep.orders.End needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { skep.run.Refused } {
     let jobs = skep.settings.settings(task.sources) catch { error => fail bad_file(error) }
+    if paused(task.sources) catch { error => fail bad_file(error) } { fail refused("this worker is paused") }
     let jobs = jobs.jobs.clone()
     let (order, project) = (task.order.clone(), task.order.snapshot.project.clone())
     if !skep.project.accepts(jobs.projects, project) { fail refused("this machine does not take jobs of ${project}") }

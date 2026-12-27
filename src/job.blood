@@ -41,6 +41,7 @@ pub struct Job {
     command: Option<u64> = .None,
     watcher: Option<Process> = .None,
     ended: bool = false,
+    cancelled: bool = false,
     contained: bool = false,
     left: std.Vec<Process> = std.Vec.new(),
 }
@@ -49,16 +50,16 @@ pub struct Job {
 /// back as it was.
 pub struct Entry { job: Job, newer: std.Map<str, std.json.Value> }
 
-fn known() -> [str; 19] {
+fn known() -> [str; 20] {
     [
         "pid", "started", "ram", "vram", "disk", "disk_on", "cpus", "threads", "alone", "card", "running", "since",
-        "program", "folder", "command", "watcher", "ended", "contained", "left",
+        "program", "folder", "command", "watcher", "ended", "contained", "left", "cancelled",
     ]
 }
 
 /// Left out when they say nothing, as older versions of skep do not know them.
-fn optional() -> [str; 11] {
-    ["disk", "disk_on", "cpus", "threads", "alone", "card", "command", "watcher", "ended", "contained", "left"]
+fn optional() -> [str; 12] {
+    ["disk", "disk_on", "cpus", "threads", "alone", "card", "command", "watcher", "ended", "contained", "left", "cancelled"]
 }
 
 impl std.Json for Entry {
