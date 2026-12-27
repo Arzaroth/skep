@@ -120,6 +120,9 @@ pub fn cleanup_is_limited_to_the_measured_output(tmp: std.r#test.TempDir) needs 
     write(tmp, "mounts", "1 0 0:1 / ${target.path}/disk rw - ext4 /dev/sda rw\n")?
     assert denied(sources, action)
     write(tmp, "mounts", "1 0 0:1 / / rw - ext4 /dev/sda rw\n")?
+    write(tmp, "mounts", "1 0 0:1 / / rw - ext4 /dev/sda rw\n2 1 0:2 / rw - ext4 /dev/sdb rw\n")?
+    assert denied(sources, action)
+    write(tmp, "mounts", "1 0 0:1 / / rw - ext4 /dev/sda rw\n")?
     let mac = sources.clone()
     mac.mac = .Some("${tmp.path()}/bin")
     script(tmp, "bin/ps", "")?
@@ -152,19 +155,19 @@ pub fn cleanup_checks_a_worktree_again(tmp: std.r#test.TempDir) needs { std.sys.
     let sources = host(tmp)?
     write(tmp, "config.toml", "[hub]\nallow_actions = true\n[storage]\nallow_cleanup = true\nat_least = '64K'\n")?
     let app = "home/repos/app"
-    let tree = "home/repos/topic"
+    let tree = "home/repos/trees/topic"
     fill(tmp, app)?
     git(tmp, app, "init -q")?
     git(tmp, app, "add large")?
     git(tmp, app, "commit -qm base")?
-    git(tmp, app, "worktree add -q -b topic ../topic")?
+    git(tmp, app, "worktree add -q -b topic ../trees/topic")?
     git(tmp, tree, "commit -q --allow-empty -m topic")?
     git(tmp, app, "merge -q topic")?
     git(tmp, app, "update-ref refs/remotes/origin/main main")?
     write(tmp, "config.toml", "[hub]\nallow_actions = true\n[storage]\nlook_in = ['~/repos/app']\nallow_cleanup = true\nat_least = '64K'\n")?
     let outside = provide { WholeFiles } { skep.storage.read(sources)? }
     assert outside.places.len() == 1 && outside.places[0].targets.is_empty()
-    write(tmp, "config.toml", "[hub]\nallow_actions = true\n[storage]\nallow_cleanup = true\nat_least = '64K'\n")?
+    write(tmp, "config.toml", "[hub]\nallow_actions = true\n[storage]\nlook_in = ['~/repos/app', '~/repos/trees']\nallow_cleanup = true\nat_least = '64K'\n")?
     let scanned = provide { WholeFiles } { skep.storage.read(sources)? }
     assert scanned.places.len() == 1 && scanned.places[0].targets.len() == 1
     let target = scanned.places[0].targets[0].clone()
