@@ -5,7 +5,7 @@
   import { Asking, type Replies } from "../lib/asking.svelte.ts";
   import { count, stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
-  import { hasInventory, proxyPage, tools, validTime, type Inspection } from "../lib/inspect.ts";
+  import { hasInventory, proxyPage, tools, updatable, validTime, type Inspection } from "../lib/inspect.ts";
   import type { Machine } from "../lib/types.ts";
   import Ago from "../parts/Ago.svelte";
   import Head from "../parts/Head.svelte";
@@ -106,7 +106,7 @@
                 {#each tools as tool}
                   {const version = $derived(value.tools?.[tool] ?? "Unknown")}
                   <td data-label={tool} class={{ drift: versions.includes(tool) }}>
-                    {#if value.updates?.includes(tool) && !validTime(value.reported_at) && canAct(name) && /^\d/.test(version)}
+                    {#if updatable(value).includes(tool) && canAct(name) && /^\d/.test(version)}
                       <span class="upgrade"><ActionButton label={version} description="Update {tool} {version} on {name}"
                         target={{ kind: "update", machine: name, tool, version }} /></span>
                     {:else}{version}{/if}
@@ -119,7 +119,7 @@
       </table>
     </div>
   </section>
-  {#if !router && rows.some(({ value, name }) => value?.updates?.length && !validTime(value.reported_at) && canAct(name))}
+  {#if !router && rows.some(({ value, name }) => updatable(value).length && canAct(name))}
     <p class="none about">Select an installed version to update that tool on its machine.</p>
   {/if}
   {#if router && installed.length}

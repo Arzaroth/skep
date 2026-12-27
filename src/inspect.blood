@@ -15,7 +15,7 @@ struct Router { installed: bool, proxy: Option<Proxy> = .None, service: Option<s
 @derive(std.Json)
 pub struct Maintenance {
     reported_at: u64 = 0,
-    updates: std.Vec<str> = std.Vec.new(),
+    updatable: std.Vec<str> = std.Vec.new(),
     tools: std.Map<str, str>,
     manager: str = "",
     count: u64 = 0,
@@ -81,12 +81,12 @@ pub fn update(sources: skep.Sources, tool: str, expected: str) needs { std.sys.P
 
 pub fn maintenance(sources: skep.Sources) -> Maintenance needs { std.sys.Process } {
     let tools = std.Map.new<str, str>()
-    let updates = std.Vec.new<str>()
+    let updatable = std.Vec.new<str>()
     for name in ["skep", "Remuda", "TokenGauge", "Kiln", "TailGauge", "Veil"] {
         if name == "skep" && !sources.program.starts_with("/") { tools.insert(name.clone(), skep.cli.version()); continue }
         if program(sources, name) is .Some(path) {
             let found = version(path)
-            if std.text.is_ascii_digit(std.text.byte(found, 0)) { updates.push(name.clone()) }
+            if std.text.is_ascii_digit(std.text.byte(found, 0)) { updatable.push(name.clone()) }
             tools.insert(name.clone(), found)
         }
     }
@@ -97,22 +97,22 @@ pub fn maintenance(sources: skep.Sources) -> Maintenance needs { std.sys.Process
         ("brew", ["list", "--versions"]),
     ]
     for (manager, args) in managers {
-        let answer = skep.tools.ask("${sources.bin}${manager}", args) catch { _ => return Maintenance { tools, updates, error: .Some("${manager} failed") } }
+        let answer = skep.tools.ask("${sources.bin}${manager}", args) catch { _ => return Maintenance { tools, updatable, error: .Some("${manager} failed") } }
         let .Some(text) = answer else { continue }
         let packages = std.Vec.new<str>()
         for row in std.text.lines(text) {
             let fields = std.text.split_whitespace(row)
             let start = if manager == "dpkg-query" { 1u64 } else { 0u64 }
             if start == 1 && (fields.len() == 0 || fields[0] != "installed") { continue }
-            if fields.len() < start + 2 { return Maintenance { tools, updates, error: .Some("cannot read ${manager} output") } }
+            if fields.len() < start + 2 { return Maintenance { tools, updatable, error: .Some("cannot read ${manager} output") } }
             packages.push("${fields[start]} ${fields[start + 1]}")
         }
         packages.sort()
         let count = packages.len()
         packages.truncate(5000)
-        return Maintenance { tools, updates, manager: manager.clone(), count, packages }
+        return Maintenance { tools, updatable, manager: manager.clone(), count, packages }
     }
-    Maintenance { tools, updates, error: .Some("No supported package manager found") }
+    Maintenance { tools, updatable, error: .Some("No supported package manager found") }
 }
 
 pub fn inspect(sources: skep.Sources, what: str) -> std.json.Value needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused, std.json.Bad } {

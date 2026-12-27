@@ -1,6 +1,6 @@
 export interface Inspection {
   reported_at?: number;
-  updates?: string[];
+  updatable?: string[];
   installed?: boolean;
   service?: string | null;
   proxy?: { enabled: boolean; port: number | null; lan: boolean } | null;
@@ -16,6 +16,10 @@ export function validTime(at: unknown): at is number {
 }
 
 export const tools = ["skep", "Remuda", "TokenGauge", "Kiln", "TailGauge", "Veil"];
+
+export function updatable(value: Inspection | null | undefined) {
+  return Array.isArray(value?.updatable) && !validTime(value.reported_at) ? value.updatable : [];
+}
 
 export function proxyPage(address: string): string | null {
   try {
