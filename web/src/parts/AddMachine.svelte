@@ -1,9 +1,10 @@
 <script lang="ts">
   import { ask, reason } from "../lib/api.ts";
   import { hub } from "../lib/hub.svelte.ts";
-  import { setupCommand, type Invitation, type Platform } from "../lib/setup.ts";
+  import { reachableHub, setupCommand, type Invitation, type Platform } from "../lib/setup.ts";
   import Choice from "./Choice.svelte";
 
+  const reachable = reachableHub(location.origin);
   let dialog: HTMLDialogElement;
   let field = $state<HTMLTextAreaElement>();
   let name = $state("");
@@ -56,12 +57,16 @@
 <button class="apply" onclick={() => dialog.showModal()}>Add machine</button>
 <dialog bind:this={dialog} aria-labelledby="add-title" onclose={reset} oncancel={(event) => { if (pending) event.preventDefault(); }}>
   <h2 id="add-title">Add machine</h2>
-  {#if location.protocol !== "https:"}
-    <p>Open this dashboard over HTTPS for automatic setup. On a trusted private network, you can also pair manually.</p>
+  {#if !reachable || location.protocol !== "https:"}
+    {#if !reachable}
+      <p>This address points to the current machine. Open the dashboard using an HTTPS address the new machine can reach.</p>
+    {:else}
+      <p>Open this dashboard over HTTPS for automatic setup. On a trusted private network, you can also pair manually.</p>
+    {/if}
     <p>On the hub, replace <b>tower</b> with your machine name. Omit <code>--only-reports</code> for a trusted machine.</p>
     <code>skep hub add tower --only-reports</code>
     <p>On the new machine, join with the printed token and keep the agent running.</p>
-    <code>skep join {location.origin}<br />skep agent</code>
+    <code>skep join '{reachable ? location.origin : "https://your-hub.example"}'<br />skep agent</code>
     <footer><button onclick={() => dialog.close()}>Close</button></footer>
   {:else if !invitation}
     <form onsubmit={(e) => { e.preventDefault(); void invite(); }}>
