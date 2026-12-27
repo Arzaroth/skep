@@ -855,7 +855,7 @@ test("quota history follows the latest machine and projects only a reported fore
   assert.deepEqual(courseOf([weekly, newer], "Codex", "Weekly", "moor"), newer.points);
   assert.deepEqual(courseOf([weekly], "Codex", "Weekly", "moor"), []);
   assert.equal(seconds("in 1d 3h 2m"), 27 * HOUR + 120);
-  assert.equal(seconds("tomorrow"), 0);
+  assert.equal(seconds("tomorrow"), null);
   const window = { fraction: .5, label: "Weekly", value: "50%", marker: null, reset: "2h" };
   assert.equal(projection(window), null);
   assert.equal(projection({ ...window, tooltip: "Weekly · ends ~35%" }), null);
@@ -920,6 +920,8 @@ test("quota countdowns expire with the reading, even if the usage request has fa
   assert.equal(outlook(window, 900, false)?.projected, false);
   assert.equal(outlook(window, 1800, false)?.text, "");
   assert.equal(outlook(window, 3600, false), null);
+  assert.equal(outlook({ ...window, reset: "0m" }, 0, false), null);
+  assert.equal(outlook({ ...window, reset: null }, 0, false)?.reset, null);
   assert.equal(outlook({ ...window, reset: "1d" }, 7201, false), null);
   assert.equal(outlook(window, 0, true), null);
 });
@@ -931,4 +933,12 @@ test("older hubs can report matching setups without file inventories", async () 
   assert.equal(fleet[1]!.matches, true);
   assert.equal(fleet[1]!.counts[0]!.total, undefined);
   assert.equal(category("opencode.jsonc"), "Settings");
+});
+
+test("update controls need an explicit per-tool list and a live reply", async () => {
+  const { updatable } = await import("./src/lib/inspect.ts");
+  const reply = { tools: { skep: "1.2", Veil: "1.1" }, updates: true };
+  assert.deepEqual(updatable(reply), []);
+  assert.deepEqual(updatable({ ...reply, updatable: ["Veil"] }), ["Veil"]);
+  assert.deepEqual(updatable({ ...reply, updatable: ["Veil"], reported_at: 12 }), []);
 });

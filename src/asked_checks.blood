@@ -40,7 +40,7 @@ pub fn every_machine_is_asked_once_and_answers_once(tmp: std.r#test.TempDir) nee
         assert call(port, sent, bearer(tower), "{\"value\":{\"found\":[7]}}").status == "200" && call(port, sent, bearer(tower), "{}").status == "404"
         assert call(port, "GET /api/ask?id=${id}", session).body.contains("\"value\":{\"found\":[7]}")
         let upload = "POST /api/inventory"
-        let inventory = "{\"reported_at\":1,\"tools\":{\"skep\":\"1.0\"},\"manager\":\"rpm\",\"count\":1,\"packages\":[\"test 1.el10\"]}"
+        let inventory = "{\"reported_at\":1,\"updates\":true,\"tools\":{\"skep\":\"1.0\"},\"manager\":\"rpm\",\"count\":1,\"packages\":[\"test 1.el10\"]}"
         assert call(port, upload, session, inventory).status == "403"
         assert call(port, upload, bearer(tower), inventory).status == "403"
         assert call(port, upload, bearer(leaf), "[").status == "400"
@@ -150,13 +150,13 @@ pub fn an_agent_verifies_actions(tmp: std.r#test.TempDir) needs { std.sys.Host, 
     assert denied(sources, update)
     update.tool = "skep"
     assert denied(sources, update)
-    assert !skep.inspect.maintenance(sources).updates.contains("skep")
+    assert !skep.inspect.maintenance(sources).updatable.contains("skep")
     let installed = skep.Sources { program: "${tmp.path()}/bin/skep", ..sources.clone() }
     for (name, binary) in [("skep", "skep"), ("TailGauge", "tailgauge"), ("Veil", "veil"), ("Kiln", "kiln"), ("TokenGauge", "tokengauge"), ("Remuda", "remuda")] {
         update.tool = name.clone()
         script(tmp, "bin/${binary}", "case $$1 in --version) echo 1.2.3 ;; --update) echo ok > ${tmp.path()}/${binary}.done ;; *) exit 1 ;; esac")?
         let inventory = skep.inspect.maintenance(installed)
-        assert inventory.tools.lookup(name) == .Some("1.2.3") && inventory.updates.contains(name)
+        assert inventory.tools.lookup(name) == .Some("1.2.3") && inventory.updatable.contains(name)
         skep.actions.apply(installed, update)?
         assert std.sys.Fs.exists("${tmp.path()}/${binary}.done")?
     }
