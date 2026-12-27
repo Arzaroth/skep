@@ -1,6 +1,7 @@
 import { Asking } from "./asking.svelte.ts";
 import { availability, places } from "./fleet.ts";
 import { hub } from "./hub.svelte.ts";
+import { tools, updatable, type Inspection } from "./inspect.ts";
 import type { CleanupTarget, Difference, Machine, Place, Reserved } from "./types.ts";
 
 type Part = Difference["parts"][number];
@@ -14,6 +15,8 @@ type Action =
   | { kind: "sync"; setting: { baseline: string; agent: string; item: string; part: Part } };
 
 export type Request = Action & { machine: string };
+
+export type Update = Extract<Request, { kind: "update" }>;
 
 export const actions = $state<{ selected: Request | null; tasks: Operation[] }>({ selected: null, tasks: [] });
 
@@ -49,14 +52,21 @@ const verbs = {
 
 export class Operation {
   request = new Asking<boolean>();
-  target: Request;
+  readonly steps: Request[];
+  index = $state(0);
+  queued = $state(false);
+  confirmed = $state(0);
   started = hub.now;
   finished = $state<number | null>(null);
   problem = $state("");
   hidden = $state(false);
 
-  constructor(target: Request) {
-    this.target = target;
+  constructor(target: Request, rest: Update[] = []) {
+    this.steps = [target, ...rest];
+  }
+
+  get target() {
+    return this.steps[this.index]!;
   }
 
   get verb() {
@@ -67,7 +77,10 @@ export class Operation {
     const target = this.target;
     if (target.kind === "clean") return cleanupRequest(target)?.path;
     if ("pid" in target) return target.program + " (PID " + target.pid + ")";
-    if ("tool" in target) return target.tool + " " + target.version;
+    if ("tool" in target) {
+      const prefix = this.steps.length > 1 ? (this.index + 1) + " of " + this.steps.length + " · " : "";
+      return prefix + target.tool + " " + target.version;
+    }
     if ("model" in target) return target.model;
     if ("setting" in target) return target.setting.agent + " · " + target.setting.part.name;
     return target.kind === "pause" || target.kind === "resume" ? "Remote worker" : "Reservation";
@@ -112,15 +125,62 @@ export function submit(target: Request, amounts?: { minutes: number; ram?: numbe
   const task = new Operation(target);
   actions.tasks = actions.tasks.filter((old) => old.target.machine !== target.machine || !!old.problem);
   actions.tasks.push(task);
-  void task.request.send(payload, 500, true).then(() => {
+  void execute(task, payload);
+  return task;
+}
+
+async function execute(task: Operation, payload: object) {
+  const machine = task.target.machine;
+  task.queued = false;
+  for (const [index, target] of task.steps.entries()) {
     if (!actions.tasks.includes(task)) return;
-    const reply = task.request.replies?.[target.machine];
+    task.index = index;
+    if (!enabled(machine)) {
+      task.problem = "Machine unavailable. Remaining updates were skipped.";
+      break;
+    }
+    await task.request.send(index === 0 ? payload : target, 500, true);
+    if (!actions.tasks.includes(task)) return;
+    const reply = task.request.replies?.[machine];
     if (reply?.value !== true) {
       task.problem = task.request.problem ?? reply?.error ?? "No confirmation received. Check the latest report before trying again.";
+      break;
     }
-    task.finished = hub.now;
+    task.confirmed++;
+  }
+  task.finished = hub.now;
+}
+
+export function updateTargets(machine: string, value: Inspection | null | undefined): Update[] {
+  if (!enabled(machine) || running(machine)) return [];
+  return tools.flatMap((tool) => {
+    const version = value?.tools?.[tool];
+    if (!version || !/^\d/.test(version) || !updatable(value).includes(tool)) return [];
+    const target: Update = { machine, kind: "update", tool, version };
+    return current(target) ? [] : [target];
   });
-  return task;
+}
+
+export function updateMany(groups: Update[][]) {
+  const names = new Set<string>();
+  const pending: Operation[] = [];
+  for (const [first, ...rest] of groups) {
+    if (!first || names.has(first.machine) || !enabled(first.machine) || running(first.machine)) return false;
+    names.add(first.machine);
+    if ([first, ...rest].some((target) => target.machine !== first.machine || current(target))) return false;
+    const task = new Operation(first, rest);
+    task.queued = true;
+    pending.push(task);
+  }
+  if (!pending.length) return false;
+  actions.tasks = actions.tasks.filter((old) => !names.has(old.target.machine) || !!old.problem);
+  actions.tasks.push(...pending);
+  const next = pending.values();
+  async function worker() {
+    for (const task of next) await execute(task, task.target);
+  }
+  for (let i = 0; i < Math.min(4, pending.length); i++) void worker();
+  return true;
 }
 
 export function forgetActions() {

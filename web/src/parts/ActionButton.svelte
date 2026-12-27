@@ -12,7 +12,7 @@
   title={busy && !task ? "Another action is running on " + target.machine : undefined}
   onclick={() => (actions.selected = { ...target })}
 >
-  {#if task?.finished === null}<span class="working">{task.verb}…</span>
+  {#if task?.finished === null}<span class="working">{task.queued ? "Queued" : task.verb}…</span>
   {:else if task}<span title="Waiting for the next report">Confirmed</span>
   {:else}
     {label}
