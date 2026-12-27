@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a machine from the dashboard with a ten-minute single-use setup command
+  for Linux or macOS. Confirm extra permissions on the new machine.
+- Update installed tools by machine or across the fleet, with per-machine progress.
+
 - Plot remaining quota, usage, hourly drain and TokenGauge forecasts in Usage.
   Navigate the dashboard with a quieter header and compare machine totals across views.
 - Browse installed agent files and compare settings side by side. Check cc-plans

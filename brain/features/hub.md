@@ -28,6 +28,31 @@ A token made with `skep hub add <name> --only-reports` suits a machine that othe
 control. It sends reports and its own setup. The hub refuses it the comparison with the
 baseline and all jobs, to send or to take. Its figures are only as honest as its owner.
 
+## Add a machine
+
+On **Machines**, choose **Add machine**, name the machine and select the system
+and access level. **Report only** can opt into package reporting. **Trusted** can
+opt into actions and, separately, permanent cleanup. The installer asks the local
+user to confirm each additional permission.
+
+The hub issues a random code valid for ten minutes. It stores a digest alongside
+the name and access level. A new code for that name replaces the previous one.
+Changing the hub password invalidates all invitations. Redeeming a code consumes
+it and creates the machine under the same lock. The installer passes the returned
+token to `skep join` on standard input. The first report appears on Machines
+before service installation finishes. Check the terminal for service status.
+
+Use the hub’s reachable HTTPS address. The command contains a temporary secret
+and runs a script from the hub. On plain HTTP the script and credentials can be
+intercepted. Run the command as the user who will run Skep. It uses an existing
+`~/.local/bin/skep` or verifies the release download against SHA256SUMS.
+Linux uses a systemd user unit and macOS uses a LaunchAgent on Apple silicon.
+Use the manual instructions for custom XDG directories. The installer keeps
+existing links, service files and configuration. Configure extra permissions
+manually when a config already exists. Releases through 0.6.0 support basic
+pairing only. If enrollment has succeeded but joining fails, the terminal shows
+where the private recovery token is saved.
+
 ## Page
 
 The page is a Svelte app, built into the binary. The bar at the top holds
@@ -79,6 +104,8 @@ hub did not confirm it, because the session may then still be open.
 | Request | Answer |
 |---|---|
 | `POST /api/inventory` | takes an inventory with a report-only token |
+| `POST /api/invite` | creates a setup code for a signed-in owner with the invite confirmation header |
+| `POST /api/enroll` | exchanges the single-use code for a machine token |
 | `POST /api/baseline` | sets the comparison baseline for a logged-in owner and returns the new comparison |
 | `POST /api/report` | takes a report, with the token of the machine |
 | `POST /api/login`, `POST /api/logout` | starts and ends a session |
@@ -141,6 +168,13 @@ update. The agent checks the tool name and installed version, then runs the
 tool’s own `--update` with a 150 second timeout. The page reads versions again
 after confirmation. Veil may restart the desktop shell. Running skep processes
 keep their previous version until restarted. Report-only machines cannot update.
+
+**Update machine** runs the eligible tools for one row. **Update all** groups
+the same actions by machine. The confirmation lists the exact installed versions
+and skips machines that cannot take actions. The page starts up to four queues
+per batch. Each queue sends one request at a time, checks availability before
+continuing and stops on failure. Switching views keeps progress visible. Closing
+the tab or logging out drops unsent requests. A running updater can still finish.
 
 For system packages the agent checks pacman,
 dpkg-query, rpm and Homebrew in order. The first installed one supplies the list.
