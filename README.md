@@ -106,7 +106,7 @@ The hub speaks plain HTTP, so keep it on a private network or put a proxy with T
 front. Add a machine that somebody else controls with `--only-reports`: its token can
 neither read about the others nor send them jobs.
 
-The theme selector beside search remembers System, Light, Dark, Dusk or Grove in this browser.
+The theme selector beside search remembers System, Light, Dark, Midnight, Dusk or Grove in this browser.
 
 ### Control a machine from the page
 
@@ -129,7 +129,7 @@ on each request. A report-only token cannot take actions.
   Selecting it changes only the comparison. Open a difference to apply one
   supported preference to another machine. Skills and secrets stay local.
 
-Review the machine and change before confirming. The next report shows the
+Review the machine and change before confirming. Watch progress in the row or at the bottom of the page, even after switching views. The next report shows the
 result, usually within ten seconds or about a minute for tools and setups.
 
 ### Keep skep running

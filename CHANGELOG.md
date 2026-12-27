@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Track action progress across pages and choose Midnight for a darker header and workspace.
+
 - Choose a theme in the top bar. Quotas explains missing TokenGauge readings
   even when a machine has reported its logins.
 - Permanently delete one ignored output folder or clean, merged worktree from

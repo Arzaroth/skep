@@ -8,7 +8,7 @@
 
 **When** 2026-12-27
 
-**What** Require both page actions and storage cleanup on the machine. Confirm one concrete folder from a measured group. Recheck it locally. Git cleans ignored output. Worktrunk removes a clean, integrated checkout and keeps its branch. The browser keeps the chosen theme locally and explains missing quota readings.
+**What** Require both page actions and storage cleanup on the machine. Confirm one concrete folder from a measured group. Recheck it locally. Git cleans ignored output. Worktrunk removes a clean, integrated checkout and keeps its branch. Track progress across views until the agent replies. The browser keeps the chosen theme locally and explains missing quota readings.
 
 **Why** A row can represent several folders or an entire project. A vanished upstream does not prove a merge. Existing grants for jobs or model changes should not grant deletion on upgrade.
 

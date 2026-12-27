@@ -50,7 +50,7 @@ Usage and Tools hold several pages, shown as tabs. Each view has its own address
 | `/agents` | the [agent setups](setups.md) of all machines. `/setups` opens it too |
 
 The theme control beside search follows the system by default. Light, Dark,
-Dusk and Grove override it for this browser. Quotas explains when TokenGauge
+Midnight, Dusk and Grove override it for this browser. Quotas explains when TokenGauge
 has no readings, even if Remuda already knows the accounts.
 
 Each machine has a colour and a sign, always shown with its name. The mark on a
@@ -90,6 +90,12 @@ hub did not confirm it, because the session may then still be open.
 | `GET /api/setups` | how every machine differs |
 
 ## Actions
+
+Confirming returns to the row. The page tracks one pending action per machine,
+shows the elapsed time and keeps a cleanup row visible until the answer arrives.
+Switching views keeps the request in progress. Logging out or reloading stops
+the browser tracking it. It does not cancel the action. A confirmation may
+arrive before the updated machine reading.
 
 [Storage cleanup](storage.md#clean-up-from-the-page) also requires the machine owner to enable deletion.
 
