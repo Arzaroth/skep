@@ -120,6 +120,14 @@ pub fn cleanup_is_limited_to_the_measured_output(tmp: std.r#test.TempDir) needs 
     write(tmp, "mounts", "1 0 0:1 / ${target.path}/disk rw - ext4 /dev/sda rw\n")?
     assert denied(sources, action)
     write(tmp, "mounts", "1 0 0:1 / / rw - ext4 /dev/sda rw\n")?
+    let mac = sources.clone()
+    mac.mac = .Some("${tmp.path()}/bin")
+    script(tmp, "bin/ps", "")?
+    script(tmp, "bin/mount", "echo '/dev/disk1 on / (apfs, local)'; echo '//host/share on ${target.path}/Shared files (smbfs, nodev)'")?
+    assert skep.machine.mount_points(mac)?[1] == "${target.path}/Shared files"
+    assert denied(mac, action)
+    script(tmp, "bin/mount", "echo '/dev/disk1 on / (apfs, local)'; echo 'unreadable'")?
+    assert denied(mac, action)
     process(tmp, 42, "S", 7)?
     queued(tmp, "[{\"pid\":42,\"started\":7,\"ram\":8,\"vram\":0,\"running\":false,\"folder\":\"${tmp.path()}/${app}\"}]")?
     assert denied(sources, action)
@@ -130,7 +138,8 @@ pub fn cleanup_is_limited_to_the_measured_output(tmp: std.r#test.TempDir) needs 
     assert std.sys.Fs.exists(target.path)?
     skep.actions.apply(sources, action)?
     assert !std.sys.Fs.exists(target.path)? && denied(sources, action)
-    let rest = skep.storage.last(sources)?
+    let rest = skep.storage.publish(sources, scanned)?
+    assert skep.storage.last(sources)?.places[0].targets.len() == 1
     assert rest.places.len() == 1 && rest.places[0].targets.len() == 1 && rest.places[0].size == scanned.places[0].size.minus(target.size)
     let other = rest.places[0].targets[0].clone()
     assert std.sys.Fs.exists(other.path)?
@@ -152,6 +161,10 @@ pub fn cleanup_checks_a_worktree_again(tmp: std.r#test.TempDir) needs { std.sys.
     git(tmp, tree, "commit -q --allow-empty -m topic")?
     git(tmp, app, "merge -q topic")?
     git(tmp, app, "update-ref refs/remotes/origin/main main")?
+    write(tmp, "config.toml", "[hub]\nallow_actions = true\n[storage]\nlook_in = ['~/repos/app']\nallow_cleanup = true\nat_least = '64K'\n")?
+    let outside = provide { WholeFiles } { skep.storage.read(sources)? }
+    assert outside.places.len() == 1 && outside.places[0].targets.is_empty()
+    write(tmp, "config.toml", "[hub]\nallow_actions = true\n[storage]\nallow_cleanup = true\nat_least = '64K'\n")?
     let scanned = provide { WholeFiles } { skep.storage.read(sources)? }
     assert scanned.places.len() == 1 && scanned.places[0].targets.len() == 1
     let target = scanned.places[0].targets[0].clone()

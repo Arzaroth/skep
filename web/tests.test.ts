@@ -790,3 +790,24 @@ test("the browser remembers only known themes and tolerates blocked storage", as
   assert.equal(root.dataset.theme, "Dusk");
   assert.equal(restoreTheme(), "System");
 });
+
+test("a cleanup dialog sends only the chosen folder and forgets it on close", async () => {
+  const { actions, cleanupRequest } = await import("./src/lib/actions.svelte.ts");
+  const targets = [
+    { path: "/app/web/node_modules", stamp: "first", size: 100 },
+    { path: "/app/docs/node_modules", stamp: "second", size: 200 },
+  ];
+  const request = { machine: "forge", kind: "clean" as const, what: "Node packages", targets };
+  actions.selected = { ...request };
+  assert.equal(cleanupRequest(actions.selected), null);
+  actions.selected.choice = targets[1]!.path;
+  assert.deepEqual(cleanupRequest(actions.selected), {
+    machine: "forge", kind: "clean", path: "/app/docs/node_modules", stamp: "second",
+  });
+  actions.selected = null;
+  actions.selected = { ...request };
+  assert.equal(cleanupRequest(actions.selected), null);
+  assert.equal(cleanupRequest({ ...request, choice: "/app" }), null);
+  assert.equal(cleanupRequest({ ...request, targets: targets.slice(0, 1) })?.stamp, "first");
+  actions.selected = null;
+});
