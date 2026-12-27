@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { registerHooks, stripTypeScriptTypes } from "node:module";
@@ -953,6 +953,8 @@ test("a setup command carries only the chosen local permissions and a one-time c
   assert.ok(report.startsWith("printf") && report.includes(origin) && report.includes("/setup.sh"));
   assert.match(setupCommand(origin, code, "mac", false, false, true, true), /mac trusted none$/);
   assert.match(setupCommand(origin, code, "mac", false, true, true, true), /mac trusted cleanup$/);
+  assert.equal(setupCommand("https://127.0.0.1", code, "linux", false, false, false, false), "");
+  assert.equal(setupCommand("https://[::1]", code, "linux", false, false, false, false), "");
   assert.equal(setupCommand("http://hub", code, "linux", false, false, false, false), "");
   assert.equal(setupCommand(origin + "';ls", code, "linux", false, false, false, false), "");
   assert.equal(setupCommand(origin, "wrong", "linux", false, false, false, false), "");
@@ -997,10 +999,13 @@ test("bulk updates run serially per machine, isolate failures and abandon queued
   next("/api/ask?id=f")(200, { machines: { forge: { value: true } } });
   await settled();
   assert.equal(other.index, 1);
-  const { actions } = await import("./src/lib/actions.svelte.ts");
+  const { actions, inspectedUpdates } = await import("./src/lib/actions.svelte.ts");
   actions.tasks = actions.tasks.filter((task) => task !== first);
   assert.equal(actions.updates.length, 2);
   assert.deepEqual(list("moor").map((tool) => tool.tool), ["Kiln", "TailGauge"]);
+  assert.equal(inspectedUpdates([...actions.updates], { forge: { error: "timeout", value: null } }), 2);
+  assert.equal(inspectedUpdates([...actions.updates], { moor: { error: null, value: stock } }), 1);
+  assert.deepEqual(actions.updates.map((item) => item.machine), ["forge"]);
   const late = next("/api/action");
   forgetActions();
   late(200, { id: "late" });
@@ -1039,6 +1044,12 @@ test("the setup command verifies the release, pairs privately and enables a user
       HOME: home, PATH: home + ":/usr/bin:/bin", CODE: code, TOKEN: token, CHECKSUM: sum, ANSWER: answer,
       ASSET: platform === "mac" ? "skep-macos-aarch64" : "skep-linux-x86_64",
     } });
+    const recovery = home + "/.local/state/skep/pending-token";
+    mkdirSync(home + "/.local/state/skep", { recursive: true });
+    writeFileSync(recovery, "keep");
+    assert.match(run("y", checksum).stderr, /pending-token already exists/);
+    assert.equal(readFileSync(recovery, "utf8"), "keep");
+    rmSync(recovery);
     assert.equal(run("fail", checksum).status, 18);
     assert.match(run("n", checksum).stderr, /Cancelled/);
     assert.match(run("y", "0".repeat(64)).stderr, /checksum mismatch/);
