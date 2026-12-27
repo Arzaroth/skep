@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { actions, enabled as canAct, running, updateTargets } from "../lib/actions.svelte.ts";
+  import { actions, enabled as canAct, inspectedUpdates, running, updateTargets } from "../lib/actions.svelte.ts";
   import ActionButton from "../parts/ActionButton.svelte";
   import { Asking, type Replies } from "../lib/asking.svelte.ts";
   import { count, stateOf } from "../lib/fleet.ts";
@@ -51,8 +51,7 @@
     requested = done.length;
     await check.send({ inspect: view });
     if (done.length && check.replies && !check.problem) {
-      actions.updates = actions.updates.filter((item) => !done.includes(item));
-      requested = 0;
+      requested = inspectedUpdates(done, check.replies);
     }
   }
 

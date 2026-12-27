@@ -1,4 +1,4 @@
-import { Asking } from "./asking.svelte.ts";
+import { Asking, type Replies } from "./asking.svelte.ts";
 import { availability, places } from "./fleet.ts";
 import { hub } from "./hub.svelte.ts";
 import { tools, updatable, type Inspection } from "./inspect.ts";
@@ -116,9 +116,20 @@ export function current(target: Request) {
   return actions.tasks.find((task) => !task.problem && task.matches(target));
 }
 
+const key = (update: Update) => JSON.stringify([update.machine, update.tool, update.version]);
+const confirmed = $derived(new Set(actions.updates.map(key)));
+
 export function confirmedUpdate(target: Request) {
-  return target.kind === "update" && actions.updates.some((done) =>
-    done.machine === target.machine && done.tool === target.tool && done.version === target.version);
+  return target.kind === "update" && confirmed.has(key(target));
+}
+
+export function inspectedUpdates(requested: Update[], replies: Replies<Inspection>) {
+  const completed = new Set(requested.filter(({ machine, tool }) => {
+    const reply = replies[machine];
+    return !reply?.error && !!reply?.value?.tools?.[tool];
+  }));
+  actions.updates = actions.updates.filter((update) => !completed.has(update));
+  return requested.length - completed.size;
 }
 
 export function submit(target: Request, amounts?: { minutes: number; ram?: number; vram?: number; cpus?: number }) {
