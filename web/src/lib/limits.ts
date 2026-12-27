@@ -29,7 +29,7 @@ export type View = "left" | "used" | "drain";
 
 export function seconds(value: string) {
   const match = value.trim().match(/^(?:in )?((?:\d+[wdhms]\s*)+)$/);
-  if (!match) return 0;
+  if (!match) return null;
   const scale: Record<string, number> = { w: 604800, d: 86400, h: 3600, m: 60, s: 1 };
   return [...match[1]!.matchAll(/(\d+)([wdhms])/g)].reduce((sum, [, n, unit]) => sum + Number(n) * scale[unit!]!, 0);
 }
@@ -45,9 +45,9 @@ function remaining(duration: number) {
 export function outlook(window: QuotaWindow, age: number, stale: boolean) {
   const elapsed = Math.max(0, age);
   const reset = seconds(window.reset ?? "");
-  if (stale || elapsed > SILENT_AFTER || (reset && elapsed >= reset)) return null;
+  if (stale || elapsed > SILENT_AFTER || (reset !== null && elapsed >= reset)) return null;
   const next = forecast(window);
-  const future = projection(window);
+  const future = projection(window, reset);
   if (next.isOut && (window.fraction ?? 0) < 1) {
     next.text = future && future.after > elapsed ? "Runs out in " + remaining(future.after - elapsed) + " at this pace" : "";
   }
@@ -55,11 +55,10 @@ export function outlook(window: QuotaWindow, age: number, stale: boolean) {
     projected: !!future && future.after > elapsed };
 }
 
-export function projection(window: QuotaWindow) {
-  const reset = seconds(window.reset ?? "");
+export function projection(window: QuotaWindow, reset = seconds(window.reset ?? "")) {
   if (!reset || window.fraction === null || window.fraction >= 1) return null;
   const empty = seconds(/· empty in ([\dwdhms ]+)$/m.exec(window.tooltip ?? "")?.[1] ?? "");
-  if (empty > 0 && empty <= reset) return { after: empty, used: 1, reset };
+  if (empty && empty <= reset) return { after: empty, used: 1, reset };
   const end = /· ends ~(\d+)%$/m.exec(window.tooltip ?? "");
   if (!end) return null;
   const used = Math.min(1, Number(end[1]) / 100);
