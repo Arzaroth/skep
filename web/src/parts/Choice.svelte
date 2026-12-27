@@ -9,7 +9,7 @@
 
 <div class="choice" role="group" aria-label={label}>
   {#each options as [key, text, count] (key)}
-    <button aria-pressed={key === value} onclick={() => (value = key)}>
+    <button type="button" aria-pressed={key === value} onclick={() => (value = key)}>
       {text}{#if count !== undefined}<small>{count}</small>{/if}
     </button>
   {/each}

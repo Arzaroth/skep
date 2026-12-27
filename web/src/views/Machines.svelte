@@ -4,6 +4,7 @@
   import { hub } from "../lib/hub.svelte.ts";
   import { machinePath } from "../lib/route.ts";
   import type { State } from "../lib/types.ts";
+  import AddMachine from "../parts/AddMachine.svelte";
   import Ago from "../parts/Ago.svelte";
   import Badge from "../parts/Badge.svelte";
   import Comb from "../parts/Comb.svelte";
@@ -27,21 +28,17 @@
   const columns = $derived(Math.ceil(most / hub.cell / rows));
 </script>
 
-{#if machines.length === 0}
-  <Head title="No machine is linked yet" />
-  <ol class="steps">
-    <li>Here, run <code>skep hub add &lt;name></code> to get a token.</li>
-    <li>On that machine, run <code>skep join {location.origin}</code> and give it the token.</li>
-    <li>Then keep <code>skep agent</code> running there.</li>
-  </ol>
-{:else}
-  <Head title="Machines">
+<Head title={machines.length ? "Machines" : "No machine is linked yet"}>
+    <AddMachine />
     {#snippet says()}
       {#if counted.length}<b>{size(free)}</b> of RAM free for jobs{#if running + waiting}, <b>{running}</b> running, <b>{waiting}</b> waiting{/if}.{/if}
       {#if counted.length < machines.length}<strong class="error">{counted.length} of {machines.length} machines could be read.</strong>{/if}
     {/snippet}
-  </Head>
+</Head>
 
+{#if machines.length === 0}
+  <p class="none">Add a machine to get a setup command for Linux or macOS.</p>
+{:else}
   <div class="home">
     <section class="fleet">
       <table class="machines">
