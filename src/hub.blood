@@ -178,6 +178,11 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
             let .Some(key) = skep.auth.reporter_key(hub.folder, token(ask))? else { return refused(403, "a report-only token is required") }
             return hub.asked.inventory(key, mut c)?
         },
+        "POST /api/enroll" => {
+            let code = c.text(64)?
+            let .Some(token) = skep.auth.redeem(hub.folder, code)? else { return refused(403, "invalid or expired setup code") }
+            return skep.listen.Answer { status: 200, kind: "text/plain", body: std.bytes.Bytes.into_vec(bytes_of(token)) }
+        },
         "POST /api/report" => return hub.take_report(ask, mut c)?,
         "POST /api/login" => return hub.log_in(mut c)?,
         "POST /api/setup" => return hub.take_setup(ask, mut c)?,
@@ -197,6 +202,15 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
             answer
         },
         "GET /api/state" => json(200, hub.state(now)?),
+        "POST /api/invite" => {
+            if ask.header("x-skep-action") != .Some("invite") { return refused(403, "confirm the invitation from the page") }
+            let request = std.json.decode<Invite>(c.text(MOST_LOGIN)?) catch { _ => return refused(400, "choose a machine name and access level") }
+            let invitation = skep.auth.invite(hub.folder, request.name, request.only_reports) catch {
+                skep.run.Refused { why } => return refused(400, why),
+                error => fail error,
+            }
+            json(200, invitation)
+        },
         "POST /api/action" => hub.act(ask, mut c)?,
         "POST /api/ask" => hub.ask_all(mut c)?,
         "GET /api/ask" => hub.asked.so_far(ask.field("id") ?? ""),
@@ -332,6 +346,9 @@ fn Hub.take_report(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection
 
 @derive(std.Json)
 struct Password { password: str = "" }
+
+@derive(std.Json)
+struct Invite { name: str, only_reports: bool }
 
 fn Hub.log_in(hub: Hub, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, skep.enter.LibcThreads } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
     let text = c.text(MOST_LOGIN)?
