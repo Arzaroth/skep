@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { actions, enabled as canAct } from "../lib/actions.svelte.ts";
+  import { actions, enabled as canAct, inspectedUpdates, running, updateTargets } from "../lib/actions.svelte.ts";
   import ActionButton from "../parts/ActionButton.svelte";
   import { Asking, type Replies } from "../lib/asking.svelte.ts";
   import { count, stateOf } from "../lib/fleet.ts";
@@ -11,6 +11,7 @@
   import Head from "../parts/Head.svelte";
   import Name from "../parts/Name.svelte";
   import Packages from "../parts/Packages.svelte";
+  import UpdateTools from "../parts/UpdateTools.svelte";
   import Unread from "../parts/Unread.svelte";
 
   let { machines, view }: { machines: Machine[]; view: "router" | "maintenance" } = $props();
@@ -32,29 +33,31 @@
     const value = reply?.value;
     const error = state === "silent" ? "Silent" : state === "new" ? "No report yet" :
       reply?.error ?? (value ? "" : check.isAsking ? "Reading…" : "No reply");
-    return { name, value: error ? null : value, error, accounts: machine.report?.tools?.Remuda };
+    const updates = updateTargets(name, error ? null : value);
+    return { name, value: error ? null : value, updates, error, accounts: machine.report?.tools?.Remuda };
   }));
+  const groups = $derived(rows.flatMap(({ updates }) => updates.length ? [updates] : []));
   const read = $derived(rows.flatMap(({ value }) => value ? [value] : []));
   const installed = $derived(read.filter((one) => one.installed));
   const up = $derived(installed.filter((one) => one.service === "ok").length);
   const enabled = $derived(installed.filter((one) => one.proxy?.enabled));
   const versions = $derived(tools.filter((tool) => new Set(read.map((one) => one.tools?.[tool]).filter((v) => v && /^\d/.test(v))).size > 1));
 
-  function refresh() {
+  let requested = $state(0);
+  async function refresh() {
     started = hub.now;
     before = replies;
-    void check.send({ inspect: view });
+    const done = router ? [] : [...actions.updates];
+    requested = done.length;
+    await check.send({ inspect: view });
+    if (done.length && check.replies && !check.problem) {
+      requested = inspectedUpdates(done, check.replies);
+    }
   }
 
-  const checked = new WeakSet(actions.tasks.filter((task) => task.finished !== null));
   $effect(() => {
-    if (router || check.isAsking) return;
-    const updated = actions.tasks.filter((task) =>
-      task.target.kind === "update" && task.finished !== null && !task.problem && !checked.has(task));
-    if (updated.length) {
-      for (const task of updated) checked.add(task);
-      untrack(refresh);
-    }
+    if (router || check.isAsking || actions.updates.length <= requested) return;
+    if (!actions.tasks.some((task) => task.target.kind === "update" && task.finished === null)) untrack(refresh);
   });
 
   onMount(() => {
@@ -79,7 +82,10 @@
   <Unread isLinked={false} />
 {:else}
   <section>
-    <div class="over"><h2>{router ? "Proxy settings" : "Installed versions"}</h2></div>
+    <div class="over">
+      <h2>{router ? "Proxy settings" : "Installed versions"}</h2>
+      {#if !router}<UpdateTools {groups} fleet excluded={rows.length - groups.length} disabled={check.isAsking} />{/if}
+    </div>
     <div class="scroll">
       <table class="rows checks">
         <thead><tr>
@@ -87,16 +93,17 @@
           {#each router ? ["Remuda service", "Proxy", "Port", "Access"] : tools as label}
             <th>{label}</th>
           {/each}
+          {#if !router}<th class="number">Updates</th>{/if}
         </tr></thead>
         <tbody>
-          {#each rows as { name, value, error } (name)}
+          {#each rows as { name, value, error, updates } (name)}
             <tr>
               <td>
                 <Name {name} />
                 {#if validTime(value?.reported_at)}<small>Reported <Ago at={value.reported_at} /></small>{/if}
               </td>
               {#if !value || (router && !value.installed)}
-                <td colspan={router ? 4 : tools.length} class="wide none">{error || "Remuda is not installed"}</td>
+                <td colspan={router ? 4 : tools.length + 1} class="wide none">{error || "Remuda is not installed"}</td>
               {:else if router}
                 <td data-label="Remuda service"><span class="dot {value.service === 'ok' ? 'good' : 'absent'}">{value.service === "ok" ? "up" : (value.service ?? "unknown")}</span></td>
                 <td data-label="Proxy">{value.proxy?.enabled ? "Enabled" : "Off"}</td>
@@ -112,6 +119,14 @@
                     {:else}{version}{/if}
                   </td>
                 {/each}
+                <td class="number update">
+                  {const task = $derived(running(name))}
+                  {#if task?.target.kind === "update"}
+                    <span class="working">{task.queued ? "Queued" : (task.index + 1) + " of " + task.steps.length}</span>
+                  {:else if updatable(value).length && canAct(name)}
+                    <UpdateTools groups={updates.length ? [updates] : []} disabled={check.isAsking} />
+                  {:else}<span class="none">Read only</span>{/if}
+                </td>
               {/if}
             </tr>
           {/each}
@@ -156,6 +171,8 @@
 {/if}
 
 <style>
+  .update { white-space: nowrap; }
+  @media (width < 48rem) { .update { grid-column: 1 / -1; text-align: left; } }
   .upgrade :global(button) { display: inline-flex; gap: .55rem; align-items: center; padding: .3rem .5rem; margin-inline: -.5rem; background: transparent; font-variant-numeric: tabular-nums; }
   .upgrade :global(button:enabled:hover) { background: var(--raised); }
   .upgrade :global(svg) { color: var(--honey-ink); }

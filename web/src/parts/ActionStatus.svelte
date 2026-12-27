@@ -25,7 +25,7 @@
         <div>
           <strong>{task.target.machine}</strong>
           {#if task.finished === null}
-            <span class="working">{task.verb}…</span>
+            <span class="working">{task.queued ? "Queued" : task.verb}…</span>
             <span class="none" aria-hidden="true">{Math.max(0, Math.floor(hub.now - task.started))}s</span>
           {:else if task.problem}
             <span class="error">Not confirmed</span>
@@ -33,7 +33,10 @@
             <span class="good">{task.target.kind === "clean" ? "Folder deleted" : "Action confirmed"}</span>
           {/if}
           <div class="subject">{task.subject}</div>
-          {#if task.problem}<p role="alert">{task.problem}</p>{/if}
+          {#if task.problem}
+            <p role="alert">{task.problem}</p>
+            {#if task.steps.length > 1}<p>{task.confirmed} confirmed · {task.steps.length - task.attempted} skipped</p>{/if}
+          {/if}
         </div>
         {#if task.finished !== null}<button onclick={() => dismiss(task)}>Dismiss</button>{/if}
       </div>

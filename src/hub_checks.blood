@@ -85,6 +85,7 @@ pub fn only_who_is_known_is_answered(tmp: std.r#test.TempDir) needs { std.sys.Ho
             let answer = call(port, "GET /${view}")
             assert answer.status == "200" && answer.body == page.body
         }
+        assert call(port, "GET /setup.sh").body.contains("setup_agent")
         let used = "${page.body}${call(port, "GET /app.js").body}${call(port, "GET /app.css").body}"
         for (path, kind) in [("/app.js", "text/javascript"), ("/app.css", "text/css"), ("/icon.svg", "image/svg+xml"), ("/red-hat-text.woff2", "font/woff2")] {
             let file = call(port, "GET ${path}")
@@ -92,6 +93,27 @@ pub fn only_who_is_known_is_answered(tmp: std.r#test.TempDir) needs { std.sys.Ho
         }
         let cookie = logged_in(port)
         assert call(port, "GET /api/state", cookie).body.contains("\"machines\":[{\"name\":\"leaf\",\"seen\":null,")
+        let invite = "POST /api/invite"
+        let enroll = "POST /api/enroll"
+        let owner = "${cookie}X-Skep-Action: invite\r\n"
+        let body = "{\"name\":\"brook\",\"only_reports\":true}"
+        assert call(port, invite, "", body).status == "401"
+        assert call(port, invite, cookie, body).status == "403"
+        assert call(port, invite, owner, "{}").status == "400"
+        assert call(port, invite, owner, "{\"name\":\"..\",\"only_reports\":true}").status == "400"
+        let first = call(port, invite, owner, body)
+        assert first.status == "200"
+        let second = call(port, invite, owner, body)
+        let code = std.text.split(second.body, "\"")[3]
+        assert call(port, enroll, "", "wrong").status == "403"
+        assert call(port, enroll, "", std.text.split(first.body, "\"")[3]).status == "403"
+        assert call(port, "POST /api/report", bearer(code), "{}").status == "401"
+        let joined = call(port, enroll, "", code)
+        assert joined.status == "200" && joined.body.len == 64 && joined.body != code
+        assert call(port, enroll, "", code).status == "403"
+        assert call(port, invite, owner, body).status == "400"
+        assert call(port, "POST /api/report", bearer(joined.body), "{}").status == "200"
+        assert call(port, "GET /api/setup", bearer(joined.body)).status == "403"
         assert call(port, "POST /api/logout", cookie).head.contains("Max-Age=0") && call(port, "GET /api/state", cookie).status == "401"
         for _ in 0..5 { let _ = call(port, "POST /api/login", "", "{}") }
         let paused = call(port, "POST /api/login", "", "{\"password\":\"${OWNER}\"}")
@@ -297,7 +319,26 @@ pub fn a_hub_knows_its_owner_and_its_machines(tmp: std.r#test.TempDir) needs { s
     write(tmp, "file", "")?
     for what in ["add", "machines", "login"] { assert told(skep.Sources { state: .Some("${tmp.path()}/file"), ..sources.clone() }, what, "tower").contains("/file") }
     assert told(skep.Sources { state: .None, ..sources.clone() }, "", "").contains("XDG_STATE_HOME")
+    let expired = skep.auth.invite(folder, "unused", true)?
+    let saved = text_of(tmp, "state/skep/hub/secrets.json")
+    write(tmp, "state/skep/hub/secrets.json", std.text.replace(saved, "${expired.until}", "${skep.settings.now()}"))?
+    assert skep.auth.redeem(folder, expired.code)? is .None
+    let cancelled = skep.auth.invite(folder, "unused", true)?
+    skep.auth.set_password(folder, OWNER)?
+    assert skep.auth.redeem(folder, cancelled.code)? is .None
+    let once = skep.auth.invite(folder, "race", false)?
+    scope {
+        let other = fork { skep.auth.redeem(folder, once.code) ?? .None }
+        let first = skep.auth.redeem(folder, once.code) ?? .None
+        let second = std.tasks.Task.join_ok(move other)
+        assert (first is .Some(_)) != (second is .Some(_))
+    }
+    assert !skep.auth.only_reports(folder, "race")?
+    skep.auth.remove_machine(folder, "race")?
+    let pending = skep.auth.invite(folder, "tower", false)?
+    assert !(std.sys.Fs.read_text("${folder}/secrets.json") ?? pending.code).contains(pending.code)
     let token = skep.auth.add_machine(folder, "tower", true)?
+    assert skep.auth.redeem(folder, pending.code)? is .None
     assert token.len == 64 && skep.auth.machine(folder, token)? == .Some("tower") && skep.auth.machine(folder, "")? == .None && skep.auth.only_reports(folder, "tower")?
     assert told(sources, "add", "tower") == "tower is already known, remove it first"
     for name in ["", "a b", "../a", "\u{e9}", "a".repeat(65)] { assert told(sources, "add", name).contains("is not a name") }

@@ -6,6 +6,12 @@ const LONGEST_PAUSE: u64 = 300;
 const SHORTEST_PASSWORD: u64 = 12;
 const SECOND: u64 = 1000000000;
 
+@derive(std.Json)
+struct Pending { key: str, only_reports: bool, until: u64 }
+
+@derive(std.Json)
+pub struct Invitation { code: str, until: u64 }
+
 /// What the hub knows its machines and its owner by. Only hashes are kept.
 @derive(std.Json)
 struct Secrets {
@@ -13,6 +19,7 @@ struct Secrets {
     machines: std.Map<str, str> = std.Map.new(),
     only_report: std.Vec<str> = std.Vec.new(),
     sessions: std.Map<str, u64> = std.Map.new(),
+    @std.Json(omit_empty) invitations: std.Map<str, Pending> = std.Map.new(),
 }
 
 /// The wrong tries since the last login, and when the next one is open again.
@@ -38,20 +45,26 @@ pub fn set_password(folder: str, password: str) needs { std.sys.Fs, std.sys.Rand
     change<()>(folder, { mut secrets =>
         secrets.password = made.clone()
         secrets.sessions = std.Map.new()
+        secrets.invitations = std.Map.new()
     })?
 }
 
 pub fn has_password(folder: str) -> bool needs { std.sys.Fs } fails { skep.store.BadFile } { read(folder)?.password is .Some(_) }
 
-pub fn add_machine(folder: str, name: str, only_reports: bool) -> str needs { std.sys.Fs, std.sys.Random, skep.enter.LibcThreads } fails { skep.store.BadFile, skep.run.Refused } {
+fn check_name(name: str) fails { skep.run.Refused } {
     let is_fine = name != "" && name.len <= 64
     for letter in name.chars() {
         if !((letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z') || (letter >= '0' && letter <= '9') || letter == '-' || letter == '_' || letter == '.') { is_fine = false }
     }
     if !is_fine { fail refused("`${name}` is not a name, use letters, digits, `-`, `_` and `.`") }
+}
+
+pub fn add_machine(folder: str, name: str, only_reports: bool) -> str needs { std.sys.Fs, std.sys.Random, skep.enter.LibcThreads } fails { skep.store.BadFile, skep.run.Refused } {
+    check_name(name)?
     let token = random(32)?
     let is_new = change<bool>(folder, { mut secrets =>
         if secrets.machines.contains(name) { false } else {
+            let _ = secrets.invitations.remove(name)
             secrets.machines.insert(name.clone(), digest(token))
             if only_reports { secrets.only_report.push(name.clone()) }
             true
@@ -59,6 +72,48 @@ pub fn add_machine(folder: str, name: str, only_reports: bool) -> str needs { st
     })?
     if !is_new { fail refused("${name} is already known, remove it first") }
     token
+}
+
+pub fn invite(folder: str, name: str, only_reports: bool) -> Invitation needs { std.sys.Fs, std.sys.Random, std.sys.Clock, skep.enter.LibcThreads } fails { skep.store.BadFile, skep.run.Refused } {
+    check_name(name)?
+    if name == "." || name == ".." { fail refused("choose a machine name") }
+    let code = random(32)?
+    let now = skep.settings.now()
+    let until = now + 600
+    let issued = change<bool>(folder, { mut secrets =>
+        for old in secrets.invitations.keys() {
+            if secrets.invitations.lookup(old) is .Some(entry) {
+                if entry.until <= now { let _ = secrets.invitations.remove(old) }
+            }
+        }
+        if secrets.machines.contains(name) { false } else {
+            secrets.invitations.insert(name.clone(), Pending { key: digest(code), only_reports, until })
+            true
+        }
+    })?
+    if !issued { fail refused("this machine is already registered") }
+    Invitation { code, until }
+}
+
+pub fn redeem(folder: str, code: str) -> Option<str> needs { std.sys.Fs, std.sys.Random, std.sys.Clock, skep.enter.LibcThreads } fails { skep.store.BadFile, skep.run.Refused } {
+    if code.len != 64 { return .None }
+    let key = digest(code)
+    let pending = read(folder)?.invitations
+    let name = ""
+    for machine in pending.keys() {
+        if pending.lookup(machine) is .Some(entry) { if entry.key == key { name = machine.clone(); break } }
+    }
+    if name == "" { return .None }
+    let token = random(32)?
+    let added = change<bool>(folder, { mut secrets =>
+        let .Some(entry) = secrets.invitations.lookup(name) else { return false }
+        if entry.key != key || entry.until <= skep.settings.now() || secrets.machines.contains(name) { return false }
+        let _ = secrets.invitations.remove(name)
+        secrets.machines.insert(name.clone(), digest(token))
+        if entry.only_reports { secrets.only_report.push(name.clone()) }
+        true
+    })?
+    if added { .Some(token) } else { .None }
 }
 
 pub fn remove_machine(folder: str, name: str) needs { std.sys.Fs, skep.enter.LibcThreads } fails { skep.store.BadFile, skep.run.Refused } {

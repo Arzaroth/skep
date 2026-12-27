@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { globSync, readFileSync } from "node:fs";
+import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import { registerHooks, stripTypeScriptTypes } from "node:module";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -941,4 +943,121 @@ test("update controls need an explicit per-tool list and a live reply", async ()
   assert.deepEqual(updatable(reply), []);
   assert.deepEqual(updatable({ ...reply, updatable: ["Veil"] }), ["Veil"]);
   assert.deepEqual(updatable({ ...reply, updatable: ["Veil"], reported_at: 12 }), []);
+});
+
+test("a setup command carries only the chosen local permissions and a one-time code", async () => {
+  const { setupCommand } = await import("./src/lib/setup.ts");
+  const code = "a".repeat(64), origin = "https://hub.example.org:7077";
+  const report = setupCommand(origin, code, "linux", true, true, true, true);
+  assert.match(report, /linux report packages$/);
+  assert.ok(report.startsWith("printf") && report.includes(origin) && report.includes("/setup.sh"));
+  assert.match(setupCommand(origin, code, "mac", false, false, true, true), /mac trusted none$/);
+  assert.match(setupCommand(origin, code, "mac", false, true, true, true), /mac trusted cleanup$/);
+  assert.equal(setupCommand("https://127.0.0.1", code, "linux", false, false, false, false), "");
+  assert.equal(setupCommand("https://[::1]", code, "linux", false, false, false, false), "");
+  assert.equal(setupCommand("http://hub", code, "linux", false, false, false, false), "");
+  assert.equal(setupCommand(origin + "';ls", code, "linux", false, false, false, false), "");
+  assert.equal(setupCommand(origin, "wrong", "linux", false, false, false, false), "");
+});
+
+test("bulk updates run serially per machine, isolate failures and abandon queued work on logout", async () => {
+  const { hub, next } = await open();
+  const { running, updateTargets, updateMany, forgetActions, submit } = await import("./src/lib/actions.svelte.ts");
+  hub.now = 100;
+  hub.lost = null;
+  hub.state = { now: 100, attention: [], machines: ["moor", "forge", "vale", "pine", "loft", "bay"].map((name) =>
+    machine(name, { controls: name !== "bay" }, 99)) };
+  const stock = { tools: { skep: "1.1", TailGauge: "1.2", Veil: "Not installed", Extra: "3.4", Kiln: "1.3" },
+    updatable: ["skep", "TailGauge", "Veil", "Extra", "Kiln"] };
+  const list = (name: string) => updateTargets(name, stock);
+  assert.deepEqual(list("bay"), []);
+  assert.deepEqual(updateTargets("moor", { ...stock, reported_at: 20 }), []);
+  assert.deepEqual(list("moor").map((tool) => tool.tool), ["skep", "Kiln", "TailGauge"]);
+  const groups = ["moor", "forge", "vale", "pine", "loft"].map(list);
+  assert.ok(updateMany(groups));
+  assert.equal(updateMany(groups), false);
+  assert.equal(submit({ machine: "loft", kind: "pause" }), undefined);
+  assert.equal(running("loft")?.queued, true);
+  const first = running("moor")!;
+  const other = running("forge")!;
+  for (const id of ["m", "f", "v", "p"]) next("/api/action")(200, { id });
+  await settled();
+  assert.throws(() => next("/api/action"));
+  next("/api/ask?id=m")(200, { machines: { moor: { value: true } } });
+  await settled();
+  assert.equal(first.subject, "2 of 3 · Kiln 1.3");
+  next("/api/action")(409, { error: "Version changed" });
+  await settled();
+  assert.equal(first.problem, "Version changed");
+  assert.equal(first.confirmed, 1);
+  assert.equal(first.attempted, 2);
+  assert.deepEqual(list("moor").map((tool) => tool.tool), ["Kiln", "TailGauge"]);
+  assert.equal(submit(groups[0]![0]!), undefined);
+  assert.equal(running("moor"), undefined);
+  assert.equal(running("loft")?.queued, false);
+  next("/api/action")(200, { id: "l" });
+  next("/api/ask?id=f")(200, { machines: { forge: { value: true } } });
+  await settled();
+  assert.equal(other.index, 1);
+  const { actions, inspectedUpdates } = await import("./src/lib/actions.svelte.ts");
+  actions.tasks = actions.tasks.filter((task) => task !== first);
+  assert.equal(actions.updates.length, 2);
+  assert.deepEqual(list("moor").map((tool) => tool.tool), ["Kiln", "TailGauge"]);
+  assert.equal(inspectedUpdates([...actions.updates], { forge: { error: "timeout", value: null } }), 2);
+  assert.equal(inspectedUpdates([...actions.updates], { moor: { error: null, value: stock } }), 1);
+  assert.deepEqual(actions.updates.map((item) => item.machine), ["forge"]);
+  const late = next("/api/action");
+  forgetActions();
+  late(200, { id: "late" });
+  await settled();
+  assert.throws(() => next("/api/ask?id=late"));
+  assert.throws(() => next("/api/action"));
+  hub.state = null;
+});
+
+test("the setup command verifies the release, pairs privately and enables a user service", async (t) => {
+  const { setupCommand } = await import("./src/lib/setup.ts");
+  const script = readFileSync(new URL("./public/setup.sh", import.meta.url), "utf8");
+  for (const platform of ["linux", "mac"] as const) {
+    const home = mkdtempSync(tmpdir() + "/test-install-");
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const stub = (name: string, text: string) => writeFileSync(home + "/" + name, "#!/bin/bash\nset -eu\n" + text, { mode: 0o700 });
+    stub("uname", platform === "mac" ? 'if [[ $1 == -m ]]; then echo arm64; else echo Darwin; fi' :
+      'if [[ $1 == -m ]]; then echo x86_64; else echo Linux; fi');
+    for (const tool of ["systemctl", "launchctl", "plutil"]) {
+      stub(tool, 'echo "$*" >> "$HOME/services"\nif [[ $1 == -create ]]; then touch "$3"; fi');
+    }
+    stub("release", 'if [[ $1 == --version ]]; then echo "skep 1.0.0"; else [[ $1 == join && $2 == https://hub && $(cat) == "$TOKEN" ]]; fi');
+    stub("curl", [
+      'case "$*" in',
+      '*setup.sh) cat "$HOME/installer"; if [[ $ANSWER == fail ]]; then exit 18; fi ;;',
+      '*SHA256SUMS*) echo "$CHECKSUM  $ASSET" > "$6" ;;',
+      '*download/skep-*) [[ $4 == */"$ASSET" ]] && cp "$HOME/release" "$6" ;;',
+      '*api/enroll) [[ $(cat) == "$CODE" ]] && echo "$TOKEN" ;;',
+      '*) exit 1 ;; esac',
+    ].join("\n"));
+    writeFileSync(home + "/installer", script.replace("read -r answer </dev/tty", 'answer="$ANSWER"').replace(">/dev/tty", ">/dev/null"));
+    const code = "c".repeat(64), token = "b".repeat(64);
+    const command = setupCommand("https://hub", code, platform, platform === "mac", true, true, true);
+    const checksum = (await import("node:crypto")).createHash("sha256").update(readFileSync(home + "/release")).digest("hex");
+    const run = (answer: string, sum: string) => spawnSync("bash", ["-c", command], { encoding: "utf8", env: {
+      HOME: home, PATH: home + ":/usr/bin:/bin", CODE: code, TOKEN: token, CHECKSUM: sum, ANSWER: answer,
+      ASSET: platform === "mac" ? "skep-macos-aarch64" : "skep-linux-x86_64",
+    } });
+    const recovery = home + "/.local/state/skep/pending-token";
+    mkdirSync(home + "/.local/state/skep", { recursive: true });
+    writeFileSync(recovery, "keep");
+    assert.match(run("y", checksum).stderr, /pending-token already exists/);
+    assert.equal(readFileSync(recovery, "utf8"), "keep");
+    rmSync(recovery);
+    assert.equal(run("fail", checksum).status, 18);
+    assert.match(run("n", checksum).stderr, /Cancelled/);
+    assert.match(run("y", "0".repeat(64)).stderr, /checksum mismatch/);
+    const result = run("y", checksum);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(!result.stdout.includes(token));
+    assert.match(readFileSync(home + "/.config/skep/config.toml", "utf8"), platform === "mac" ? /share_packages = true/ : /allow_cleanup = true/);
+    assert.match(readFileSync(home + "/services", "utf8"), platform === "mac" ? /bootstrap gui/ : /enable --now skep-agent/);
+    assert.match(run("y", checksum).stderr, /already exists/);
+  }
 });

@@ -5,6 +5,7 @@ pub struct File { kind: str, bytes: std.Vec<u8> }
 /// The file of the page at this path. Every view is the same document, which then shows its own part.
 pub fn at(path: str) -> Option<File> {
     match path {
+        "/setup.sh" => file("text/plain", installer()),
         "/app.js" => file("text/javascript", script()),
         "/app.css" => file("text/css", style()),
         "/icon.svg" => file("image/svg+xml", icon()),

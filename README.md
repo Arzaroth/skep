@@ -102,6 +102,17 @@ skep join http://10.0.0.2:7077         # on tower, asks for the token
 skep agent                             # reports every 10 seconds
 ```
 
+From a signed-in hub, **Machines → Add machine** creates a single-use command
+valid for ten minutes. Open the dashboard at an address the new machine can
+reach. Run the command on that machine as the intended user and confirm the
+permissions there. The command downloads a setup script from your hub, so use
+a trusted HTTPS endpoint. It installs a user service for Linux with systemd
+(x86_64 or aarch64) or macOS with Apple silicon. Keep the command private.
+
+**Report only** is the default. Choose **Trusted** to exchange jobs and optionally
+allow remote actions. [Setup details](brain/features/hub.md#add-a-machine) cover
+existing installations, package reporting and cleanup.
+
 The hub speaks plain HTTP, so keep it on a private network or put a proxy with TLS in
 front. Add a machine that somebody else controls with `--only-reports`: its token can
 neither read about the others nor send them jobs.
@@ -132,7 +143,9 @@ on each request. A report-only token cannot take actions.
 - **Tools → Versions**. Select an installed version of skep, Remuda, TokenGauge,
   Kiln, TailGauge or Veil to confirm an update on that machine. The tool runs
   its own updater. Updating Veil can restart the desktop shell. Restart running
-  skep services separately to use the new binary.
+  skep services separately to use the new binary. Choose **Update machine** for
+  one row or **Update all** for the fleet. Review the list and keep the tab open
+  while Skep runs the updaters.
 
 Review the machine and change before confirming. Watch progress in the row or at the bottom of the page, even after switching views. The next report shows the
 result, usually within ten seconds or about a minute for tools and setups.
