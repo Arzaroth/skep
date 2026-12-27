@@ -302,3 +302,94 @@ fn Reader.entry(reader: Reader, path: str, is_link: bool) -> std.Map<str, str> n
     }
     parts
 }
+
+@derive(std.Json)
+pub struct Change { baseline: str, agent: str, item: str, part: skep.drift.Part }
+
+pub fn Change.matches(change: Change, machine: str, compared: skep.drift.Compared) -> bool {
+    if compared.baseline != .Some(change.baseline.clone()) { return false }
+    let .Some(target) = compared.machines.get_view(machine) else { return false }
+    for diff in target.differences {
+        if diff.agent == change.agent && diff.item == change.item && diff.what == .Differs && diff.parts.contains(change.part) { return true }
+    }
+    false
+}
+
+fn no_change(why: str) -> skep.run.Refused { skep.run.Refused { why: why.clone() } }
+
+fn plain(text: str) -> bool {
+    if text.len == 0 || text.len > MOST_SHOWN { return false }
+    for i in 0..text.len {
+        let byte = std.text.byte(text, i)
+        if !std.text.is_ascii_alnum(byte) && byte != '.' && byte != '_' && byte != '-' && byte != '/' && byte != '+' && byte != ':' { return false }
+    }
+    true
+}
+
+fn Change.file(change: Change) -> str fails { skep.run.Refused } {
+    let name = change.part.name
+    if change.agent == "Codex" && change.item == "config.toml" && (name == "model" || name == "model_reasoning_effort" || name == "model_verbosity" || name == "personality") { return ".codex/config.toml" }
+    if change.agent == "Claude Code" && change.item == "settings.json" && (name == "model" || name == "effortLevel" || name == "language") { return ".claude/settings.json" }
+    if change.agent == "OpenCode" && change.item == "opencode.json" && (name == "model" || name == "small_model") { return ".config/opencode/opencode.json" }
+    fail no_change("this setting can only be compared")
+}
+
+fn with_value(before: std.json.Value, key: str, found: str, wanted: str) -> str fails { skep.run.Refused } {
+    let stale = no_change("the local setting changed, check the comparison again")
+    let .Object { keys, values } = before else { fail stale }
+    let next = std.json.object()
+    let seen = false
+    for i in 0..keys.len() {
+        if keys[i] == key {
+            if seen || values[i].as_str() != .Some(found.clone()) { fail stale }
+            seen = true
+            next.push(key.clone(), .Str { value: wanted.clone() })
+        } else { next.push(keys[i].clone(), values[i].clone()) }
+    }
+    if !seen { fail stale }
+    next.finish().encode()
+}
+
+fn Change.replace(change: Change, text: str) -> str fails { skep.run.Refused } {
+    let found = change.part.found ?? ""
+    let wanted = change.part.wanted ?? ""
+    if !plain(found) || !plain(wanted) || found == wanted { fail no_change("choose two visible model or preference values") }
+    let toml = change.item == "config.toml"
+    let .Some(before) = values(text, toml) else { fail no_change("cannot read these settings") }
+    let expected = with_value(before, change.part.name, found, wanted)?
+    for quote in ["\"", "'"] {
+        let needle = "${quote}${found}${quote}"
+        let at = 0u64
+        for _ in 0..32 {
+            if at >= text.len { break }
+            let start = std.text.find_from(text, needle, at) catch { _ => break }
+            at = start + needle.len
+            let changed = "${text[0..start]}${quote}${wanted}${quote}${text[at..text.len]}"
+            if values(changed, toml) is .Some(after) && after.encode() == expected { return changed }
+        }
+    }
+    fail no_change("cannot change just this setting without rewriting the file")
+}
+
+pub fn apply(sources: skep.Sources, change: Change) needs { std.sys.Fs } fails { skep.run.Refused } {
+    let .Some(home) = sources.home else { fail no_change("HOME is not set") }
+    let relative = change.file()?
+    let path = "${home}/${relative}"
+    let next = "${path}.skep-new"
+    try {
+        if std.sys.Fs.resolve(path)? != path { fail no_change("linked settings can only be compared") }
+        let text = std.sys.Fs.read_text(path)?
+        if text.len > MOST_TEXT { fail no_change("the settings file is too large") }
+        let changed = change.replace(text)?
+        let file = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(next), .CreateNew, 384u32)?
+        errdefer std.sys.Fs.remove(next) ?? ()
+        defer std.sys.Fs.close(move file) ?? ()
+        std.sys.Fs.write_all(file, changed)?
+        if std.sys.Fs.read_text(path)? != text { fail no_change("the settings changed during the update") }
+        std.sys.Fs.rename(next, path)?
+    } catch {
+        std.sys.IoError { .. } => fail no_change("could not save the selected setting"),
+        std.Malformed { .. } => fail no_change("the settings file is not text"),
+        _ => ?,
+    }
+}

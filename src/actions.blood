@@ -12,6 +12,7 @@ pub struct Action {
     pid: u32 = 0,
     started: Option<u64> = .None,
     model: str = "",
+    setting: Option<skep.setups.Change> = .None,
 }
 
 fn refused(why: str) -> skep.run.Refused { skep.run.Refused { why: why.clone() } }
@@ -26,6 +27,11 @@ pub fn apply(sources: skep.Sources, action: Action) needs { std.sys.Fs, std.sys.
             skep.store.update<bool, ()>(sources.state_folder()?, "paused", false, { mut paused => paused = action.kind == "pause" })?
         },
         "cancel" | "stop" => stop(sources, action)?,
+        "sync" => {
+            if !settings.share_setups { fail refused("setup sharing is off") }
+            let .Some(setting) = action.setting else { fail refused("choose a setting") }
+            skep.setups.apply(sources, setting)?
+        },
         "load" | "unload" => skep.readings.change_model(sources.kiln, action.kind, action.model)?,
         _ => fail refused("unknown action"),
     }
