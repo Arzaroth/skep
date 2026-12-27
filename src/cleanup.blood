@@ -62,9 +62,13 @@ fn erase(sources: skep.Sources, settings: skep.settings.Settings, place: Place, 
     if !allowed(sources, settings, path) || stamp(path, worktree) != .Some(target.stamp.clone()) {
         fail blocked("the folder changed, check the next storage scan")
     }
-    let disks = skep.machine.mounts(sources)?
-    if disks.is_empty() { fail blocked("cannot verify the mounted disks") }
-    for disk in disks { if inside(disk.folder, path) { fail blocked("the folder contains a mounted disk") } }
+    let mounts = skep.machine.mount_points(sources)?
+    let root = false
+    for point in mounts {
+        if point == "/" { root = true }
+        if inside(point, path) { fail blocked("the folder contains a mounted disk") }
+    }
+    if !root { fail blocked("cannot verify the mounted disks") }
     if worktree {
         remove_worktree(sources, settings, path)?
     } else {
@@ -95,6 +99,7 @@ pub fn clean(sources: skep.Sources, settings: skep.settings.Settings, path: str,
                     erase(sources, settings, place, target)?
                 })?
                 let _ = storage.places[i].targets.remove(j) catch { _ => fail blocked("cannot update the storage listing") }
+                storage.revision += 1
                 storage.places[i].size = place.size.minus(target.size)
                 if storage.places[i].size < settings.at_least || storage.places[i].size.count == 0 {
                     let _ = storage.places.remove(i) catch { _ => fail blocked("cannot update the storage listing") }

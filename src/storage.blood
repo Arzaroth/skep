@@ -1,7 +1,12 @@
 namespace skep.storage
 
 @derive(std.Json)
-pub struct Storage { read_at: u64 = 0, error: Option<str> = .None, places: std.Vec<Place> = std.Vec.new() }
+pub struct Storage {
+    read_at: u64 = 0,
+    error: Option<str> = .None,
+    places: std.Vec<Place> = std.Vec.new(),
+    revision: u64 = 0,
+}
 
 /// A folder that can be made again or is not needed any more. `used` is when its project last changed.
 @derive(std.Json)
@@ -24,11 +29,20 @@ pub fn last(sources: skep.Sources) -> Storage needs { std.sys.Fs } fails { skep.
 
 /// The large folders of this machine, kept for whoever asks later. A failure is kept too.
 pub fn read(sources: skep.Sources) -> Storage needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Files } fails { skep.store.BadFile } {
-    let storage = Storage {}
+    let storage = Storage { revision: last(sources)?.revision }
     try { storage.places = places(sources)? } catch { skep.store.BadFile.Unusable { path, why } => storage.error = .Some("${path}: ${why}") }
     storage.read_at = skep.settings.now()
-    skep.store.update<Storage, ()>(folder(sources)?, "storage", Storage {}, { mut kept => kept = storage.clone() })?
-    storage
+    publish(sources, storage)?
+}
+
+pub fn publish(sources: skep.Sources, storage: Storage) -> Storage needs { std.sys.Fs } fails { skep.store.BadFile } {
+    skep.store.update<Storage, Storage>(folder(sources)?, "storage", Storage {}, { mut kept =>
+        if kept.revision == storage.revision {
+            kept = storage.clone()
+            kept.revision += 1
+        }
+        kept.clone()
+    })?
 }
 
 struct Output { project: str, what: str, path: str }
@@ -46,7 +60,7 @@ fn places(sources: skep.Sources) -> std.Vec<Place> needs { std.sys.Fs, std.sys.P
     let found = std.Vec.new<Place>()
     for one in search.merged() {
         let place = Place { folder: one.path.clone(), what: one.what.clone(), size: size(one.path, mut measured), used: used(one.path) }
-        if wanted.allow_cleanup && one.what == "Merged worktree" { place.offer(one.path, place.size) }
+        if wanted.allow_cleanup && one.what == "Merged worktree" && allowed(sources, wanted, one.path) { place.offer(one.path, place.size) }
         found.push(move place)
     }
     let merged = found.len()
