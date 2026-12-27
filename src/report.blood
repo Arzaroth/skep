@@ -20,6 +20,8 @@ pub struct Report {
     ended: std.Vec<Ended> = std.Vec.new(),
     tools: std.Map<str, skep.readings.Tool> = std.Map.new(),
     storage: Option<skep.storage.Storage> = .None,
+    controls: Option<bool> = .None,
+    paused: bool = false,
     takes: Option<skep.orders.Takes> = .None,
 }
 
@@ -42,6 +44,7 @@ pub struct Reserved { until: u64 = 0, whole: bool = false, ram: skep.Bytes = ske
 @derive(std.Json)
 pub struct Job {
     pid: u32 = 0,
+    started: Option<str> = .None,
     program: str = "",
     folder: str = "",
     state: str = "",
@@ -74,7 +77,8 @@ pub fn report(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) ->
 
 fn read(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) -> Report needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { skep.store.BadFile } {
     let memory = skep.machine.memory(sources)?
-    let keep = skep.settings.settings(sources)?.keep_free
+    let settings = skep.settings.settings(sources)?
+    let keep = settings.keep_free
     let report = Report {
         version: skep.cli.version(),
         threads: skep.machine.threads(sources)?.len(),
@@ -86,6 +90,8 @@ fn read(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) -> Repor
         held: skep.holders.holders(sources),
         ended: ended(sources)?,
         tools: tools.clone(),
+        controls: .Some(settings.allow_actions),
+        paused: !settings.jobs.projects.is_empty() && skep.worker.paused(sources)?,
         takes: skep.worker.takes(sources)?,
     }
     for gpu in skep.machine.gpus(sources)? { report.cards.push(Card { name: gpu.name.clone(), total: gpu.vram_total, free: gpu.vram_free }) }
@@ -103,6 +109,7 @@ fn read(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) -> Repor
         let job = listed.entry.job
         report.jobs.push(Job {
             pid: job.pid,
+            started: if job.cancellable || (job.running && sources.mac is .None) { .Some("${job.started}") } else { .None },
             program: job.program.clone(),
             folder: job.folder.clone(),
             state: job.state(),

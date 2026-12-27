@@ -16,13 +16,15 @@ export class Asking<Value> {
 
   waiting = $derived(Object.keys(this.replies ?? {}).filter((name) => this.replies?.[name] === null));
 
-  async send(question: object, wait = LOOK_AGAIN) {
+  async send(question: object, wait = LOOK_AGAIN, action = false) {
     const turn = ++this.#turn;
     this.problem = null;
     this.replies = null;
     this.isAsking = true;
     try {
-      const { id } = await ask<{ id: string }>("/api/ask", question);
+      const { id } = await ask<{ id: string }>(
+        action ? "/api/action" : "/api/ask", question, action ? { "X-Skep-Action": "control" } : undefined,
+      );
       while (turn === this.#turn) {
         const { machines } = await ask<{ machines: Replies<Value> }>(`/api/ask?id=${id}`);
         if (turn !== this.#turn) return;

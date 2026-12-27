@@ -197,6 +197,7 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
             answer
         },
         "GET /api/state" => json(200, hub.state(now)?),
+        "POST /api/action" => hub.act(ask, mut c)?,
         "POST /api/ask" => hub.ask_all(mut c)?,
         "GET /api/ask" => hub.asked.so_far(ask.field("id") ?? ""),
         "GET /api/history" => json(200, hub.past(ask, now)?),
@@ -221,6 +222,22 @@ fn Hub.choose_baseline(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connec
     if !hub.setups()?.machines.contains(chosen.machine) { return refused(400, "the machine has no setup") }
     set_baseline(hub.folder, chosen.machine)?
     json(200, hub.setups()?.compared())
+}
+
+fn Hub.act(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
+    if ask.header("x-skep-action") != .Some("control") { return refused(403, "confirm the change from the page") }
+    let action = std.json.decode<skep.actions.Action>(c.text(MOST_LOGIN)?) catch { _ => return refused(400, "cannot read the action") }
+    let reporters = skep.auth.reporters(hub.folder)?
+    if reporters.contains(action.machine) { return refused(403, "this machine can only report") }
+    let .Some(target) = hub.known_machines()?.lookup(action.machine) else { return refused(404, "no report from this machine") }
+    if target.report.controls != .Some(true) || target.report.error is .Some(_) { return refused(403, "actions are unavailable on this machine") }
+    if action.kind == "sync" {
+        let .Some(change) = action.setting else { return refused(400, "choose a setting") }
+        if !change.matches(action.machine, hub.setups()?.compared()) { return refused(409, "the comparison changed, check it again") }
+    }
+    let seen = std.Map.new<str, skep.attention.Seen>()
+    seen.insert(action.machine.clone(), target.clone())
+    hub.asked.ask(skep.asked.Question { action: .Some(action) }, seen, reporters)?
 }
 
 fn Hub.ask_all(hub: Hub, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
@@ -347,7 +364,7 @@ fn Hub.state(hub: Hub, now: u64) -> State needs { std.sys.Fs, std.sys.Stdio } fa
             seen: if one is .Some(one) { .Some(one.at) } else { .None },
             report: if one is .Some(one) {
                 let shown = brief(one.report)
-                if reporters.contains(name) { shown.takes = .None }
+                if reporters.contains(name) { shown.takes = .None; shown.controls = .None; shown.paused = false }
                 .Some(shown)
             } else { .None },
             peak: skep.history.peaks(of(last_hour, name), start, now, 1)[0].clone(),

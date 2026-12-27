@@ -62,6 +62,11 @@ short of. `about to start` means the job fits and has not checked again yet.
 The queue keeps the name of the program and never its arguments. Jobs left by an
 older skep still load, with `?` for what it did not record.
 
+When the owner cancels a waiting job, its next admission check refuses it.
+The queue lock separates a cancellation from the start of a job. A stop checks
+the process number, start time and running state. On Linux the agent checks
+the scope before stopping it through systemd. On macOS the watcher ends its tree.
+
 ## Limits
 
 The command runs in a systemd scope under `skep.slice` with the RAM it asked for

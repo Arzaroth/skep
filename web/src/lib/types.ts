@@ -10,6 +10,7 @@ export interface Held { name: string; ram: number }
 export interface Reserved { until: number; whole: boolean; ram: number; vram: number; cpus: number }
 export interface Job {
   pid: number;
+  started?: string | null;
   program: string;
   folder: string;
   state: string;
@@ -65,12 +66,14 @@ export interface Usage { now: number; machines: Record<string, Tool<{ rows: Acco
 export interface Login { name: string; label: string | null; provider: string; active: boolean }
 export interface Remuda { credentials: Login[] }
 export interface Kiln {
-  models: { id: string; loaded: boolean }[];
+  models: { id: string; runtime?: string; loaded: boolean | null; configured?: boolean }[];
   services: Record<string, { running?: boolean; health?: string }>;
 }
 export interface Tools { TokenGauge?: Tool<TokenGauge>; Remuda?: Tool<Remuda>; Kiln?: Tool<Kiln> }
 
 export interface Report {
+  controls?: boolean | null;
+  paused?: boolean;
   takes?: { projects: string[]; ram: number | null; cpus: number | null } | null;
   error: string | null;
   threads: number;

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt a machine into page controls with `allow_actions = true` under `[hub]`.
+  Reserve resources, stop or cancel jobs, pause remote work, load or unload
+  Kiln models and apply individual agent preferences from the baseline.
+
 - Choose the setup baseline in Agents. Jobs shows which workers take a project and
   Storage shows how much room is left above each disk’s reserve.
 - Browse packages by machine in Versions. Report-only machines can send inventories

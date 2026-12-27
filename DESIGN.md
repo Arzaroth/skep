@@ -77,149 +77,32 @@ components:
 
 # Design System: skep hub page
 
-The values live in [app.css](web/src/app.css). Names above match its custom properties, and
-`light-dark()` gives the light value, then the dark one. The reasons are in the
-[decision record](brain/decisions/DEC-20261226-1bd279-page-comb.md), the words in [PRODUCT.md](PRODUCT.md).
-
-## Overview
-
-**Creative North Star: "RAM is the comb"**
-
-RAM is drawn in hexagons, and one hexagon is the same amount of RAM on every machine. A longer comb is
-a machine with more RAM. A job is drawn in the same hexagons.
-
-The rest of the page stays plain: a honey bar at the top, a white or near-black ground, tables with
-hairlines, one font. The page follows the light or dark theme of the system.
-
-**Key Characteristics:**
-- A solid honey bar with a black block on the current section.
-- Combs that compare like bars.
-- Tables and lists straight on the ground, separated by 1px lines.
-- A sentence under the page title that gives the answer first.
-- Old figures kept, faded and dated.
-
-## Colors
-
-Honey for skep and its jobs, warm greys for everything else, red for trouble.
-
-### Primary
-- **Honey** (`honey`): cells of running jobs, the outline of RAM promised to them, the dot of a busy or reserved machine. Also text selection, search matches at 45% and the browser accent.
-- **Honey bar** (`bar`, `bar-ink`, `bar-field`, `bar-hover`): the top bar and the log in page only. `bar-ink` is the same in both themes.
-- **Honey ink** (`honey-ink`): honey as text, for reservations, versions that differ and alert icons.
-
-### Secondary
-- **Alarm** (`alarm`): killed, silent, failed or low. Text, dots, cells and meter fills.
-- **Good** (`good`): dots of ready and ended states, added lines in a comparison.
-
-### Tertiary
-- **Series** (`ram`, `processor`, `vram`): the three load lines of one machine.
-- **Tints** (`tint-1` to `tint-8`): machines, given in alphabetical order, on badges and lines. Models, accounts and quotas use the same eight in charts that are not split by machine.
-
-### Neutral
-- **Ground, ink, soft, edge** (`ground`, `ink`, `soft`, `edge`): page, text, secondary text, hairlines.
-- **Raised** (`raised`): buttons, code, the track of a choice, the pointed row.
-- **Held** (`held-1` to `held-4`): the biggest other programs, strongest first. `held-2` also fills plain meters, `held-3` the cells of ended jobs.
-- **Other and free** (`other`, `free`): the rest of the used RAM, and RAM free for jobs. `free` is also the track of a meter.
-
-### Named Rules
-**The Honey Rule.** In a comb, honey is only for jobs. Other programs are grey.
-
-**The Words Rule.** A colour that carries a meaning has its words beside it: a state has a name, a badge has the machine name.
-
-## Typography
-
-**Body Font:** Red Hat Text, one variable file with weights 400 to 700, then system-ui. Code uses ui-monospace.
-
-The root size is 93.75%, so 1rem is 15px at the browser default. All figures are tabular.
-
-### Hierarchy
-- **Login name** (`login-name`): the name on the log in page.
-- **Headline** (`headline`): the page title, 1.45rem under 48rem.
-- **Name** (`name`): the name skep in the bar.
-- **Title** (`title`): a section. A third level is body size at weight 600.
-- **Body** (`body`): text and table cells. Weight 500 for the bar, tabs and paths, 600 for names and figures.
-- **Label** (`label`): table heads, keys, axes and notes, in `soft`. State lines on Machines use 0.93rem.
-
-Measure: the answer under a title stops at 88ch, search results at 80ch.
-
-## Layout
-
-- The page is at most 86rem wide with `side` at both edges. The content of the bar lines up with it.
-- Order: bar, tabs, title and answer, current state, then history.
-- Machines has a side column of 18rem with a 3rem gap for "Needs a look" and quotas. Other pages use the full width.
-- One machine sets its comb beside its facts, 3 to 2. Tokens puts three rankings side by side.
-- Sections are 3rem apart. Table cells are 0.6rem high in padding and 1.5rem apart. Figures align right.
-- Under 74rem the side column joins the flow, with "Needs a look" first when it has something.
-- Under 62rem the bar takes two rows and side by side parts stack.
-- Under 48rem a table row becomes a stacked entry, with labels taken from the column heads where needed. Tabs and filters scroll sideways.
-
-## Elevation & Depth
-
-The page is flat. Depth is the step from `ground` to `raised`.
-
-### Shadow Vocabulary
-- **Selected choice** (`box-shadow: 0 1px 2px rgb(0 0 0 / 14%)`): the pressed button of a choice. It is the only raised element.
-
-## Shapes
-
-- The pointy-top hexagon is the shape of RAM cells, key marks and machine badges.
-- Controls, notices and code blocks have softly rounded corners (`round`). Inline code uses `code`.
-- Rows are separated by a 1px line in `edge`, above each row. Rows have no side borders.
-- State dots are circles of 0.5rem. A hollow dot is a job that waits, a machine that never reported or an agent that is not set up.
-- Icons are line drawings, 1.15rem wide, stroke 1.8, round ends.
-
-## Components
-
-### Comb
-- A cell is 1 GiB, doubled until the largest machine has at most 96 cells. The page says how much a cell is.
-- Cells fill column by column from the left: jobs, promised, held, other, free, kept.
-- Filled cells are in use or free for jobs. Outlined cells are promised to jobs (`honey`) or stay free (`other`).
-- Machines uses 3 rows, or 4 when the largest machine has more than 72 cells. All combs there have one scale. One machine uses 4 rows, drawn larger.
-- Pointing at a part fades the others to 25% and marks its row in `raised`. Pointing at a running job does the same from the table.
-
-### Job cells
-- Two rows of small hexagons, filled for RAM used and outlined for RAM asked, then the figures.
-- Honey while running, outlined in `soft` while waiting, `held-3` once ended, `alarm` if killed.
-
-### Navigation
-- **Bar:** six groups. The current one is a `bar-ink` block with `bar` text. The search field and Log out are on the right.
-- **Tabs:** the pages of a group, or the machines. The current tab has `ink` text and a 2px line over the hairline.
-
-### Choice
-- Buttons in a `raised` track, one pressed. Used for a period, a measure or a filter. A count follows in small text.
-
-### Buttons and inputs
-- No visible border. Hover goes to `edge`, press to `other`, disabled text to `soft`.
-- The log in button is `bar-ink` with white text on honey, and its field is white in both themes.
-- Focus is a 2px outline in `ink`, 2px outside. In the bar it is `bar-ink`, 3px inside, and `bar` on the current section.
-
-### Tables and badges
-- Table heads are small and `soft`, without a fill. A row turns `raised` when pointed at, except on phones.
-- A badge is a hexagon in the tint of the machine with a white line sign, 1.5rem, or 2.1rem beside a title. The name follows.
-
-### Meter and chart
-- A meter is a 6px bar in a 12px space. A 2px `ink` mark shows a second value. Low turns the fill to `alarm`.
-- Lines are 2px on three hairlines, with labels on the right and the period below. Bars are stacked with a gap in `ground`.
-
-### States and motion
-- Empty is a sentence in `soft`. Failed is a sentence in `alarm` that gives the reason.
-- A silent machine keeps its last figures: text in `soft`, combs and meters at 50%, its name in `ink`, and its age.
-- A lost hub shows a notice on 12% `alarm` above the last figures.
-- Only hover and pointing move: background, colour or opacity over 0.15s. Reduced motion turns it off.
-
-## Do's and Don'ts
-
-### Do:
-- **Do** use the cell size of the fleet for every hexagon that stands for RAM.
-- **Do** put the answer in a sentence under the title, with its figures at weight 600.
-- **Do** align figures right in tables and keep them tabular.
-- **Do** write a sentence for each empty, silent and failed state.
-- **Do** give both a light and a dark value to a new colour.
-- **Do** use `honey-ink` for honey text on the ground.
-
-### Don't:
-- **Don't** put sections in cards or tiles. Use a title, a table and hairlines.
-- **Don't** add a shape that carries no reading.
-- **Don't** use honey for the RAM of another program.
-- **Don't** show a badge without the name of its machine.
-- **Don't** fade the text of old figures with opacity. Use `soft`.
+<!-- impeccable:design-map -->
+Name: skep hub page
+Colors: primary: honey light-dark(#f5b01a, #eaa31a); secondary: good light-dark(#1d7d4c, #55c98f); tertiary: ram light-dark(#c47a00, #d08b1c); neutral: ground light-dark(#ffffff, #181715) (+30 more in the sidecar)
+Spacing: row 0.6rem, column 1.5rem, block 3rem, pair 2.5rem 4rem, side clamp(1rem, 3vw, 2.5rem)
+Radius: mark 0.15rem, picked 0.2rem, code 0.25rem, round 0.375rem
+North Star: "RAM is the comb"
+Rules:
+- The Honey Rule. In a comb, honey is only for jobs.
+- The Words Rule. A colour that carries a meaning has its words beside it: a state has a name, a badge has the machine name.
+Elevation:
+- Selected choice: 0 1px 2px rgb(0 0 0 / 14%)
+Don't:
+- Don't put sections in cards or tiles.
+- Don't add a shape that carries no reading.
+- Don't use honey for the RAM of another program.
+- Don't show a badge without the name of its machine.
+- Don't fade the text of old figures with opacity.
+Do:
+- Do use the cell size of the fleet for every hexagon that stands for RAM.
+- Do put the answer in a sentence under the title, with its figures at weight 600.
+- Do align figures right in tables and keep them tabular.
+- Do write a sentence for each empty, silent and failed state.
+- Do give both a light and a dark value to a new colour.
+- Do use `honey-ink` for honey text on the ground.
+Components (14): Comb, Job cells, Navigation, Choice, Buttons and inputs, Tables and badges, Meter and chart, Button, Log in button, Bar, Tabs, Search field, Machine name, Meter
+Map: web/src/app.css
+Map: brain/decisions/DEC-20261226-1bd279-page-comb.md
+Map: PRODUCT.md
+Full: .impeccable/design-full.md (read a section when you need its detail)

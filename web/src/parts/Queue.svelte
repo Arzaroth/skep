@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { actions, enabled } from "../lib/actions.svelte.ts";
   import { short, span } from "../lib/comb.ts";
   import { jobs, projectOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
@@ -15,16 +16,20 @@
   let { machines, isFleet, hasComb = false, isOld = false }: Props = $props();
 
   const queue = $derived(jobs(machines).toSorted((a, b) => Number(a.state === "waiting") - Number(b.state === "waiting")));
+  function canStop(job: (typeof queue)[number]) {
+    return job.started != null && (job.state === "waiting" || job.state === "running") && enabled(job.machine);
+  }
+  const controls = $derived(!isOld && queue.some(canStop));
   const branch = (folder: string) => folder.slice(projectOf(folder).length).replace(/^\/?(\.worktrees)?\//, "");
 </script>
 
 {#if queue.length}
   <table class="rows queue">
     <thead>
-      <tr><th>Job</th>{#if isFleet}<th>Machine</th>{/if}<th>RAM</th><th>State</th><th class="number">For</th></tr>
+      <tr><th>Job</th>{#if isFleet}<th>Machine</th>{/if}<th>RAM</th><th>State</th><th class="number">For</th>{#if controls}<th>Action</th>{/if}</tr>
     </thead>
     <tbody>
-      {#each queue as job (`${job.machine} ${job.pid}`)}
+      {#each queue as job (`${job.machine} ${job.pid} ${job.started}`)}
         {const key = $derived(`${job.machine} ${job.pid}`)}
         {const isWaiting = $derived(job.state === "waiting")}
         <tr
@@ -45,6 +50,15 @@
             {#if isWaiting && job.why}<small class="why">needs {job.why}</small>{/if}
           </td>
           <td class="age">{job.since ? span(hub.now - job.since) : ""}</td>
+          {#if controls}
+            <td class="job-action">
+              {#if canStop(job)}
+                <button onclick={() => (actions.selected = {
+                  machine: job.machine, kind: isWaiting ? "cancel" : "stop", pid: job.pid, started: job.started!, program: job.program,
+                })}>{isWaiting ? "Cancel" : "Stop"}</button>
+              {/if}
+            </td>
+          {/if}
         </tr>
       {/each}
     </tbody>

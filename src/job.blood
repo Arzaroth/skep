@@ -41,6 +41,8 @@ pub struct Job {
     command: Option<u64> = .None,
     watcher: Option<Process> = .None,
     ended: bool = false,
+    cancellable: bool = false,
+    cancelled: bool = false,
     contained: bool = false,
     left: std.Vec<Process> = std.Vec.new(),
 }
@@ -49,16 +51,16 @@ pub struct Job {
 /// back as it was.
 pub struct Entry { job: Job, newer: std.Map<str, std.json.Value> }
 
-fn known() -> [str; 19] {
+fn known() -> [str; 21] {
     [
         "pid", "started", "ram", "vram", "disk", "disk_on", "cpus", "threads", "alone", "card", "running", "since",
-        "program", "folder", "command", "watcher", "ended", "contained", "left",
+        "program", "folder", "command", "watcher", "ended", "contained", "left", "cancelled", "cancellable",
     ]
 }
 
 /// Left out when they say nothing, as older versions of skep do not know them.
-fn optional() -> [str; 11] {
-    ["disk", "disk_on", "cpus", "threads", "alone", "card", "command", "watcher", "ended", "contained", "left"]
+fn optional() -> [str; 13] {
+    ["disk", "disk_on", "cpus", "threads", "alone", "card", "command", "watcher", "ended", "contained", "left", "cancelled", "cancellable"]
 }
 
 impl std.Json for Entry {
@@ -91,6 +93,10 @@ impl std.Json for Entry {
 pub fn Entry.of(move job: Job) -> Entry { Entry { job: move job, newer: std.Map.new() } }
 
 pub fn Job.unit(job: Job) -> str { "skep-${job.pid}-${job.started}.scope" }
+
+pub fn stop_path(sources: skep.Sources, job: Job) -> str fails { skep.store.BadFile } {
+    "${folder(sources)?}/stop-${job.pid}-${job.started}"
+}
 
 pub fn Job.is_same(job: Job, other: Job) -> bool { job.pid == other.pid && job.started == other.started }
 

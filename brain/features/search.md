@@ -38,6 +38,9 @@ setting a machine only says that it does not share.
 The hub accepts one question per request to `/api/ask`. A request that combines a
 search with a log query returns HTTP 400 before the hub contacts any machine.
 
+The same connection carries [actions](hub.md) to one machine. The search
+endpoint rejects any question containing an action.
+
 ## Projects kept apart
 
 ```toml

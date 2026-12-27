@@ -13,6 +13,11 @@ left. Among the others it prefers one that has room now and no waiting job, then
 with the most free RAM. The [queue](run.md) of that machine still decides when the job
 starts.
 
+The Workers section pauses or resumes a worker without changing its project
+list. The agent remembers the pause in `paused.json` in its state folder. The
+hub excludes paused workers and the agent checks again after a pending poll.
+Accepted work and local jobs continue.
+
 ## The project
 
 Only a git project with a remote named `origin` can be sent. The address of `origin`

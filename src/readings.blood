@@ -70,7 +70,7 @@ struct Spot { key: str = "", fraction: f64 = 0.0, usd: str = "", tokens: str = "
 struct Models { models: std.Vec<Model> = std.Vec.new(), services: std.Map<str, Service> = std.Map.new() }
 
 @derive(std.Json)
-struct Model { id: str = "", runtime: str = "", loaded: Option<bool> = .None, size: Option<f64> = .None, context: Option<f64> = .None }
+struct Model { configured: bool = true, id: str = "", runtime: str = "", loaded: Option<bool> = .None, size: Option<f64> = .None, context: Option<f64> = .None }
 
 @derive(std.Json)
 struct Service { running: Option<bool> = .None, health: Option<str> = .None }
@@ -120,7 +120,7 @@ fn with_downloaded(program: str, listed: std.Result<Option<str>, str>, mut downl
     if strata.running != .Some(true) { return tool }
     downloaded.renew(program, known)
     for id in downloaded.ids {
-        if !known.has(id) { known.models.push(Model { id: id.clone(), runtime: "strata", loaded: .Some(false) }) }
+        if !known.has(id) { known.models.push(Model { id: id.clone(), runtime: "strata", loaded: .Some(false), configured: false }) }
     }
     let whole = read<Models>(.Ok(.Some(std.json.encode(known))))
     whole.error = downloaded.error.clone()
@@ -181,4 +181,18 @@ fn read<S: std.Json>(answer: std.Result<Option<str>, str>) -> Tool needs { std.s
         },
     }
     tool
+}
+
+pub fn change_model(program: str, kind: str, id: str) needs { std.sys.Process } fails { skep.run.Refused } {
+    let failed = skep.run.Refused { why: "Kiln could not list the installed models" }
+    let .Ok(.Some(text)) = ask(program, ["list", "--json"]) else { fail failed }
+    let known = std.json.decode<Models>(text) catch { _ => fail failed }
+    for model in known.models {
+        if !model.configured || model.id != id || !id.starts_with("${model.runtime}/") || (model.runtime != "ollama" && model.runtime != "strata") { continue }
+        if model.loaded != .Some(kind == "unload") { fail skep.run.Refused { why: "the model state changed or is unknown" } }
+        let done = skep.tools.ask(program, [kind.clone(), id.clone()], 120000000000) catch { _ => fail skep.run.Refused { why: "Kiln did not confirm the change, check the model before trying again" } }
+        if done is .None { fail skep.run.Refused { why: "Kiln is not available" } }
+        return ()
+    }
+    fail skep.run.Refused { why: "the model is no longer listed or is not the configured Strata model" }
 }

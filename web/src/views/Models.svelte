@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { actions, enabled } from "../lib/actions.svelte.ts";
   import { count } from "../lib/fleet.ts";
   import { problems, readings } from "../lib/tools.ts";
   import type { Kiln, Machine } from "../lib/types.ts";
@@ -35,10 +36,20 @@
       <table>
         <thead><tr><th>Model</th><th class="number">State</th></tr></thead>
         <tbody>
-          {#each value.models.toSorted((a, b) => Number(b.loaded) - Number(a.loaded)) as { id, loaded }}
+          {#each value.models.toSorted((a, b) => Number(b.loaded) - Number(a.loaded)) as { id, loaded, configured, runtime }}
             <tr>
-              <td class="path">{id}</td>
-              <td class="number"><span class="dot {loaded ? 'good' : 'absent'}">{loaded ? "loaded" : "installed"}</span></td>
+              <td class="path">{id}
+                {#if enabled(name) && loaded != null && (runtime === "ollama" || runtime === "strata") && id.startsWith(`${runtime}/`)}
+                  {#if configured === false}
+                    <small class="none">Select in Kiln first</small>
+                  {:else}
+                    <button onclick={() => (actions.selected = { machine: name, kind: loaded ? "unload" : "load", model: id })}>
+                      {loaded ? "Unload" : "Load"}
+                    </button>
+                  {/if}
+                {/if}
+              </td>
+              <td class="number"><span class="dot {loaded ? 'good' : 'absent'}">{loaded == null ? "unknown" : loaded ? "loaded" : "installed"}</span></td>
             </tr>
           {:else}
             <tr><td colspan="2" class="none">No model is installed.</td></tr>

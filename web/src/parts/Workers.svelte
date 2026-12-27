@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { actions, enabled } from "../lib/actions.svelte.ts";
   import { size } from "../lib/comb.ts";
   import { availability, count, freeForJobs, type Availability } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
@@ -11,7 +12,7 @@
   let { machines }: { machines: Machine[] } = $props();
 
   const labels = {
-    ready: "Ready", busy: "Busy", reserved: "Reserved", unavailable: "Unavailable", local: "Local only",
+    ready: "Ready", busy: "Busy", reserved: "Reserved", paused: "Paused", unavailable: "Unavailable", local: "Local only",
   } satisfies Record<Availability, string>;
   const keys = Object.keys(labels) as Availability[];
   let wanted = $state<Availability | "all">("all");
@@ -28,7 +29,7 @@
   {#if shown.length}
     <table class="rows">
       <thead>
-        <tr><th>Machine</th><th>State</th><th>Projects accepted</th><th>Per job</th><th class="number">RAM free for jobs</th></tr>
+        <tr><th>Machine</th><th>State</th><th>Projects accepted</th><th>Per job</th><th class="number">RAM free for jobs</th><th>Remote jobs</th></tr>
       </thead>
       <tbody>
         {#each shown as { machine, state } (machine.name)}
@@ -37,7 +38,7 @@
           <tr>
             <td><Name name={machine.name} /></td>
             {#if !report || state === "unavailable"}
-              <td colspan="4" class="none">
+              <td colspan="5" class="none">
                 {#if !report}No report yet{:else if report.error}<span class="error">{report.error}</span>{:else}Last report <Ago at={machine.seen} />{/if}
               </td>
             {:else}
@@ -55,6 +56,13 @@
                 <td colspan="2" class="none">Takes no remote jobs</td>
               {/if}
               <td class="number" data-label="RAM free for jobs"><b>{size(freeForJobs(report, hub.now))}</b></td>
+              <td>
+                {#if takes?.projects.length && enabled(machine.name)}
+                  <button onclick={() => (actions.selected = { machine: machine.name, kind: report.paused ? "resume" : "pause" })}>
+                    {report.paused ? "Resume" : "Pause"}
+                  </button>
+                {/if}
+              </td>
             {/if}
           </tr>
         {/each}

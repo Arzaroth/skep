@@ -36,12 +36,13 @@ const sum = (values: number[]) => values.reduce((total, value) => total + value,
 export const freeForJobs = (report: Report, now: number): number =>
   parts(report, now).find(({ kind }) => kind === "free")?.bytes ?? 0;
 
-export type Availability = "ready" | "busy" | "reserved" | "unavailable" | "local";
+export type Availability = "ready" | "busy" | "reserved" | "unavailable" | "local" | "paused";
 
 export function availability(machine: Machine, now: number): Availability {
   const { report, seen } = machine;
   if (!report || report.error || now - seen > WORKER_FRESH_SECONDS) return "unavailable";
   if (!report.takes?.projects.length) return "local";
+  if (report.paused) return "paused";
   if (report.reserved && report.reserved.until > now) return "reserved";
   if (report.jobs.length || !freeForJobs(report, now)) return "busy";
   return "ready";

@@ -85,6 +85,20 @@ hub did not confirm it, because the session may then still be open.
 | `POST`, `GET /api/setup` | takes the [setup](setups.md) of a machine, tells it how it differs |
 | `GET /api/setups` | how every machine differs |
 
+## Actions
+
+A signed-in owner confirms one change with `POST /api/action` and
+`X-Skep-Action: control`. The hub asks only the selected machine, using its
+latest report. A report over 45 seconds old, a report-only token or a failed
+reading cannot enable a change. The agent checks `[hub] allow_actions` locally.
+It is off by default. An unclaimed request expires after 30 seconds. A claimed
+request can take up to three minutes. The browser reads the reply from
+`GET /api/ask` and never retries a write. Closing the dialog leaves it running.
+
+[Actions](../../src/actions.blood) use the local reservation, queue and worker.
+For Models, the agent checks the current ID and state in Kiln before asking
+it to load or unload. A Strata model seen only on disk needs selection in Kiln.
+
 ## Activity
 
 The hub keeps [events](../decisions/DEC-20261226-f74c2e-activity.md) in daily files under

@@ -40,6 +40,10 @@ and waiting ones stay queued. With `--ram`, `--vram` or `--cpus` it keeps only t
 much, on top of the reserve. It ends by itself, on `skep release` or when the
 machine restarts. A new reservation replaces the one before.
 
+The machine page can reserve everything or whole GiB and threads for one minute
+to one week. The agent checks the reservation shown to the owner under the same
+lock as a local change. A stale release cannot clear a different reservation.
+
 ## Sources
 
 - [src/room.blood](../../src/room.blood) `shortfalls`, `keep_free`
