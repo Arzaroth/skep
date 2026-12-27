@@ -27,29 +27,30 @@
 
 <section class="block">
   <div class="over">
-    <h2>Worth cleaning <small>{size(all.reduce((sum, place) => sum + place.size, 0))}</small></h2>
+    <h2>Worth cleaning{#if all.length}{" "}<small>{size(all.reduce((sum, place) => sum + place.size, 0))}</small>{/if}</h2>
     {#if kinds.length > 1}
       <Choice
         label="Kind of folder"
-        options={[["", "All"], ...kinds.map(([what, bytes]) => [what, `${what} ${size(bytes)}`] as const)]}
+        options={[["", "All"], ...kinds.map(([what]) => [what, what] as const)]}
         bind:value={() => kind, (kind) => (wanted = kind)}
       />
     {/if}
   </div>
   {#each failed as text}<p class="error">{text}</p>{/each}
   {#if picked.length}
-    <table class="cards">
+    <table class="rows">
+      <thead>
+        <tr><th>Folder</th>{#if isFleet}<th>Machine</th>{/if}<th>Holds</th><th>Size</th><th class="number">Last used</th></tr>
+      </thead>
       <tbody>
         {#each picked.slice(0, shown) as place (`${place.machine} ${place.what} ${place.folder}`)}
           <tr>
-            <td class="wrap"><strong>{short(place.folder)}</strong></td>
+            <td class="main path">{short(place.folder)}</td>
             {#if isFleet}<td><Name name={place.machine} /></td>{/if}
             <td>{place.what}</td>
-            <td class="wide">
-              <div class="gauge">
-                <b>{size(place.size)}</b><small></small>
-                <Meter name="Size of {short(place.folder)}" share={biggest ? place.size / biggest : 0} />
-              </div>
+            <td class="wide sized">
+              <Meter name="Size of {short(place.folder)}" share={biggest ? place.size / biggest : 0} />
+              <b>{size(place.size)}</b>
             </td>
             <td class="age"><Ago at={place.used} /></td>
           </tr>
@@ -60,6 +61,6 @@
       <button class="more" onclick={() => (shown += STEP * 2)}>Show {Math.min(STEP * 2, picked.length - shown)} more</button>
     {/if}
   {:else if !failed.length}
-    <p class="none">There is nothing large to clean.</p>
+    <p class="none">{machines.some(({ report }) => report?.storage) ? "There is nothing large to clean." : "No folder was measured yet."}</p>
   {/if}
 </section>

@@ -5,6 +5,7 @@ export interface Part {
   name: string;
   bytes: number;
   where?: string;
+  pid?: number;
 }
 
 export interface Spot {
@@ -29,18 +30,21 @@ export const KEY: { looks: string[]; name: string }[] = [
 ];
 
 const GIB = 2 ** 30;
-const MOST_CELLS = 64;
-const COLUMNS = 16;
+const MOST_CELLS = 96;
 const RADIUS = 10;
 const WIDTH = Math.sqrt(3) * RADIUS;
 const ROW = RADIUS * 1.5;
 
-export function parts(report: Pick<Report, "ram_total" | "ram_free" | "ram_kept" | "held" | "jobs">): Part[] {
+export function parts(
+  report: Pick<Report, "ram_total" | "ram_free" | "ram_kept" | "held" | "jobs"> & Partial<Pick<Report, "reserved">>,
+  now: number,
+): Part[] {
   const running = report.jobs.filter((job) => job.state !== "waiting");
   const jobs = running.map((job): Part => ({
     kind: "job",
     name: job.program,
     where: job.folder,
+    pid: job.pid,
     bytes: job.ram_used,
   }));
   const promised = running.reduce(
@@ -52,13 +56,15 @@ export function parts(report: Pick<Report, "ram_total" | "ram_free" | "ram_kept"
   const named = [...jobs, ...held].reduce((sum, part) => sum + part.bytes, 0);
   const kept = Math.min(report.ram_free, report.ram_kept);
   const spoken = Math.min(report.ram_free - kept, promised);
+  const rest = report.ram_free - kept - spoken;
+  const isClosed = !!report.reserved?.whole && report.reserved.until > now;
   const all: Part[] = [
     ...jobs,
     { kind: "promised", name: NAMES.promised, bytes: spoken },
     ...held,
     { kind: "other", name: NAMES.other, bytes: Math.max(0, used - named) },
-    { kind: "free", name: NAMES.free, bytes: report.ram_free - kept - spoken },
-    { kind: "kept", name: NAMES.kept, bytes: kept },
+    { kind: "free", name: NAMES.free, bytes: isClosed ? 0 : rest },
+    { kind: "kept", name: NAMES.kept, bytes: isClosed ? kept + rest : kept },
   ];
   return all.filter((part) => part.bytes > 0);
 }
@@ -83,21 +89,21 @@ export function share(parts: Pick<Part, "bytes">[], cells: number): number[] {
   return counts;
 }
 
-export function places(cells: number): { spots: Spot[]; width: number; height: number } {
-  const rows = Math.ceil(cells / COLUMNS);
+export function places(cells: number, rows: number): { spots: Spot[]; columns: number } {
   const spots = Array.from({ length: cells }, (_, index) => {
-    const row = Math.floor(index / COLUMNS);
-    const fromTop = rows - 1 - row;
-    return {
-      x: (index % COLUMNS) * WIDTH + WIDTH / 2 + (row % 2 ? WIDTH / 2 : 0),
-      y: fromTop * ROW + RADIUS,
-    };
+    const row = index % rows;
+    return { x: Math.floor(index / rows) * WIDTH + WIDTH / 2 + (row % 2 ? WIDTH / 2 : 0), y: row * ROW + RADIUS };
   });
-  return {
-    spots,
-    width: COLUMNS * WIDTH + WIDTH / 2,
-    height: (rows - 1) * ROW + 2 * RADIUS,
-  };
+  return { spots, columns: Math.ceil(cells / rows) };
+}
+
+export const fieldWidth = (columns: number) => columns * WIDTH + WIDTH / 2;
+export const fieldHeight = (rows: number) => (rows - 1) * ROW + 2 * RADIUS;
+
+export function askedCells(used: number, asked: number, cell: number): { used: number; all: number } {
+  const scale = Math.max(cell, asked / MOST_CELLS);
+  const all = Math.max(1, Math.round(asked / scale));
+  return { all, used: used > 0 ? Math.min(all, Math.max(1, Math.round(used / scale))) : 0 };
 }
 
 export function hexagon({ x, y }: Spot, radius = RADIUS): string {

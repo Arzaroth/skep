@@ -1,4 +1,6 @@
 import { ask, reason, Refused } from "./api.ts";
+import { cellSize } from "./comb.ts";
+import { readable } from "./fleet.ts";
 import { looks } from "./look.ts";
 import type { History, Setups, State, Usage } from "./types.ts";
 
@@ -21,6 +23,8 @@ class Hub {
   usage = $state.raw<Usage | null>(null);
   usageLost = $state<string | null>(null);
   looks = $derived(looks((this.state?.machines ?? []).map(({ name }) => name)));
+  cell = $derived(cellSize(Math.max(0, ...readable(this.state?.machines ?? []).map(({ report }) => report.ram_total))));
+  pointed = $state<string | null>(null);
 
   #ahead = 0;
   #timer = 0;

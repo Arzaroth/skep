@@ -21,6 +21,7 @@
   let open = $state<{ agent: string; machine: string } | null>(null);
 
   const machines = $derived(Object.entries(compared?.machines ?? {}));
+  const differing = $derived(machines.reduce((sum, [, { differences }]) => sum + differences.length, 0));
   const table = $derived(compared ? rows(compared) : []);
   const own = $derived(
     open ? (table.find(({ agent }) => agent === open?.agent)?.cells.get(open.machine)?.differences ?? []) : [],
@@ -29,7 +30,14 @@
   const toggle = (agent: string, machine: string) => (open = isOpen(agent, machine) ? null : { agent, machine });
 </script>
 
-<Head title="Agents" />
+<Head title="Agents">
+  {#snippet says()}
+    {#if compared?.baseline && compared.baseline_at}
+      The rules, skills, hooks and settings of each coding agent, compared with {compared.baseline}.
+      <b>{count(differing, "difference")}</b> found. The page changes nothing.
+    {/if}
+  {/snippet}
+</Head>
 
 {#if lost}<p class="error" role="status">{lost}. {compared ? "This comparison is old." : ""}</p>{/if}
 {#if !compared}
@@ -39,11 +47,8 @@
 {:else if !compared.baseline_at}
   <p>{compared.baseline} has not sent its setup yet.</p>
 {:else}
-  <p class="none">
-    The rules, skills, hooks and settings of each agent, compared with {compared.baseline}. Nothing is changed.
-  </p>
-  <div class="scroll block">
-    <table>
+  <div class="scroll">
+    <table class="setups">
       <thead>
         <tr>
           <th>Agent</th>
@@ -55,12 +60,12 @@
         {#each table as { agent, cells } (agent)}
           <tr>
             <td><strong>{agent}</strong></td>
-            <td>
+            <td data-label={compared.baseline}>
               {#if compared.baseline_agents.includes(agent)}<span class="dot good">Set up</span>
               {:else}<span class="dot absent">Not set up</span>{/if}
             </td>
             {#each cells as [machine, { state, differences }] (machine)}
-              <td class="tight">
+              <td data-label={machine}>
                 {#if state === "differs"}
                   <button class="pick" aria-expanded={isOpen(agent, machine)} onclick={() => toggle(agent, machine)}>
                     <span class="dot warn">{count(differences.length, "difference")}</span>
@@ -72,10 +77,10 @@
             {/each}
           </tr>
         {/each}
-        <tr>
-          <td><span>Read</span></td>
-          <td><span><Ago at={compared.baseline_at} /></span></td>
-          {#each machines as [name, { at }] (name)}<td><span><Ago {at} /></span></td>{/each}
+        <tr class="none">
+          <td>Read</td>
+          <td data-label={compared.baseline}><Ago at={compared.baseline_at} /></td>
+          {#each machines as [name, { at }] (name)}<td data-label={name}><Ago {at} /></td>{/each}
         </tr>
       </tbody>
     </table>

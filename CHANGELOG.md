@@ -6,12 +6,14 @@
 - The Rust version is gone from the repository. 0.6.0 is the last one that holds it.
 - Models lists every downloaded Strata model, also when it is not loaded. This needs Kiln 1.10.0
   or newer on that machine.
-- The menu of the page is a bar at the top with six groups instead of a list of twelve pages
-  on the left, and the search field is always there. The overview and the machines are one
-  page. Maintenance is now called Versions.
+- The page is redesigned. The menu is a bar at the top with six groups instead of a list of
+  twelve pages on the left, and the search field is always there. The overview and the
+  machines are one page. Maintenance is now called Versions.
+- One hexagon is the same amount of RAM on every machine, so machines compare at a glance.
+  Jobs are drawn in the same hexagons, and pointing at a job shows where it sits.
 - The quotas page opens again when TokenGauge gives several quotas the same name. A page that
   fails no longer takes the menu with it.
-- Each line of the load chart ends with the sign of its machine.
+- Jobs and Storage say when no machine could be read, instead of looking idle and clean.
 
 ## 0.6.0 - 2026-12-26
 

@@ -1,3 +1,4 @@
+import { parts } from "./comb.ts";
 import type { Disk, Ended, Job, Machine, Place, Report } from "./types.ts";
 
 export const LATE = 60;
@@ -31,10 +32,8 @@ export const readable = (machines: Machine[]): Read[] =>
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
-export function memory(machines: Machine[]) {
-  const reports = readable(machines).map(({ report }) => report);
-  return { total: sum(reports.map((r) => r.ram_total)), free: sum(reports.map((r) => r.ram_free)) };
-}
+export const freeForJobs = (report: Report, now: number): number =>
+  parts(report, now).find(({ kind }) => kind === "free")?.bytes ?? 0;
 
 export type Row<Value> = Value & { machine: string };
 
@@ -49,15 +48,6 @@ export const ended = (machines: Machine[]): Row<Ended>[] =>
 export function projectOf(folder: string): string {
   const [project = folder] = folder.split(/\/?\.worktrees(?:\/|$)/);
   return project;
-}
-
-export function byProject<Value>(rows: Value[], folder: (row: Value) => string): [string, Value[]][] {
-  const groups = new Map<string, Value[]>();
-  for (const row of rows) {
-    const project = projectOf(folder(row));
-    groups.set(project, [...(groups.get(project) ?? []), row]);
-  }
-  return [...groups];
 }
 
 export type DiskRow = Row<Disk> & { share: number; keeps: number; isLow: boolean };

@@ -8,7 +8,6 @@
 </script>
 
 <svg class={["badge", size, `tint-${look.tint}`]} viewBox="0 0 48 48" aria-hidden="true">
-  <path class="rim" d="M24 2 43 13v22L24 46 5 35V13z" />
-  <path class="ring" d="M24 7.5 38.3 15.7v16.6L24 40.5 9.7 32.3V15.7z" />
-  <path class="glyph" transform="translate(12 12)" d={GLYPHS[look.glyph]?.path} />
+  <path class="rim" d="M24 1 44 12.5v23L24 47 4 35.5v-23z" />
+  <path class="glyph" transform="translate(10.8 10.8) scale(1.1)" d={GLYPHS[look.glyph]?.path} />
 </svg>

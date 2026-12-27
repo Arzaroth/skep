@@ -1,0 +1,694 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-26T18:10:05+00:00",
+  "title": "Design System: skep hub page",
+  "extensions": {
+    "colorMeta": {
+      "ground": {
+        "role": "neutral",
+        "displayName": "Ground",
+        "canonical": "light-dark(#ffffff, #181715)",
+        "tonalRamp": [
+          "oklch(15% 0.000 0)",
+          "oklch(27% 0.000 0)",
+          "oklch(38% 0.000 0)",
+          "oklch(50% 0.000 0)",
+          "oklch(61% 0.000 0)",
+          "oklch(73% 0.000 0)",
+          "oklch(84% 0.000 0)",
+          "oklch(95% 0.000 0)"
+        ]
+      },
+      "raised": {
+        "role": "neutral",
+        "displayName": "Raised",
+        "canonical": "light-dark(#f3f2ef, #252320)",
+        "tonalRamp": [
+          "oklch(15% 0.002 91)",
+          "oklch(27% 0.003 91)",
+          "oklch(38% 0.004 91)",
+          "oklch(50% 0.004 91)",
+          "oklch(61% 0.004 91)",
+          "oklch(73% 0.004 91)",
+          "oklch(84% 0.002 91)",
+          "oklch(95% 0.001 91)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "light-dark(#1c1a16, #f1eee7)",
+        "tonalRamp": [
+          "oklch(15% 0.003 85)",
+          "oklch(27% 0.005 85)",
+          "oklch(38% 0.007 85)",
+          "oklch(50% 0.008 85)",
+          "oklch(61% 0.008 85)",
+          "oklch(73% 0.007 85)",
+          "oklch(84% 0.005 85)",
+          "oklch(95% 0.002 85)"
+        ]
+      },
+      "soft": {
+        "role": "neutral",
+        "displayName": "Soft",
+        "canonical": "light-dark(#66625a, #aaa498)",
+        "tonalRamp": [
+          "oklch(15% 0.005 85)",
+          "oklch(27% 0.009 85)",
+          "oklch(38% 0.011 85)",
+          "oklch(50% 0.013 85)",
+          "oklch(61% 0.013 85)",
+          "oklch(73% 0.011 85)",
+          "oklch(84% 0.007 85)",
+          "oklch(95% 0.003 85)"
+        ]
+      },
+      "edge": {
+        "role": "neutral",
+        "displayName": "Edge",
+        "canonical": "light-dark(#e2dfd9, #35322d)",
+        "tonalRamp": [
+          "oklch(15% 0.003 85)",
+          "oklch(27% 0.006 85)",
+          "oklch(38% 0.007 85)",
+          "oklch(50% 0.009 85)",
+          "oklch(61% 0.009 85)",
+          "oklch(73% 0.007 85)",
+          "oklch(84% 0.005 85)",
+          "oklch(95% 0.002 85)"
+        ]
+      },
+      "honey": {
+        "role": "primary",
+        "displayName": "Honey",
+        "canonical": "light-dark(#f5b01a, #eaa31a)",
+        "tonalRamp": [
+          "oklch(15% 0.065 79)",
+          "oklch(27% 0.105 79)",
+          "oklch(38% 0.137 79)",
+          "oklch(50% 0.162 79)",
+          "oklch(61% 0.162 79)",
+          "oklch(73% 0.137 79)",
+          "oklch(84% 0.089 79)",
+          "oklch(95% 0.032 79)"
+        ]
+      },
+      "honey-ink": {
+        "role": "primary",
+        "displayName": "Honey ink",
+        "canonical": "light-dark(#835300, #f0b13a)",
+        "tonalRamp": [
+          "oklch(15% 0.042 71)",
+          "oklch(27% 0.068 71)",
+          "oklch(38% 0.089 71)",
+          "oklch(50% 0.104 71)",
+          "oklch(61% 0.104 71)",
+          "oklch(73% 0.089 71)",
+          "oklch(84% 0.057 71)",
+          "oklch(95% 0.021 71)"
+        ]
+      },
+      "bar": {
+        "role": "primary",
+        "displayName": "Bar",
+        "canonical": "light-dark(#f8b826, #d99412)",
+        "tonalRamp": [
+          "oklch(15% 0.064 82)",
+          "oklch(27% 0.105 82)",
+          "oklch(38% 0.137 82)",
+          "oklch(50% 0.161 82)",
+          "oklch(61% 0.161 82)",
+          "oklch(73% 0.137 82)",
+          "oklch(84% 0.088 82)",
+          "oklch(95% 0.032 82)"
+        ]
+      },
+      "bar-ink": {
+        "role": "primary",
+        "displayName": "Bar ink",
+        "canonical": "#1f1703",
+        "tonalRamp": [
+          "oklch(15% 0.015 89)",
+          "oklch(27% 0.024 89)",
+          "oklch(38% 0.031 89)",
+          "oklch(50% 0.037 89)",
+          "oklch(61% 0.037 89)",
+          "oklch(73% 0.031 89)",
+          "oklch(84% 0.020 89)",
+          "oklch(95% 0.007 89)"
+        ]
+      },
+      "bar-field": {
+        "role": "primary",
+        "displayName": "Bar field",
+        "canonical": "light-dark(#fdd674, #eeb450)",
+        "tonalRamp": [
+          "oklch(15% 0.050 88)",
+          "oklch(27% 0.081 88)",
+          "oklch(38% 0.106 88)",
+          "oklch(50% 0.125 88)",
+          "oklch(61% 0.125 88)",
+          "oklch(73% 0.106 88)",
+          "oklch(84% 0.069 88)",
+          "oklch(95% 0.025 88)"
+        ]
+      },
+      "bar-hover": {
+        "role": "primary",
+        "displayName": "Bar hover",
+        "canonical": "light-dark(#e9a50f, #c6840a)",
+        "tonalRamp": [
+          "oklch(15% 0.063 78)",
+          "oklch(27% 0.102 78)",
+          "oklch(38% 0.134 78)",
+          "oklch(50% 0.157 78)",
+          "oklch(61% 0.157 78)",
+          "oklch(73% 0.134 78)",
+          "oklch(84% 0.087 78)",
+          "oklch(95% 0.031 78)"
+        ]
+      },
+      "good": {
+        "role": "secondary",
+        "displayName": "Good",
+        "canonical": "light-dark(#1d7d4c, #55c98f)",
+        "tonalRamp": [
+          "oklch(15% 0.046 156)",
+          "oklch(27% 0.075 156)",
+          "oklch(38% 0.099 156)",
+          "oklch(50% 0.116 156)",
+          "oklch(61% 0.116 156)",
+          "oklch(73% 0.099 156)",
+          "oklch(84% 0.064 156)",
+          "oklch(95% 0.023 156)"
+        ]
+      },
+      "alarm": {
+        "role": "secondary",
+        "displayName": "Alarm",
+        "canonical": "light-dark(#c4252b, #ff7a78)",
+        "tonalRamp": [
+          "oklch(15% 0.077 25)",
+          "oklch(27% 0.126 25)",
+          "oklch(38% 0.165 25)",
+          "oklch(50% 0.194 25)",
+          "oklch(61% 0.194 25)",
+          "oklch(73% 0.165 25)",
+          "oklch(84% 0.106 25)",
+          "oklch(95% 0.039 25)"
+        ]
+      },
+      "held-1": {
+        "role": "neutral",
+        "displayName": "Held 1",
+        "canonical": "light-dark(#35312a, #cfc9bb)",
+        "tonalRamp": [
+          "oklch(15% 0.005 82)",
+          "oklch(27% 0.009 82)",
+          "oklch(38% 0.011 82)",
+          "oklch(50% 0.013 82)",
+          "oklch(61% 0.013 82)",
+          "oklch(73% 0.011 82)",
+          "oklch(84% 0.007 82)",
+          "oklch(95% 0.003 82)"
+        ]
+      },
+      "held-2": {
+        "role": "neutral",
+        "displayName": "Held 2",
+        "canonical": "light-dark(#575248, #aea89a)",
+        "tonalRamp": [
+          "oklch(15% 0.007 85)",
+          "oklch(27% 0.011 85)",
+          "oklch(38% 0.015 85)",
+          "oklch(50% 0.017 85)",
+          "oklch(61% 0.017 85)",
+          "oklch(73% 0.015 85)",
+          "oklch(84% 0.009 85)",
+          "oklch(95% 0.003 85)"
+        ]
+      },
+      "held-3": {
+        "role": "neutral",
+        "displayName": "Held 3",
+        "canonical": "light-dark(#777165, #8f897c)",
+        "tonalRamp": [
+          "oklch(15% 0.008 85)",
+          "oklch(27% 0.013 85)",
+          "oklch(38% 0.017 85)",
+          "oklch(50% 0.020 85)",
+          "oklch(61% 0.020 85)",
+          "oklch(73% 0.017 85)",
+          "oklch(84% 0.011 85)",
+          "oklch(95% 0.004 85)"
+        ]
+      },
+      "held-4": {
+        "role": "neutral",
+        "displayName": "Held 4",
+        "canonical": "light-dark(#969084, #736e63)",
+        "tonalRamp": [
+          "oklch(15% 0.008 85)",
+          "oklch(27% 0.012 85)",
+          "oklch(38% 0.016 85)",
+          "oklch(50% 0.019 85)",
+          "oklch(61% 0.019 85)",
+          "oklch(73% 0.016 85)",
+          "oklch(84% 0.010 85)",
+          "oklch(95% 0.004 85)"
+        ]
+      },
+      "other": {
+        "role": "neutral",
+        "displayName": "Other",
+        "canonical": "light-dark(#bab5aa, #676257)",
+        "tonalRamp": [
+          "oklch(15% 0.007 86)",
+          "oklch(27% 0.011 86)",
+          "oklch(38% 0.014 86)",
+          "oklch(50% 0.016 86)",
+          "oklch(61% 0.016 86)",
+          "oklch(73% 0.014 86)",
+          "oklch(84% 0.009 86)",
+          "oklch(95% 0.003 86)"
+        ]
+      },
+      "free": {
+        "role": "neutral",
+        "displayName": "Free",
+        "canonical": "light-dark(#e9e6df, #36322c)",
+        "tonalRamp": [
+          "oklch(15% 0.004 87)",
+          "oklch(27% 0.006 87)",
+          "oklch(38% 0.008 87)",
+          "oklch(50% 0.010 87)",
+          "oklch(61% 0.010 87)",
+          "oklch(73% 0.008 87)",
+          "oklch(84% 0.005 87)",
+          "oklch(95% 0.002 87)"
+        ]
+      },
+      "ram": {
+        "role": "tertiary",
+        "displayName": "Ram",
+        "canonical": "light-dark(#c47a00, #d08b1c)",
+        "tonalRamp": [
+          "oklch(15% 0.056 68)",
+          "oklch(27% 0.092 68)",
+          "oklch(38% 0.120 68)",
+          "oklch(50% 0.141 68)",
+          "oklch(61% 0.141 68)",
+          "oklch(73% 0.120 68)",
+          "oklch(84% 0.078 68)",
+          "oklch(95% 0.028 68)"
+        ]
+      },
+      "processor": {
+        "role": "tertiary",
+        "displayName": "Processor",
+        "canonical": "light-dark(#2f6fdc, #5b8def)",
+        "tonalRamp": [
+          "oklch(15% 0.072 260)",
+          "oklch(27% 0.117 260)",
+          "oklch(38% 0.153 260)",
+          "oklch(50% 0.179 260)",
+          "oklch(61% 0.179 260)",
+          "oklch(73% 0.153 260)",
+          "oklch(84% 0.099 260)",
+          "oklch(95% 0.036 260)"
+        ]
+      },
+      "vram": {
+        "role": "tertiary",
+        "displayName": "Vram",
+        "canonical": "light-dark(#a8479b, #c264b4)",
+        "tonalRamp": [
+          "oklch(15% 0.065 333)",
+          "oklch(27% 0.106 333)",
+          "oklch(38% 0.139 333)",
+          "oklch(50% 0.163 333)",
+          "oklch(61% 0.163 333)",
+          "oklch(73% 0.139 333)",
+          "oklch(84% 0.090 333)",
+          "oklch(95% 0.033 333)"
+        ]
+      },
+      "tint-1": {
+        "role": "tertiary",
+        "displayName": "Tint 1",
+        "canonical": "light-dark(#00a586, #00a888)",
+        "tonalRamp": [
+          "oklch(15% 0.049 173)",
+          "oklch(27% 0.080 173)",
+          "oklch(38% 0.105 173)",
+          "oklch(50% 0.124 173)",
+          "oklch(61% 0.124 173)",
+          "oklch(73% 0.105 173)",
+          "oklch(84% 0.068 173)",
+          "oklch(95% 0.025 173)"
+        ]
+      },
+      "tint-2": {
+        "role": "tertiary",
+        "displayName": "Tint 2",
+        "canonical": "light-dark(#e8622a, #e76624)",
+        "tonalRamp": [
+          "oklch(15% 0.072 41)",
+          "oklch(27% 0.117 41)",
+          "oklch(38% 0.152 41)",
+          "oklch(50% 0.179 41)",
+          "oklch(61% 0.179 41)",
+          "oklch(73% 0.152 41)",
+          "oklch(84% 0.099 41)",
+          "oklch(95% 0.036 41)"
+        ]
+      },
+      "tint-3": {
+        "role": "tertiary",
+        "displayName": "Tint 3",
+        "canonical": "light-dark(#257de0, #338ced)",
+        "tonalRamp": [
+          "oklch(15% 0.068 255)",
+          "oklch(27% 0.111 255)",
+          "oklch(38% 0.145 255)",
+          "oklch(50% 0.171 255)",
+          "oklch(61% 0.171 255)",
+          "oklch(73% 0.145 255)",
+          "oklch(84% 0.094 255)",
+          "oklch(95% 0.034 255)"
+        ]
+      },
+      "tint-4": {
+        "role": "tertiary",
+        "displayName": "Tint 4",
+        "canonical": "light-dark(#008a17, #0aac23)",
+        "tonalRamp": [
+          "oklch(15% 0.072 144)",
+          "oklch(27% 0.117 144)",
+          "oklch(38% 0.153 144)",
+          "oklch(50% 0.180 144)",
+          "oklch(61% 0.180 144)",
+          "oklch(73% 0.153 144)",
+          "oklch(84% 0.099 144)",
+          "oklch(95% 0.036 144)"
+        ]
+      },
+      "tint-5": {
+        "role": "tertiary",
+        "displayName": "Tint 5",
+        "canonical": "light-dark(#ee7fac, #e24d8b)",
+        "tonalRamp": [
+          "oklch(15% 0.058 356)",
+          "oklch(27% 0.094 356)",
+          "oklch(38% 0.123 356)",
+          "oklch(50% 0.144 356)",
+          "oklch(61% 0.144 356)",
+          "oklch(73% 0.123 356)",
+          "oklch(84% 0.079 356)",
+          "oklch(95% 0.029 356)"
+        ]
+      },
+      "tint-6": {
+        "role": "tertiary",
+        "displayName": "Tint 6",
+        "canonical": "light-dark(#d99400, #d28e05)",
+        "tonalRamp": [
+          "oklch(15% 0.060 76)",
+          "oklch(27% 0.098 76)",
+          "oklch(38% 0.128 76)",
+          "oklch(50% 0.151 76)",
+          "oklch(61% 0.151 76)",
+          "oklch(73% 0.128 76)",
+          "oklch(84% 0.083 76)",
+          "oklch(95% 0.030 76)"
+        ]
+      },
+      "tint-7": {
+        "role": "tertiary",
+        "displayName": "Tint 7",
+        "canonical": "light-dark(#6a4ce2, #9887ef)",
+        "tonalRamp": [
+          "oklch(15% 0.086 286)",
+          "oklch(27% 0.140 286)",
+          "oklch(38% 0.183 286)",
+          "oklch(50% 0.216 286)",
+          "oklch(61% 0.216 286)",
+          "oklch(73% 0.183 286)",
+          "oklch(84% 0.119 286)",
+          "oklch(95% 0.043 286)"
+        ]
+      },
+      "tint-8": {
+        "role": "tertiary",
+        "displayName": "Tint 8",
+        "canonical": "light-dark(#ec4647, #eb6263)",
+        "tonalRamp": [
+          "oklch(15% 0.081 25)",
+          "oklch(27% 0.132 25)",
+          "oklch(38% 0.172 25)",
+          "oklch(50% 0.203 25)",
+          "oklch(61% 0.203 25)",
+          "oklch(73% 0.172 25)",
+          "oklch(84% 0.112 25)",
+          "oklch(95% 0.041 25)"
+        ]
+      },
+      "segment": {
+        "role": "neutral",
+        "displayName": "Segment",
+        "canonical": "light-dark(#ffffff, #3d3932)",
+        "tonalRamp": [
+          "oklch(15% 0.000 0)",
+          "oklch(27% 0.000 0)",
+          "oklch(38% 0.000 0)",
+          "oklch(50% 0.000 0)",
+          "oklch(61% 0.000 0)",
+          "oklch(73% 0.000 0)",
+          "oklch(84% 0.000 0)",
+          "oklch(95% 0.000 0)"
+        ]
+      },
+      "bar-placeholder": {
+        "role": "primary",
+        "displayName": "Bar placeholder",
+        "canonical": "#5a4306",
+        "tonalRamp": [
+          "oklch(15% 0.031 85)",
+          "oklch(27% 0.051 85)",
+          "oklch(38% 0.066 85)",
+          "oklch(50% 0.078 85)",
+          "oklch(61% 0.078 85)",
+          "oklch(73% 0.066 85)",
+          "oklch(84% 0.043 85)",
+          "oklch(95% 0.016 85)"
+        ]
+      },
+      "login-hover": {
+        "role": "primary",
+        "displayName": "Login hover",
+        "canonical": "#43360f",
+        "tonalRamp": [
+          "oklch(15% 0.023 90)",
+          "oklch(27% 0.038 90)",
+          "oklch(38% 0.049 90)",
+          "oklch(50% 0.058 90)",
+          "oklch(61% 0.058 90)",
+          "oklch(73% 0.049 90)",
+          "oklch(84% 0.032 90)",
+          "oklch(95% 0.012 90)"
+        ]
+      },
+      "white": {
+        "role": "neutral",
+        "displayName": "White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 0)",
+          "oklch(27% 0.000 0)",
+          "oklch(38% 0.000 0)",
+          "oklch(50% 0.000 0)",
+          "oklch(61% 0.000 0)",
+          "oklch(73% 0.000 0)",
+          "oklch(84% 0.000 0)",
+          "oklch(95% 0.000 0)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "login-name": {
+        "displayName": "Login name",
+        "purpose": "The name on the log in page."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "The page title."
+      },
+      "name": {
+        "displayName": "Name",
+        "purpose": "The name skep in the bar."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "A section title."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Text and table cells."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Table heads, keys, axes and notes."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Commands and versions."
+      }
+    },
+    "shadows": [
+      {
+        "name": "selected-choice",
+        "value": "0 1px 2px rgb(0 0 0 / 14%)",
+        "purpose": "The pressed button of a choice."
+      }
+    ],
+    "motion": [
+      {
+        "name": "hover",
+        "value": "0.15s ease",
+        "purpose": "Background, colour or opacity on hover and pointing. Off with reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "side column joins the flow",
+        "value": "74rem"
+      },
+      {
+        "name": "bar takes two rows",
+        "value": "62rem"
+      },
+      {
+        "name": "rows stack",
+        "value": "48rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Plain action, such as reading again.",
+      "html": "<button class=\"ds-button\">Read again</button>",
+      "css": ".ds-button{font: 400 15px/1.45 \"Red Hat Text\", system-ui, sans-serif;border:1px solid transparent;border-radius:var(--round);cursor:pointer;transition:background .15s;padding:5.25px 12px;background:var(--raised);color:var(--ink)}.ds-button:hover{background:var(--edge)}.ds-button:active{background:var(--other)}.ds-button:disabled{color:var(--soft);cursor:default}.ds-button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}"
+    },
+    {
+      "name": "Log in button",
+      "kind": "button",
+      "refersTo": "button-login",
+      "description": "Submits the log in form, on honey.",
+      "html": "<div class=\"ds-login\"><button class=\"ds-enter\">Log in</button></div>",
+      "css": ".ds-login{padding:16px;background:var(--bar)}.ds-enter{font: 400 15px/1.45 \"Red Hat Text\", system-ui, sans-serif;border:1px solid transparent;border-radius:var(--round);cursor:pointer;transition:background .15s;font-weight:600;padding:8.25px 12px;background:var(--bar-ink);color:#fff}.ds-enter:hover,.ds-enter:active{background:#43360f}.ds-enter:focus-visible{outline:2px solid var(--bar-ink);outline-offset:2px}"
+    },
+    {
+      "name": "Bar",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "Six groups, black block on the current one.",
+      "html": "<nav class=\"ds-bar\"><a href=\"#\" aria-current=true>Machines</a><a href=\"#\">Jobs</a><a href=\"#\">Storage</a><a href=\"#\">Usage</a><a href=\"#\">Tools</a><a href=\"#\">Activity</a></nav>",
+      "css": ".ds-bar{display:flex;overflow-x:auto;background:var(--bar);font: 400 15px/1.45 \"Red Hat Text\", system-ui, sans-serif;font-weight:500}.ds-bar a{padding:14.25px;color:var(--bar-ink);text-decoration:none;transition:background .15s}.ds-bar a:hover,.ds-bar a:active{background:var(--bar-hover)}.ds-bar a[aria-current]{background:var(--bar-ink);color:var(--bar)}.ds-bar a:focus-visible{outline:2px solid var(--bar-ink);outline-offset:-3px}.ds-bar a[aria-current]:focus-visible{outline-color:var(--bar)}"
+    },
+    {
+      "name": "Tabs",
+      "kind": "nav",
+      "refersTo": "tab",
+      "description": "Pages of a group.",
+      "html": "<nav class=\"ds-tabs\"><a href=\"#\" aria-current=\"page\">Quotas</a><a href=\"#\">Tokens</a></nav>",
+      "css": ".ds-tabs{display:flex;gap:24px;border-bottom:1px solid var(--edge);font: 400 15px/1.45 \"Red Hat Text\", system-ui, sans-serif;font-weight:500}.ds-tabs a{padding:11.25px 0;margin-bottom:-1px;color:var(--soft);text-decoration:none;transition:color .15s}.ds-tabs a:hover,.ds-tabs a:active{color:var(--ink)}.ds-tabs a[aria-current]{color:var(--ink);box-shadow:inset 0 -2px var(--ink)}.ds-tabs a:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}"
+    },
+    {
+      "name": "Search field",
+      "kind": "input",
+      "refersTo": "search-field",
+      "description": "Searches what agents were told.",
+      "html": "<label class=\"ds-find\"><svg viewBox=\"0 0 24 24\" width=\"17\" height=\"17\" aria-hidden=\"true\"><path d=\"M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20\"/></svg><input type=\"search\" aria-label=\"What was said to an agent\" placeholder=\"Search what agents were told\"></label>",
+      "css": ".ds-find{display:block;position:relative;padding:8px;background:var(--bar)}.ds-find svg{position:absolute;top:16px;left:17px;fill:none;stroke:var(--bar-ink);stroke-width:1.8;stroke-linecap:round}.ds-find input{box-sizing:border-box;width:100%;border:1px solid transparent;border-radius:var(--round);padding:5.25px 9px 5.25px 31.5px;background:var(--bar-field);color:var(--bar-ink);font: 400 15px/1.45 \"Red Hat Text\", system-ui, sans-serif;}.ds-find input::placeholder{color:#5a4306;opacity:1}.ds-find input:focus-visible{outline:2px solid var(--bar-ink);outline-offset:-3px}"
+    },
+    {
+      "name": "Choice",
+      "kind": "chip",
+      "refersTo": "choice",
+      "description": "Picks a period, a measure or a filter.",
+      "html": "<div class=\"ds-choice\" role=\"group\" aria-label=\"Time shown\"><button aria-pressed=\"false\">Hour</button><button aria-pressed=\"true\">Day</button><button aria-pressed=\"false\">Week</button></div>",
+      "css": ".ds-choice{display:inline-flex;border-radius:var(--round);padding:2.25px;background:var(--raised)}.ds-choice button{font: 400 15px/1.45 \"Red Hat Text\", system-ui, sans-serif;border:1px solid transparent;border-radius:var(--round);cursor:pointer;transition:background .15s;padding:3px 10.5px;background:none;color:var(--soft)}.ds-choice button:hover{color:var(--ink)}.ds-choice button:active{background:var(--other)}.ds-choice button[aria-pressed=true]{background:light-dark(#ffffff,#3d3932);box-shadow:0 1px 2px rgb(0 0 0 / 14%);color:var(--ink)}.ds-choice button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}"
+    },
+    {
+      "name": "Comb",
+      "kind": "custom",
+      "description": "RAM of one machine, one hexagon per GiB.",
+      "html": "<svg class=\"ds-comb\" viewBox=\"0 0 147.2 50\" role=\"img\" aria-label=\"RAM of moor, 4 GiB free for jobs of 24 GiB\"><polygon class=\"ds-job\" points=\"8.66,1.60 15.93,5.80 15.93,14.20 8.66,18.40 1.39,14.20 1.39,5.80\"/><polygon class=\"ds-job\" points=\"17.32,16.60 24.60,20.80 24.60,29.20 17.32,33.40 10.05,29.20 10.05,20.80\"/><polygon class=\"ds-job\" points=\"8.66,31.60 15.93,35.80 15.93,44.20 8.66,48.40 1.39,44.20 1.39,35.80\"/><polygon class=\"ds-job\" points=\"25.98,1.60 33.26,5.80 33.26,14.20 25.98,18.40 18.71,14.20 18.71,5.80\"/><polygon class=\"ds-job\" points=\"34.64,16.60 41.92,20.80 41.92,29.20 34.64,33.40 27.37,29.20 27.37,20.80\"/><polygon class=\"ds-promised\" points=\"25.98,31.60 33.26,35.80 33.26,44.20 25.98,48.40 18.71,44.20 18.71,35.80\"/><polygon class=\"ds-promised\" points=\"43.30,1.60 50.58,5.80 50.58,14.20 43.30,18.40 36.03,14.20 36.03,5.80\"/><polygon class=\"ds-held1\" points=\"51.96,16.60 59.24,20.80 59.24,29.20 51.96,33.40 44.69,29.20 44.69,20.80\"/><polygon class=\"ds-held1\" points=\"43.30,31.60 50.58,35.80 50.58,44.20 43.30,48.40 36.03,44.20 36.03,35.80\"/><polygon class=\"ds-held1\" points=\"60.62,1.60 67.90,5.80 67.90,14.20 60.62,18.40 53.35,14.20 53.35,5.80\"/><polygon class=\"ds-held1\" points=\"69.28,16.60 76.56,20.80 76.56,29.20 69.28,33.40 62.01,29.20 62.01,20.80\"/><polygon class=\"ds-held2\" points=\"60.62,31.60 67.90,35.80 67.90,44.20 60.62,48.40 53.35,44.20 53.35,35.80\"/><polygon class=\"ds-held2\" points=\"77.94,1.60 85.22,5.80 85.22,14.20 77.94,18.40 70.67,14.20 70.67,5.80\"/><polygon class=\"ds-other\" points=\"86.60,16.60 93.88,20.80 93.88,29.20 86.60,33.40 79.33,29.20 79.33,20.80\"/><polygon class=\"ds-other\" points=\"77.94,31.60 85.22,35.80 85.22,44.20 77.94,48.40 70.67,44.20 70.67,35.80\"/><polygon class=\"ds-other\" points=\"95.26,1.60 102.54,5.80 102.54,14.20 95.26,18.40 87.99,14.20 87.99,5.80\"/><polygon class=\"ds-other\" points=\"103.92,16.60 111.20,20.80 111.20,29.20 103.92,33.40 96.65,29.20 96.65,20.80\"/><polygon class=\"ds-other\" points=\"95.26,31.60 102.54,35.80 102.54,44.20 95.26,48.40 87.99,44.20 87.99,35.80\"/><polygon class=\"ds-free\" points=\"112.58,1.60 119.86,5.80 119.86,14.20 112.58,18.40 105.31,14.20 105.31,5.80\"/><polygon class=\"ds-free\" points=\"121.24,16.60 128.52,20.80 128.52,29.20 121.24,33.40 113.97,29.20 113.97,20.80\"/><polygon class=\"ds-free\" points=\"112.58,31.60 119.86,35.80 119.86,44.20 112.58,48.40 105.31,44.20 105.31,35.80\"/><polygon class=\"ds-free\" points=\"129.90,1.60 137.18,5.80 137.18,14.20 129.90,18.40 122.63,14.20 122.63,5.80\"/><polygon class=\"ds-kept\" points=\"138.56,16.60 145.84,20.80 145.84,29.20 138.56,33.40 131.29,29.20 131.29,20.80\"/><polygon class=\"ds-kept\" points=\"129.90,31.60 137.18,35.80 137.18,44.20 129.90,48.40 122.63,44.20 122.63,35.80\"/></svg>",
+      "css": ".ds-comb{display:block;width:100%;max-width:260px;overflow:visible}.ds-job{fill:var(--honey);stroke:var(--honey)}.ds-promised{fill:transparent;stroke:var(--honey)}.ds-held1{fill:var(--held-1);stroke:var(--held-1)}.ds-held2{fill:var(--held-2);stroke:var(--held-2)}.ds-other{fill:var(--other);stroke:var(--other)}.ds-free{fill:var(--free);stroke:var(--free)}.ds-kept{fill:transparent;stroke:var(--other)}polygon{stroke-width:1.6;stroke-linejoin:round}"
+    },
+    {
+      "name": "Job cells",
+      "kind": "custom",
+      "description": "RAM used and asked by one job.",
+      "html": "<span class=\"ds-asked\"><svg viewBox=\"0 0 112.6 35\" width=\"67.5\" height=\"21\" aria-hidden=\"true\"><polygon class=\"ds-job\" points=\"8.66,1.80 15.76,5.90 15.76,14.10 8.66,18.20 1.56,14.10 1.56,5.90\"/><polygon class=\"ds-job\" points=\"17.32,16.80 24.42,20.90 24.42,29.10 17.32,33.20 10.22,29.10 10.22,20.90\"/><polygon class=\"ds-job\" points=\"25.98,1.80 33.08,5.90 33.08,14.10 25.98,18.20 18.88,14.10 18.88,5.90\"/><polygon class=\"ds-job\" points=\"34.64,16.80 41.74,20.90 41.74,29.10 34.64,33.20 27.54,29.10 27.54,20.90\"/><polygon class=\"ds-job\" points=\"43.30,1.80 50.40,5.90 50.40,14.10 43.30,18.20 36.20,14.10 36.20,5.90\"/><polygon class=\"ds-job\" points=\"51.96,16.80 59.06,20.90 59.06,29.10 51.96,33.20 44.86,29.10 44.86,20.90\"/><polygon class=\"ds-job\" points=\"60.62,1.80 67.72,5.90 67.72,14.10 60.62,18.20 53.52,14.10 53.52,5.90\"/><polygon class=\"ds-job\" points=\"69.28,16.80 76.38,20.90 76.38,29.10 69.28,33.20 62.18,29.10 62.18,20.90\"/><polygon class=\"ds-promised\" points=\"77.94,1.80 85.04,5.90 85.04,14.10 77.94,18.20 70.84,14.10 70.84,5.90\"/><polygon class=\"ds-promised\" points=\"86.60,16.80 93.70,20.90 93.70,29.10 86.60,33.20 79.50,29.10 79.50,20.90\"/><polygon class=\"ds-promised\" points=\"95.26,1.80 102.36,5.90 102.36,14.10 95.26,18.20 88.16,14.10 88.16,5.90\"/><polygon class=\"ds-promised\" points=\"103.92,16.80 111.02,20.90 111.02,29.10 103.92,33.20 96.82,29.10 96.82,20.90\"/></svg><span><b>8.3 GiB</b> of 12 GiB</span></span>",
+      "css": ".ds-asked{display:inline-flex;align-items:center;gap:10.5px;color:var(--soft);font: 400 15px/1.45 \"Red Hat Text\", system-ui, sans-serif;}.ds-asked b{color:var(--ink);font-weight:600}.ds-asked svg{overflow:visible}.ds-job{fill:var(--honey);stroke:var(--honey)}.ds-promised{fill:transparent;stroke:var(--honey)}.ds-held1{fill:var(--held-1);stroke:var(--held-1)}.ds-held2{fill:var(--held-2);stroke:var(--held-2)}.ds-other{fill:var(--other);stroke:var(--other)}.ds-free{fill:var(--free);stroke:var(--free)}.ds-kept{fill:transparent;stroke:var(--other)}polygon{stroke-width:1.6;stroke-linejoin:round}"
+    },
+    {
+      "name": "Machine name",
+      "kind": "custom",
+      "description": "Badge and name, always together.",
+      "html": "<a class=\"ds-who\" href=\"#\"><svg viewBox=\"0 0 48 48\" width=\"23\" height=\"23\" aria-hidden=\"true\"><path fill=\"var(--tint-2)\" d=\"M24 1 44 12.5v23L24 47 4 35.5v-23z\"/><path fill=\"none\" stroke=\"#fff\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"translate(10.8 10.8) scale(1.1)\" d=\"M12 3c1 4 5.5 5.5 5.5 11a5.5 5.5 0 0 1-11 0c0-2.5 1.3-3.8 2.5-5 .3 1.8 1 2.6 2 3 .6-3-.5-6 1-9z\"/></svg>forge</a>",
+      "css": ".ds-who{display:inline-flex;align-items:center;gap:7.5px;color:var(--ink);font: 400 15px/1.45 \"Red Hat Text\", system-ui, sans-serif;font-weight:600;text-decoration:none}.ds-who:hover,.ds-who:active{text-decoration:none}.ds-who:focus-visible{outline:2px solid var(--ink);outline-offset:2px}"
+    },
+    {
+      "name": "Meter",
+      "kind": "custom",
+      "refersTo": "meter",
+      "description": "Share of a disk, processor or quota.",
+      "html": "<div class=\"ds-limit\"><span>Claude <small>Weekly</small></span><b>81%</b><svg role=\"meter\" aria-label=\"Claude weekly\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-valuenow=\"81\"><rect class=\"ds-track\" y=\"3\" width=\"100%\" height=\"6\" rx=\"1.5\"/><rect class=\"ds-fill\" y=\"3\" width=\"81%\" height=\"6\" rx=\"1.5\"/><rect class=\"ds-mark\" x=\"85%\" width=\"2\" height=\"12\"/></svg></div>",
+      "css": ".ds-limit{display:grid;grid-template-columns:1fr auto;color:var(--ink);font: 400 15px/1.45 \"Red Hat Text\", system-ui, sans-serif;}.ds-limit b{font-weight:600}.ds-limit small{color:var(--soft);font-size:13px}.ds-limit svg{grid-column:1/-1;width:100%;height:12px}.ds-track{fill:var(--free)}.ds-fill{fill:var(--held-2)}.ds-mark{fill:var(--ink)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "RAM is the comb",
+    "overview": "RAM is drawn in hexagons, and one hexagon is the same amount of RAM on every machine. A longer comb is\na machine with more RAM. A job is drawn in the same hexagons.\n\nThe rest of the page stays plain: a honey bar at the top, a white or near-black ground, tables with\nhairlines, one font. The page follows the light or dark theme of the system.",
+    "keyCharacteristics": [
+      "A solid honey bar with a black block on the current section.",
+      "Combs that compare like bars.",
+      "Tables and lists straight on the ground, separated by 1px lines.",
+      "A sentence under the page title that gives the answer first.",
+      "Old figures kept, faded and dated."
+    ],
+    "rules": [
+      {
+        "name": "The Honey Rule",
+        "body": "In a comb, honey is only for jobs. Other programs are grey.",
+        "section": "colors"
+      },
+      {
+        "name": "The Words Rule",
+        "body": "A colour that carries a meaning has its words beside it: a state has a name, a badge has the machine name.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "**Do** use the cell size of the fleet for every hexagon that stands for RAM.",
+      "**Do** put the answer in a sentence under the title, with its figures at weight 600.",
+      "**Do** align figures right in tables and keep them tabular.",
+      "**Do** write a sentence for each empty, silent and failed state.",
+      "**Do** give both a light and a dark value to a new colour.",
+      "**Do** use `honey-ink` for honey text on the ground."
+    ],
+    "donts": [
+      "**Don't** put sections in cards or tiles. Use a title, a table and hairlines.",
+      "**Don't** add a shape that carries no reading.",
+      "**Don't** use honey for the RAM of another program.",
+      "**Don't** show a badge without the name of its machine.",
+      "**Don't** fade the text of old figures with opacity. Use `soft`."
+    ]
+  }
+}

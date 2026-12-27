@@ -15,7 +15,6 @@
   import MachineView from "./views/Machine.svelte";
   import Machines from "./views/Machines.svelte";
   import Models from "./views/Models.svelte";
-  import Overview from "./views/Overview.svelte";
   import Quotas from "./views/Quotas.svelte";
   import Search from "./views/Search.svelte";
   import Storage from "./views/Storage.svelte";
@@ -52,8 +51,7 @@
         {#if machine}
           <MachineView {machine} />
         {:else if route.view === "machines"}
-          <Overview state={hub.state} />
-          <Machines {machines} />
+          <Machines state={hub.state} />
         {:else if route.view === "jobs"}
           <Jobs {machines} />
         {:else if route.view === "storage"}

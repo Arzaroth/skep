@@ -89,7 +89,7 @@ under `[storage]` in `~/.config/skep/config.toml` to change that.
 One machine serves the hub, the others report to it. It keeps 30 days of figures and
 shows them on a page that opens on what needs attention.
 
-![The page: what needs attention, then each machine with its memory drawn as a honeycomb](.github/page.png)
+![The page: each machine with its memory drawn as a honeycomb, what needs a look, the jobs and the quotas](.github/page.png)
 
 ```sh
 skep hub password                      # on the hub, once
