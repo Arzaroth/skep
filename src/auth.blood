@@ -43,12 +43,16 @@ pub fn set_password(folder: str, password: str) needs { std.sys.Fs, std.sys.Rand
 
 pub fn has_password(folder: str) -> bool needs { std.sys.Fs } fails { skep.store.BadFile } { read(folder)?.password is .Some(_) }
 
-pub fn add_machine(folder: str, name: str, only_reports: bool) -> str needs { std.sys.Fs, std.sys.Random, skep.enter.LibcThreads } fails { skep.store.BadFile, skep.run.Refused } {
+fn check_name(name: str) fails { skep.run.Refused } {
     let is_fine = name != "" && name.len <= 64
     for letter in name.chars() {
         if !((letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z') || (letter >= '0' && letter <= '9') || letter == '-' || letter == '_' || letter == '.') { is_fine = false }
     }
     if !is_fine { fail refused("`${name}` is not a name, use letters, digits, `-`, `_` and `.`") }
+}
+
+pub fn add_machine(folder: str, name: str, only_reports: bool) -> str needs { std.sys.Fs, std.sys.Random, skep.enter.LibcThreads } fails { skep.store.BadFile, skep.run.Refused } {
+    check_name(name)?
     let token = random(32)?
     let is_new = change<bool>(folder, { mut secrets =>
         if secrets.machines.contains(name) { false } else {
