@@ -13,6 +13,7 @@ import sys
 
 FILES = {
     "index": "index.html",
+    "installer": "setup.sh",
     "script": "app.js",
     "style": "app.css",
     "icon": "icon.svg",
