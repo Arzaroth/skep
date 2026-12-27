@@ -168,7 +168,7 @@ pub struct Kept { baseline: Option<str> = .None, machines: std.Map<str, Read> = 
 pub struct Differences { at: u64, agents: std.Vec<str> = std.Vec.new(), differences: std.Vec<Difference> }
 
 @derive(std.Json)
-pub struct Compared { baseline: Option<str>, baseline_at: Option<u64>, baseline_agents: std.Vec<str> = std.Vec.new(), machines: std.Map<str, Differences>, inventory: std.Map<str, Inventory> = std.Map.new() }
+pub struct Compared { baseline: Option<str>, baseline_at: Option<u64>, baseline_agents: std.Vec<str> = std.Vec.new(), machines: std.Map<str, Differences>, @std.Json(omit_empty) inventory: std.Map<str, Inventory> = std.Map.new() }
 
 pub fn Kept.keep_only(mut kept: Kept, known: std.Vec<str>) {
     for name in kept.machines.keys() { if !known.contains(name) { let _ = kept.machines.remove(name) } }
