@@ -34,6 +34,27 @@ export function seconds(value: string) {
   return [...match[1]!.matchAll(/(\d+)([wdhms])/g)].reduce((sum, [, n, unit]) => sum + Number(n) * scale[unit!]!, 0);
 }
 
+function remaining(duration: number) {
+  const minutes = Math.ceil(duration / 60);
+  if (minutes < 60) return minutes + "m";
+  const hours = Math.floor(minutes / 60);
+  if (hours >= 24) return Math.floor(hours / 24) + "d" + (hours % 24 ? " " + hours % 24 + "h" : "");
+  return hours + "h" + (minutes % 60 ? " " + minutes % 60 + "m" : "");
+}
+
+export function outlook(window: QuotaWindow, age: number, stale: boolean) {
+  const elapsed = Math.max(0, age);
+  const reset = seconds(window.reset ?? "");
+  if (stale || elapsed > SILENT_AFTER || (reset && elapsed >= reset)) return null;
+  const next = forecast(window);
+  const future = projection(window);
+  if (next.isOut && (window.fraction ?? 0) < 1) {
+    next.text = future && future.after > elapsed ? "Runs out in " + remaining(future.after - elapsed) + " at this pace" : "";
+  }
+  return { ...next, reset: reset ? remaining(reset - elapsed) : window.reset,
+    projected: !!future && future.after > elapsed };
+}
+
 export function projection(window: QuotaWindow) {
   const reset = seconds(window.reset ?? "");
   if (!reset || window.fraction === null || window.fraction >= 1) return null;
@@ -48,7 +69,7 @@ export function projection(window: QuotaWindow) {
 export function series(points: Course["points"], start: number, end: number, view: View, steps: number) {
   const step = (end - start) / steps;
   if (view !== "drain")
-    return sampled(points, start, end, steps).map((v) => v == null || view === "used" ? v : 1 - v);
+    return sampled(points, start, end, steps).map((v) => v === null || view === "used" ? v : 1 - v);
   const used = Array<number>(steps).fill(0);
   const duration = Array<number>(steps).fill(0);
   const gaps = new Set<number>();

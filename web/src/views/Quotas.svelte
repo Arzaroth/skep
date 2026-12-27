@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
 
   import { hub } from "../lib/hub.svelte.ts";
-  import { courseOf, forecast, type View } from "../lib/limits.ts";
+  import { courseOf, outlook, type View } from "../lib/limits.ts";
   import { dollars } from "../lib/money.ts";
   import { problems, quotas, readings } from "../lib/tools.ts";
   import type { Machine } from "../lib/types.ts";
@@ -70,23 +70,24 @@
         <small class={{ error: row.stale }}>{row.stale ? "Old, " + (row.stale_reason ?? "read") : "Read"} <Ago at={row.read_at} /></small>
       </header>
       {#each row.windows as window (window.label)}
-        {const old = $derived(row.stale || end - row.read_at > 7200)}
-        {const next = $derived(old ? null : forecast(window))}
+        {const next = $derived(outlook(window, hub.now - row.read_at, row.stale))}
         {const name = $derived(row.label + " " + window.label)}
         <div class="limit">
           <div class="amount" title={window.tooltip}>
             <strong>{window.label}</strong>
             <div><b>{view === "left" ? Math.round((1 - window.fraction) * 100) + "%" : window.value}</b> {view === "left" ? "left" : "used"}</div>
-            <Meter {name} share={window.fraction} mark={window.marker} isLow={window.fraction >= 1} />
+            <Meter name={name + (view === "left" ? " remaining" : " used")}
+              share={view === "left" ? 1 - window.fraction : window.fraction}
+              mark={view === "left" && window.marker != null ? 1 - window.marker : window.marker} isLow={window.fraction >= 1} />
             <small>{view === "left" ? window.value + " used" : Math.round((1 - window.fraction) * 100) + "% left"}</small>
           </div>
           <div class="graph">
-            <QuotaGraph points={courseOf(hub.usage?.limits ?? [], row.label, window.label, row.machine)} {end} {hours} {view} {window} stale={old} readAt={row.read_at} {name} />
+            <QuotaGraph points={courseOf(hub.usage?.limits ?? [], row.label, window.label, row.machine)} {end} {hours} {view} {window} stale={!next?.projected || !!hub.usageLost} readAt={row.read_at} {name} />
           </div>
           <div class="reset">
-            <small>{old ? "Old reading" : window.reset ? "Resets in" : "No reset time"}</small>
+            <small>{!next ? "Old reading" : next.reset ? "Resets in" : "No reset time"}</small>
             {#if next}
-              <strong>{window.reset ?? ""}</strong>
+              <strong>{next.reset ?? ""}</strong>
               <span class={next.isOut ? "error" : "none"}>{next.text}</span>
             {/if}
           </div>

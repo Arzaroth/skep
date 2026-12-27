@@ -75,7 +75,8 @@
   <dl class="readings">
     <div><dt>Tokens</dt><dd>{tokens(sum.tokens)}</dd><small>Last {RANGES[range]}</small></div>
     <div><dt>Estimated cost</dt><dd>{dollars(sum.usd)}</dd><small>At API prices</small></div>
-    <div><dt>Today</dt><dd>{show(today[of])}</dd>{#if more !== null}<small>{compared(more)} over {days} full days</small>{/if}</div>
+    <div><dt>Today</dt><dd>{show(today[of])}</dd></div>
+    {#if more !== null}<div><dt>Last {days} full days</dt><dd>{compared(more)}</dd><small>vs previous {days} days</small></div>{/if}
     {#if busiest}<div><dt>Busiest {range === "12m" ? "month" : "day"}</dt><dd>{show(total([busiest])[of])}</dd><small>{date(busiest.key)}</small></div>{/if}
   </dl>
 {/if}

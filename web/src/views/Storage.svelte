@@ -56,11 +56,13 @@
 </Head>
 
 {#if counted.length}
-  {#if all.length}
+  {#if all.length || cleanable.length}
     <dl class="readings">
+      {#if all.length}
       <div><dt>Used</dt><dd>{size(whole.total - whole.free)}</dd><small>of {size(whole.total)}</small></div>
       <div><dt>Free</dt><dd>{size(whole.free)}</dd><small>Across {count(all.length, "disk")}</small></div>
       <div><dt>Low on space</dt><dd class={{ error: low.length }}>{low.length}</dd><small>Below reserve</small></div>
+      {/if}
       {#if cleanable[0]}<div><dt>Worth cleaning</dt><dd>{size(freed)}</dd><small>Mostly {cleanable[0][0]}</small></div>{/if}
     </dl>
   {/if}
