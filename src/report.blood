@@ -21,6 +21,7 @@ pub struct Report {
     tools: std.Map<str, skep.readings.Tool> = std.Map.new(),
     storage: Option<skep.storage.Storage> = .None,
     controls: Option<bool> = .None,
+    cleanup: bool = false,
     paused: bool = false,
     takes: Option<skep.orders.Takes> = .None,
 }
@@ -91,6 +92,7 @@ fn read(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) -> Repor
         ended: ended(sources)?,
         tools: tools.clone(),
         controls: .Some(settings.allow_actions),
+        cleanup: settings.allow_cleanup,
         paused: !settings.jobs.projects.is_empty() && skep.worker.paused(sources)?,
         takes: skep.worker.takes(sources)?,
     }

@@ -115,7 +115,7 @@ fn mount(line: str) -> Option<skep.queue.Disk> {
     .Some(skep.queue.Disk { device, folder })
 }
 
-fn mounts(sources: skep.Sources) -> std.Vec<skep.queue.Disk> needs { std.sys.Fs, std.sys.Process } fails { skep.store.BadFile } {
+pub fn mounts(sources: skep.Sources) -> std.Vec<skep.queue.Disk> needs { std.sys.Fs, std.sys.Process } fails { skep.store.BadFile } {
     if sources.mac is .Some(tools) { return skep.mac.mounts(tools, .None)? }
     let found = std.Vec.new<skep.queue.Disk>()
     for line in std.text.lines(read(sources.mounts)?) { if mount(line) is .Some(disk) { found.push(disk.clone()) } }
