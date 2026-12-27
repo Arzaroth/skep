@@ -199,12 +199,24 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
         "GET /api/usage" => json(200, hub.usage(ask, now)?),
         "GET /api/activity" => json(200, hub.activity(ask, now)?),
         "GET /api/ended" => json(200, hub.ended(ask, now)?),
+        "POST /api/baseline" => hub.choose_baseline(ask, mut c)?,
         "GET /api/setups" => json(200, hub.setups()?.compared()),
         _ => {
             let page: Option<skep.page.File> = if ask.method == "GET" { skep.page.at(ask.path) } else { .None }
             if page is .Some(file) { skep.listen.Answer { status: 200, kind: file.kind.clone(), body: file.bytes.clone() } } else { refused(404, "there is nothing here") }
         },
     }
+}
+
+@derive(std.Json)
+struct Baseline { machine: str }
+
+fn Hub.choose_baseline(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
+    if ask.header("x-skep-action") != .Some("baseline") { return refused(403, "confirm the change from the page") }
+    let chosen = std.json.decode<Baseline>(c.text(MOST_LOGIN)?) catch { _ => return refused(400, "choose a machine") }
+    if !hub.setups()?.machines.contains(chosen.machine) { return refused(400, "the machine has no setup") }
+    set_baseline(hub.folder, chosen.machine)?
+    json(200, hub.setups()?.compared())
 }
 
 fn Hub.ask_all(hub: Hub, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
