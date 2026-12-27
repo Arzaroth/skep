@@ -1,6 +1,6 @@
 import { availability } from "./fleet.ts";
 import { hub } from "./hub.svelte.ts";
-import type { Difference, Reserved } from "./types.ts";
+import type { CleanupTarget, Difference, Reserved } from "./types.ts";
 
 type Part = Difference["parts"][number];
 type Action =
@@ -8,6 +8,7 @@ type Action =
   | { kind: "pause" | "resume" }
   | { kind: "cancel" | "stop"; pid: number; started: string; program: string }
   | { kind: "load" | "unload"; model: string }
+  | { kind: "clean"; what: string; targets: CleanupTarget[] }
   | { kind: "sync"; setting: { baseline: string; agent: string; item: string; part: Part } };
 
 export type Request = Action & { machine: string };
@@ -19,6 +20,10 @@ const machines = $derived(new Map(hub.state?.machines.map((machine) => [machine.
 export function enabled(name: string) {
   const machine = machines.get(name);
   return !hub.lost && !!machine?.report?.controls && availability(machine, hub.now) !== "unavailable";
+}
+
+export function canClean(name: string) {
+  return enabled(name) && machines.get(name)?.report?.cleanup === true;
 }
 
 export function canSync(agent: string, item: string, part: Part) {

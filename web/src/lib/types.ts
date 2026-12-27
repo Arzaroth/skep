@@ -28,7 +28,8 @@ export interface Ended {
   peak: number;
   killed: boolean;
 }
-export interface Place { folder: string; what: string; size: number; used: number }
+export interface CleanupTarget { path: string; stamp: string; size: number }
+export interface Place { folder: string; what: string; size: number; used: number; targets?: CleanupTarget[] }
 export interface Storage { places: Place[]; error: string | null; read_at: number }
 export interface Tool<Value> { read_at: number; error: string | null; value: Value | null }
 
@@ -73,6 +74,7 @@ export interface Tools { TokenGauge?: Tool<TokenGauge>; Remuda?: Tool<Remuda>; K
 
 export interface Report {
   controls?: boolean | null;
+  cleanup?: boolean;
   paused?: boolean;
   takes?: { projects: string[]; ram: number | null; cpus: number | null } | null;
   error: string | null;

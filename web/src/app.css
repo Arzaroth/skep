@@ -1561,6 +1561,12 @@ body:has(.login) {
   }
 }
 
+@media (width < 30rem) {
+  .find:not(:focus-within) input::placeholder { color: transparent; }
+  .find:not(:focus-within) .icon { left: calc(50% - 0.6rem); }
+  .bar > div:has(.find:focus-within) :is(.name, .theme, button) { display: none; }
+}
+
 @media (width < 48rem) {
   h1 {
     font-size: 1.45rem;
