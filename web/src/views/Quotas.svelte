@@ -39,7 +39,8 @@
   const out = $derived(measured.filter(({ windows }) => windows.some(({ fraction }) => fraction >= 1)).map(({ label }) => label));
 
   const end = $derived(hub.usage?.now ?? 0);
-  const colors = ["#68b7fe", "#f0a150", "#51c79a", "#c79bfa", "#fb819c"];
+  const colors = ["light-dark(#126197, #68b7fe)", "light-dark(#a54c07, #f0a150)", "light-dark(#006a4b, #51c79a)",
+    "light-dark(#7041ac, #c79bfa)", "light-dark(#ab2951, #fb819c)"];
   function signedIn(label: string): string[] {
     const places = new Map<string, string[]>();
     for (const login of active.filter(({ provider }) => provider.toLowerCase() === label.toLowerCase())) {
@@ -69,22 +70,25 @@
         <small class={{ error: row.stale }}>{row.stale ? "Old, " + (row.stale_reason ?? "read") : "Read"} <Ago at={row.read_at} /></small>
       </header>
       {#each row.windows as window (window.label)}
-        {const next = $derived(forecast(window))}
+        {const old = $derived(row.stale || end - row.read_at > 7200)}
+        {const next = $derived(old ? null : forecast(window))}
         {const name = $derived(row.label + " " + window.label)}
         <div class="limit">
           <div class="amount" title={window.tooltip}>
             <strong>{window.label}</strong>
             <div><b>{view === "left" ? Math.round((1 - window.fraction) * 100) + "%" : window.value}</b> {view === "left" ? "left" : "used"}</div>
             <Meter {name} share={window.fraction} mark={window.marker} isLow={window.fraction >= 1} />
-            <small>{window.value} used</small>
+            <small>{view === "left" ? window.value + " used" : Math.round((1 - window.fraction) * 100) + "% left"}</small>
           </div>
           <div class="graph">
-            <QuotaGraph points={courseOf(hub.usage?.limits ?? [], row.label, window.label)} {end} {hours} {view} {window} stale={row.stale} readAt={row.read_at} {name} />
+            <QuotaGraph points={courseOf(hub.usage?.limits ?? [], row.label, window.label, row.machine)} {end} {hours} {view} {window} stale={old} readAt={row.read_at} {name} />
           </div>
           <div class="reset">
-            <small>{window.reset ? "Resets in" : "No reset time"}</small>
-            <strong>{window.reset ?? ""}</strong>
-            <span class={next.isOut ? "error" : "none"}>{next.text}</span>
+            <small>{old ? "Old reading" : window.reset ? "Resets in" : "No reset time"}</small>
+            {#if next}
+              <strong>{window.reset ?? ""}</strong>
+              <span class={next.isOut ? "error" : "none"}>{next.text}</span>
+            {/if}
           </div>
         </div>
       {:else}

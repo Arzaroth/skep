@@ -15,8 +15,8 @@
   const steps = $derived(drain ? Math.min(hours, 96) : 192);
   const values = $derived(series(points, end - span, end, view, steps));
   const high = $derived(drain ? Math.max(.01, Math.ceil(Math.max(...values.map((v) => v ?? 0)) * 100) / 100) : 1);
-  const future = $derived(stale || drain || end - readAt > 7200 ? null : projection(window));
-  const ahead = $derived(future && readAt + future.reset - end >= span * .18 ? Math.min(span / 2, readAt + future.reset - end) : 0);
+  const future = $derived(stale || drain ? null : projection(window));
+  const ahead = $derived(future && readAt + future.after > end ? Math.min(span / 2, readAt + future.reset - end) : 0);
   const width = $derived(1000 * span / (span + Math.max(0, ahead)));
   const x = (n: number) => (n + 1) * width / steps;
   const y = (v: number) => Math.min(100, Math.max(0, 100 - 100 * v / high));
@@ -36,7 +36,7 @@
     return { line, area };
   });
   const next = $derived.by(() => {
-    if (!future || ahead < span * .18 || window.fraction === null) return null;
+    if (!future || ahead <= 0 || window.fraction === null) return null;
     const elapsed = Math.max(0, end - readAt);
     if (elapsed >= future.after) return null;
     const project = (seconds: number) => {
@@ -88,8 +88,8 @@
         aria-valuetext={index == null ? "Latest" : date(end - span + span * (index+1) / steps) + ", " + (values[index] == null ? "No reading" : amount(values[index]!))}
         oninput={(e) => pointer = (e.currentTarget.valueAsNumber + .5) / steps} onblur={() => pointer = null} />
     </div>
-    <div class="guide"><span>{hours >= 24 ? hours / 24 + "d" : hours + "h"} ago</span>
-      {#if next}<span style:left={width / 10 + "%"} class="now">Now</span><span>{Math.round(ahead / 3600) > 0 ? "+" + Math.round(ahead / 3600) + "h" : date(end + ahead)}</span>
+    <div class="guide"><span>{hours > 24 ? hours / 24 + "d" : hours + "h"} ago</span>
+      {#if next}<span style:left={width / 10 + "%"} class="now">Now</span>{#if ahead >= span * .18}<span>+{Math.round(ahead / 3600)}h</span>{/if}
       {:else}<span>Now</span>{/if}
     </div>
   </figure>

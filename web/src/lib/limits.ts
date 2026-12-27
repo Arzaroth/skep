@@ -2,8 +2,8 @@ import type { Course, QuotaWindow } from "./types.ts";
 
 const SILENT_AFTER = 2 * 3600;
 
-export function courseOf(courses: Course[], account: string, window: string): Course["points"] {
-  const found = courses.filter((course) => course.account === account && course.window === window);
+export function courseOf(courses: Course[], account: string, window: string, machine?: string): Course["points"] {
+  const found = courses.filter((course) => course.account === account && course.window === window && (!machine || course.machine === machine));
   return found.sort((a, b) => b.points.length - a.points.length)[0]?.points ?? [];
 }
 
@@ -47,12 +47,26 @@ export function projection(window: QuotaWindow) {
 
 export function series(points: Course["points"], start: number, end: number, view: View, steps: number) {
   const step = (end - start) / steps;
-  const values = sampled(points, start - step, end, steps + 1);
-  return values.slice(1).map((value, i) => {
-    if (value === null) return null;
-    if (view === "left") return 1 - value;
-    if (view === "used") return value;
-    const before = values[i];
-    return before == null || value < before ? null : (value - before) * 3600 / step;
-  });
+  if (view !== "drain")
+    return sampled(points, start, end, steps).map((v) => v == null || view === "used" ? v : 1 - v);
+  const used = Array<number>(steps).fill(0);
+  const duration = Array<number>(steps).fill(0);
+  const gaps = new Set<number>();
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!, b = points[i]!;
+    if (b.at <= start || a.at >= end || b.at <= a.at) continue;
+    const rate = (b.used - a.used) / (b.at - a.at);
+    for (let bin = Math.max(0, Math.floor((a.at - start) / step)); bin < steps; bin++) {
+      const left = start + bin * step;
+      if (left >= b.at) break;
+      if (rate < 0 || b.at - a.at > SILENT_AFTER) {
+        gaps.add(bin);
+        continue;
+      }
+      const seconds = Math.min(left + step, b.at) - Math.max(left, a.at);
+      used[bin]! += rate * seconds;
+      duration[bin]! += seconds;
+    }
+  }
+  return used.map((v, i) => gaps.has(i) || !duration[i] ? null : v * 3600 / duration[i]!);
 }
