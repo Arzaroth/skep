@@ -11,6 +11,9 @@ A resource it does not ask for never blocks it, even when that one is full.
   20 GiB, unless the settings say otherwise. A `disk` that is set applies to every
   disk as it is.
 
+On Jobs, the free RAM of a worker takes account of active reservations and RAM
+promised to running jobs. A ready worker may still lack the room a particular job needs.
+
 A machine without `nvidia-smi` has no GPU. If the tool is there and fails, or
 prints something unreadable, the command fails with 2.
 

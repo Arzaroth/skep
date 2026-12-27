@@ -1,9 +1,11 @@
 # Agent setups
 
 One machine is the baseline. skep shows how the coding agents of the others are set up
-differently: instructions, settings, skills, subagents and commands. It changes nothing.
+differently: instructions, settings, skills, subagents and commands. The files stay as they are.
 
-`skep hub baseline <machine>` chooses it, on the hub. `skep drift` lists the differences
+In **Tools → Agents**, choose a machine that has sent a setup and press **Set baseline**.
+The comparison changes immediately for this page and on the next read for other pages.
+`skep hub baseline <machine>` also chooses it on the hub. `skep drift` lists the differences
 of the machine it runs on, `--lines` what differs inside each file, and the page shows
 every agent on every machine: the same, different, not set up, or only there.
 

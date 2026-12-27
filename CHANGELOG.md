@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Choose the setup baseline in Agents. Jobs shows which workers take a project and
+  Storage shows how much room is left above each disk’s reserve.
+- Browse packages by machine in Versions. Report-only machines can send inventories
+  with `share_packages = true` under `[hub]`.
+- Keep paging through ended jobs when a group ending in the same second spans the
+  page limit at the end of a day.
+
 - When `nvidia-smi` fails, the error gives its exit status in the same words as for other tools.
 - The Rust version is gone from the repository. 0.6.0 is the last one that holds it.
 - Models lists every downloaded Strata model, also when it is not loaded. This needs Kiln 1.10.0
