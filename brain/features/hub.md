@@ -38,8 +38,8 @@ Usage and Tools hold several pages, shown as tabs. Each view has its own address
 |---|---|
 | `/` | the RAM that is free for jobs, every machine side by side, what needs a look, the jobs, the quotas and the load. `/machines` opens it too |
 | `/machines/<name>` | one machine: memory, processor, disks, load, jobs and what is worth cleaning |
-| `/jobs` | the jobs of all machines, what they asked for and use, why some wait, and those that ended in the last 30 days |
-| `/storage` | the space used by each machine, its disks from the fullest, and what is worth cleaning |
+| `/jobs` | workers by availability and the projects they take, the jobs of all machines, what they asked for and use, why some wait, and those that ended in the last 30 days |
+| `/storage` | the space used by each machine, its disks by fullness, space above reserve or name, and what is worth cleaning |
 | `/tokens` | tokens and their cost by day or month, split by model, machine and account |
 | `/quotas` | each quota with its forecast, and how full it was over the last 8 days |
 | `/models` | the local models of all machines |
@@ -70,6 +70,8 @@ hub did not confirm it, because the session may then still be open.
 
 | Request | Answer |
 |---|---|
+| `POST /api/inventory` | takes an inventory with a report-only token |
+| `POST /api/baseline` | sets the comparison baseline for a logged-in owner and returns the new comparison |
 | `POST /api/report` | takes a report, with the token of the machine |
 | `POST /api/login`, `POST /api/logout` | starts and ends a session |
 | `POST`, `GET /api/ask` | asks all machines, and tells what they answered so far |
@@ -107,7 +109,19 @@ Versions compares the versions of skep, Remuda, TokenGauge and Kiln. It checks p
 dpkg-query, rpm and Homebrew in order. The first installed one supplies the list.
 A machine sends its first 5,000 packages. The page lists those whose versions differ between
 machines that share a package manager, and finds any other by name or version.
-It never updates packages.
+Choose one machine in Packages to browse its list, even if it is the only one with that
+package manager. The page never updates packages.
+
+An agent that only reports can send the same inventory separately. On that machine set
+`share_packages = true` under `[hub]` in `config.toml`. The agent sends it on its next
+minute check and then hourly. `skep agent --once` sends it immediately. Versions shows
+when the hub received it. The hub uses it for two hours at most, while the machine
+still reports. Restarting the hub or replacing the token leaves it waiting for the
+next upload. A failed read replaces the previous list with the error.
+
+Jobs shows a worker as unavailable after 45 seconds without a report, the same limit
+as for sending it a job. A machine that only reports counts as local only. An idle
+worker with free RAM and no reservation is ready. A busy one may still fit a job.
 
 ## What needs attention
 

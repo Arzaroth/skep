@@ -184,6 +184,21 @@ test("the jobs of a worktree are listed with their project", () => {
   assert.deepEqual(folders.map(fleet.projectOf), ["/r/skep", "/r/skep", "/r/other", "/r/skep", "/r/skep"]);
 });
 
+test("availability separates local machines, stale workers and partial reservations", () => {
+  const takes = { projects: ["*"] };
+  const reserved = { ram: GIB, until: 170, whole: false };
+  const workers = [
+    machine("new", null), machine("gone", { takes }, 54), machine("broken", { takes, error: "lost" }),
+    machine("local"), machine("held", { takes, reserved }), machine("full", { takes, ram_free: GIB }),
+    machine("busy", { takes, jobs: [{ state: "waiting" }] }), machine("ready", { takes }, 55),
+  ];
+  assert.deepEqual(workers.map((one) => fleet.availability(one, 100)),
+    ["unavailable", "unavailable", "unavailable", "local", "reserved", "busy", "busy", "ready"]);
+  assert.equal(fleet.freeForJobs(built({ reserved }), 100), 5 * GIB);
+  assert.equal(fleet.freeForJobs(built({ reserved }), 170), 6 * GIB);
+  assert.equal(fleet.freeForJobs(built({ reserved: { ...reserved, whole: true } }), 100), 0);
+});
+
 test("the fullest disk comes first and memory disks are left out", () => {
   const disk = (folder: string, free: number, own = {}) => ({ folder, total: 100 * GIB, free: free * GIB, kept: null, error: null, ...own });
   const found = fleet.disks([
@@ -191,6 +206,9 @@ test("the fullest disk comes first and memory disks are left out", () => {
     machine("b", { disks: [disk("/", 9), disk("/usr", 9, { kept: GIB })] }),
   ]);
   assert.deepEqual(found.map(({ machine, folder, isLow }) => [machine, folder, isLow]), [["b", "/", true], ["b", "/usr", false], ["a", "/", false]]);
+  assert.deepEqual(fleet.ordered(found, "name").map((disk) => disk.machine), ["a", "b", "b"]);
+  assert.deepEqual(fleet.ordered(found.toReversed(), "room").map((disk) => disk.folder), ["/", "/usr", "/"]);
+  assert.equal(fleet.ordered(found, "room")[0].isLow, true);
   assert.equal(fleet.systemDisk([disk("/data", 1), disk("/", 2)] as never)?.folder, "/");
   assert.equal(fleet.systemDisk([disk("/data", 1)] as never)?.folder, "/data");
 });
@@ -422,6 +440,12 @@ test("token use is read once a minute and says when it cannot be", async () => {
   const reading = hub.refresh();
   next("/api/state")(200, NOW);
   await reading;
+  const setup = next("/api/setups");
+  const second = hub.refresh();
+  next("/api/state")(200, NOW);
+  await second;
+  assert.throws(() => next("/api/setups"), /was not asked for/);
+  setup(500, { error: "no setup" });
   const first = hub.loadUsage();
   next("/api/usage")(500, { error: "no usage" });
   await first;
@@ -483,6 +507,34 @@ test("a history or a comparison that cannot be read says so", async () => {
   assert.deepEqual(hub.past("forge"), { hours: 24, history: null, lost: "no history" });
   hub.hours = 168;
   assert.equal(hub.past("forge"), undefined);
+});
+
+test("a baseline change wins over an older read and cannot restore data after logout", async () => {
+  const { hub, next } = await open();
+  const reading = hub.refresh();
+  next("/api/state")(200, NOW);
+  await reading;
+  const previous = next("/api/setups");
+  const change = hub.chooseBaseline("moor");
+  await hub.chooseBaseline("ignored");
+  next("/api/baseline")(200, { baseline: "moor", machines: {} });
+  await change;
+  previous(200, { baseline: "forge" });
+  await settled();
+  assert.equal(hub.setups?.baseline, "moor");
+  const failed = hub.chooseBaseline("unknown");
+  next("/api/baseline")(400, { error: "no setup" });
+  await failed;
+  assert.match(hub.setupsLost, /no setup/);
+  assert.equal(hub.setups?.baseline, "moor");
+  const late = hub.chooseBaseline("forge");
+  const leaving = hub.logOut();
+  next("/api/logout")(200, {});
+  await leaving;
+  next("/api/baseline")(200, { baseline: "forge" });
+  await late;
+  assert.equal(hub.setups, null);
+  assert.equal(hub.savingBaseline, false);
 });
 
 test("a log in whose figures cannot be read says so", async () => {
@@ -565,7 +617,9 @@ test("activity keeps the newest request and drops late replies on logout", async
 });
 
 test("inventory counts distinguish empty lists from failed reads in both agents", async () => {
-  const { hasInventory } = await import("./src/lib/inspect.ts");
+  const { hasInventory, validTime } = await import("./src/lib/inspect.ts");
+  for (const bad of [0, -1, 1.1, "1", null, Infinity, 8_640_000_000_001]) assert.equal(validTime(bad), false);
+  assert.equal(validTime(1_800_000_000), true);
   assert.equal(hasInventory({ packages: [], error: null }), true);
   assert.equal(hasInventory({ packages: [], error: "pacman failed" }), false);
   assert.equal(hasInventory({ error: "pacman failed" }), false);
@@ -588,6 +642,7 @@ test("packages are compared between machines that share a package manager", asyn
   assert.deepEqual(all.map((one) => differing(one, stocks)), [["a", "b"], [], [], [], []]);
   const names = (text: string) => search(all, text).map(({ name }) => name);
   assert.deepEqual([names(" GIT "), names("i"), names("8.2"), names("nothing")], [["git", "libgit"], ["git", "libgit", "vi"], ["curl"], []]);
+  assert.deepEqual(search(packages([stocks[0]]), "8.2"), []);
   assert.deepEqual(packages([]), []);
 });
 

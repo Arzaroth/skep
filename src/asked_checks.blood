@@ -1,5 +1,11 @@
 namespace skep.checks
 
+fn inventory_at(port: u16, session: str) -> str needs { std.sys.Net } {
+    let answer = call(port, "POST /api/ask", session, "{\"inspect\":\"maintenance\"}")
+    let id = std.text.split(answer.body, "\"")[3]
+    call(port, "GET /api/ask?id=${id}", session).body
+}
+
 /// Searches for a parser, and gives the path that says what was found so far.
 fn searched(port: u16, session: str) -> str needs { std.sys.Net } {
     let answer = call(port, "POST /api/ask", session, "{\"search\":{\"words\":[\"parser\"],\"space\":null}}")
@@ -32,6 +38,25 @@ pub fn every_machine_is_asked_once_and_answers_once(tmp: std.r#test.TempDir) nee
         assert call(port, "GET /api/asked", bearer(tower)).body == "null" && call(port, sent, bearer(old), "{}").status == "404"
         assert call(port, sent, bearer(tower), "{\"value\":{\"found\":[7]}}").status == "200" && call(port, sent, bearer(tower), "{}").status == "404"
         assert call(port, "GET /api/ask?id=${id}", session).body.contains("\"value\":{\"found\":[7]}")
+        let upload = "POST /api/inventory"
+        let inventory = "{\"reported_at\":1,\"tools\":{\"skep\":\"1.0\"},\"manager\":\"rpm\",\"count\":1,\"packages\":[\"test 1.el10\"]}"
+        assert call(port, upload, session, inventory).status == "403"
+        assert call(port, upload, bearer(tower), inventory).status == "403"
+        assert call(port, upload, bearer(leaf), "[").status == "400"
+        assert call(port, upload, bearer(leaf), "{\"tools\":{},\"manager\":\"rpm\",\"count\":1}").status == "400"
+        assert inventory_at(port, session).contains("no inventory received")
+        assert call(port, upload, bearer(leaf), inventory).status == "200"
+        let stock = inventory_at(port, session)
+        assert stock.contains("\"leaf\":{\"error\":null,\"value\":{") && stock.contains("test 1.el10") && !stock.contains("\"reported_at\":1,")
+        assert call(port, "GET /api/asked", bearer(leaf)).status == "403"
+        assert call(port, "POST /api/report", bearer(leaf), "{\"takes\":{\"projects\":[\"restricted\"]}}").status == "200"
+        assert !call(port, "GET /api/state", session).body.contains("restricted")
+        let private_id = searched(port, session)
+        let hidden = call(port, "GET /api/ask?id=${private_id}", session).body
+        assert hidden.contains("it may only report") && !hidden.contains("test 1.el10")
+        skep.auth.remove_machine(folder, "leaf") ?? ()
+        let _ = skep.auth.add_machine(folder, "leaf", true) ?? ""
+        assert !inventory_at(port, session).contains("test 1.el10")
         let next = searched(port, session)
         for _ in 0..19 { let _ = searched(port, session) }
         assert call(port, "GET /api/ask?id=${id}", session).status == "404" && call(port, "GET /api/ask?id=${next}", session).status == "200"

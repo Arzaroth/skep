@@ -13,7 +13,8 @@ struct Vital { id: str, level: str }
 struct Router { installed: bool, proxy: Option<Proxy> = .None, service: Option<str> = .None }
 
 @derive(std.Json)
-struct Maintenance {
+pub struct Maintenance {
+    reported_at: u64 = 0,
     tools: std.Map<str, str>,
     manager: str = "",
     count: u64 = 0,
@@ -55,7 +56,7 @@ fn version(program: str) -> str needs { std.sys.Process } {
     "Unknown"
 }
 
-fn maintenance(sources: skep.Sources) -> Maintenance needs { std.sys.Process } {
+pub fn maintenance(sources: skep.Sources) -> Maintenance needs { std.sys.Process } {
     let tools = std.Map.new<str, str>()
     tools.insert("skep", skep.cli.version())
     tools.insert("Remuda", version(sources.remuda))

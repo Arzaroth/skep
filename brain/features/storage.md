@@ -1,5 +1,7 @@
 # Storage
 
+On the page, sort disks by fullness, space above reserve or machine. Focus or select a disk path to see its size, use and reserve. The bar above the list colours used space by machine. The last readings of silent machines appear separately and do not count towards free space.
+
 `skep storage` looks for folders that can be made again or are no longer needed. It
 only lists them. `[storage]` in `config.toml` sets where to look and from which size:
 

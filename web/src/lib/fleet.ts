@@ -2,6 +2,7 @@ import { parts } from "./comb.ts";
 import type { Disk, Job, Machine, Place, Report } from "./types.ts";
 
 export const LATE = 60;
+const WORKER_FRESH_SECONDS = 45;
 
 export type State = "new" | "silent" | "broken" | "reserved" | "busy" | "ready";
 export const STATES: Record<State, string> = {
@@ -35,6 +36,17 @@ const sum = (values: number[]) => values.reduce((total, value) => total + value,
 export const freeForJobs = (report: Report, now: number): number =>
   parts(report, now).find(({ kind }) => kind === "free")?.bytes ?? 0;
 
+export type Availability = "ready" | "busy" | "reserved" | "unavailable" | "local";
+
+export function availability(machine: Machine, now: number): Availability {
+  const { report, seen } = machine;
+  if (!report || report.error || now - seen > WORKER_FRESH_SECONDS) return "unavailable";
+  if (!report.takes?.projects.length) return "local";
+  if (report.reserved && report.reserved.until > now) return "reserved";
+  if (report.jobs.length || !freeForJobs(report, now)) return "busy";
+  return "ready";
+}
+
 export type Row<Value> = Value & { machine: string };
 
 export const jobs = (machines: Machine[]): Row<Job>[] =>
@@ -58,6 +70,16 @@ export function disks(machines: Machine[]): DiskRow[] {
         }),
     )
     .sort((a, b) => b.share - a.share);
+}
+
+export type DiskOrder = "full" | "room" | "name";
+
+export function ordered(rows: DiskRow[], by: DiskOrder): DiskRow[] {
+  return rows.toSorted((a, b) => {
+    if (by === "room") return (a.free - a.keeps) - (b.free - b.keeps);
+    if (by === "name") return a.machine.localeCompare(b.machine) || a.folder.localeCompare(b.folder);
+    return b.share - a.share;
+  });
 }
 
 export const places = (machines: Machine[]): Row<Place>[] =>

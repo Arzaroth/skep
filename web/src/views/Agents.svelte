@@ -1,6 +1,7 @@
 <script lang="ts">
   import { rows, type Cell } from "../lib/agents.ts";
   import { count } from "../lib/fleet.ts";
+  import { hub } from "../lib/hub.svelte.ts";
   import type { Setups } from "../lib/types.ts";
   import Ago from "../parts/Ago.svelte";
   import Head from "../parts/Head.svelte";
@@ -21,6 +22,18 @@
   let open = $state<{ agent: string; machine: string } | null>(null);
 
   const machines = $derived(Object.entries(compared?.machines ?? {}));
+  let wanted = $state("");
+  const names = $derived(machines.map(([name]) => name).sort());
+  const selected = $derived(names.includes(wanted) ? wanted : "");
+
+  async function choose() {
+    await hub.chooseBaseline(selected);
+    if (!hub.setupsLost) {
+      wanted = "";
+      open = null;
+    }
+  }
+
   const differing = $derived(machines.reduce((sum, [, { differences }]) => sum + differences.length, 0));
   const table = $derived(compared ? rows(compared) : []);
   const own = $derived(
@@ -31,10 +44,19 @@
 </script>
 
 <Head title="Agents">
+  {#if names.length}
+    <select aria-label="Comparison baseline" disabled={hub.savingBaseline} bind:value={() => selected, (value) => (wanted = value)}>
+      <option value="">{compared?.baseline ? "Change baseline…" : "Choose a baseline…"}</option>
+      {#each names as name (name)}<option value={name}>{name}</option>{/each}
+    </select>
+    <button class="apply" disabled={!selected || hub.savingBaseline} onclick={choose}>
+      {hub.savingBaseline ? "Saving…" : "Set baseline"}
+    </button>
+  {/if}
   {#snippet says()}
     {#if compared?.baseline && compared.baseline_at}
-      The rules, skills, hooks and settings of each coding agent, compared with {compared.baseline}.
-      <b>{count(differing, "difference")}</b> found. The page changes nothing.
+      <span role="status">Comparing agent files with <b>{compared.baseline}</b>.</span>
+      <b>{count(differing, "difference")}</b> found. Changing the baseline leaves the agent files untouched.
     {/if}
   {/snippet}
 </Head>
@@ -43,7 +65,7 @@
 {#if !compared}
   {#if !lost}<p class="none">Reading.</p>{/if}
 {:else if !compared.baseline}
-  <p>Choose the machine to compare with: <code>skep hub baseline &lt;machine></code></p>
+  <p>{names.length ? "Choose a machine to compare the others with. This leaves the agent files untouched." : "No machine has sent its setup yet."}</p>
 {:else if !compared.baseline_at}
   <p>{compared.baseline} has not sent its setup yet.</p>
 {:else}

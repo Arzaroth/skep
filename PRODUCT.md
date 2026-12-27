@@ -25,7 +25,7 @@ shows the same thing: who holds the memory of each machine, and what is promised
 
 ## Capabilities and Constraints
 
-- The page reads. It changes nothing on a machine.
+- The owner can set the setup baseline on the hub. The page leaves files and queues on the machines alone.
 - A machine that cannot be read is shown as such and left out of the totals. Old figures
   stay visible with their age.
 - skep owns the queue and what it reads from the machine. Accounts come from Remuda, token

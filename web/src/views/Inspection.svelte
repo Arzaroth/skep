@@ -3,7 +3,7 @@
   import { Asking, type Replies } from "../lib/asking.svelte.ts";
   import { count, stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
-  import { hasInventory, proxyPage, tools, type Inspection } from "../lib/inspect.ts";
+  import { hasInventory, proxyPage, tools, validTime, type Inspection } from "../lib/inspect.ts";
   import type { Machine } from "../lib/types.ts";
   import Ago from "../parts/Ago.svelte";
   import Head from "../parts/Head.svelte";
@@ -54,7 +54,7 @@
   <button disabled={check.isAsking} onclick={refresh}>{check.isAsking ? "Reading…" : "Read again"}</button>
   {#snippet says()}
     {#if machines.length}
-      <b>{read.length}</b> of {count(machines.length, "machine")} answered{#if router}. Remuda is installed on <b>{installed.length}</b> and up on <b>{up}</b>. Its proxy is set to run on <b>{enabled.length}</b>{#if enabled.some((one) => one.proxy?.lan)}, and to open to the LAN on <b>{enabled.filter((one) => one.proxy?.lan).length}</b>{/if}.{:else}.
+      <b>{read.length}</b> of {count(machines.length, "machine")} {router ? "answered" : "with version data"}{#if router}. Remuda is installed on <b>{installed.length}</b> and up on <b>{up}</b>. Its proxy is set to run on <b>{enabled.length}</b>{#if enabled.some((one) => one.proxy?.lan)}, and to open to the LAN on <b>{enabled.filter((one) => one.proxy?.lan).length}</b>{/if}.{:else}.
         {#if versions.length}<strong class="warn">{versions.join(", ")} {versions.length === 1 ? "differs" : "differ"} between machines.</strong>{:else if read.length > 1}The known versions are the same everywhere.{/if}
       {/if}
       {#if started}<span class="none">Asked <Ago at={started} />.</span>{/if}
@@ -78,7 +78,10 @@
         <tbody>
           {#each rows as { name, value, error } (name)}
             <tr>
-              <td><Name {name} /></td>
+              <td>
+                <Name {name} />
+                {#if validTime(value?.reported_at)}<small>Reported <Ago at={value.reported_at} /></small>{/if}
+              </td>
               {#if !value || (router && !value.installed)}
                 <td colspan="4" class="wide none">{error || "Remuda is not installed"}</td>
               {:else if router}

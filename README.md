@@ -130,7 +130,12 @@ On machines that have them, skep also shows the quotas of
 
 **Router** checks Remuda on each machine. Enter the address of its Remuda page
 to open the proxy controls there. **Versions** compares tool versions and
-shows which installed packages differ between machines, or finds one by name or version. Both read on demand.
+shows which installed packages differ between machines, or finds one by name or version. Select a machine in Packages to browse its list.
+
+For a machine that only reports, update the hub and agent, then set
+`share_packages = true` under `[hub]` in the agent’s `config.toml`. It sends installed
+versions and up to 5,000 packages once an hour. **Read again** shows the last upload.
+The machine keeps its report-only token.
 
 Open **Activity** to see jobs that ended, alerts that cleared, changes to agents and
 skep upgrades. Its **Logs** tab asks the machines for recent Remuda and skep messages.
@@ -179,6 +184,10 @@ exclude = ["git.example.com", "~/clients"]
 ```
 
 ### Compare how agents are set up
+
+In **Tools → Agents**, choose a machine and press **Set baseline**. This changes the
+comparison on the hub and in `skep drift`. The agent files stay as they are.
+You can also do it from the command line.
 
 ```console
 $ skep hub baseline tower   # on the hub, once

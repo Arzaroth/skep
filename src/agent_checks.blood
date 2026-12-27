@@ -164,6 +164,32 @@ pub fn a_machine_says_how_it_differs(tmp: std.r#test.TempDir) needs { std.sys.Ho
     write(tmp, "config.toml", "[setups]\nshare = false\n")?
     let _ = sent(tmp)
     assert skep_says(sources, "agent --once") == "reported to http://hub:7077" && !sent(tmp).contains("/api/setup")
+    let link = skep.agent.link(sources)?
+    let last = skep.agent.Inventory {}
+    skep.agent.share_inventory(sources, link, mut last)?
+    assert last.attempted is .None && sent(tmp) == ""
+    write(tmp, "config.toml", "[hub]\nshare_packages = true\n[setups]\nshare = false\n")?
+    script(tmp, "bin/rpm", "printf 'z 1.el10\\na 2.el10\\n'")?
+    skep.agent.share_inventory(sources, link, mut last)?
+    let inventory = sent(tmp)
+    assert inventory.contains("/api/inventory") && inventory.contains("a 2.el10") && inventory.contains("z 1.el10")
+    skep.agent.share_inventory(sources, link, mut last)?
+    assert sent(tmp) == ""
+    assert skep_says(sources, "agent --once") == "reported to http://hub:7077" && sent(tmp).contains("/api/inventory")
+    last = skep.agent.Inventory {}
+    write(tmp, "bin/curl.code", "7")?
+    skep.agent.share_inventory(sources, link, mut last) catch { _ => () }
+    assert sent(tmp).contains("/api/inventory") && last.problem is .Some(_)
+    skep.agent.share_inventory(sources, link, mut last) catch { _ => () }
+    assert sent(tmp) == ""
+    std.sys.Fs.remove("${tmp.path()}/bin/curl.code")?
+    write(tmp, "config.toml", "[hub]\nshare_packages = true\n")?
+    script(tmp, "bin/curl", "body=$$(cat); echo \"$$body\" >> \"$$0.asked\"; case $$body in */api/inventory*) exit 7 ;; esac")?
+    assert skep_says(sources, "agent --once").starts_with("2: ")
+    let attempted = sent(tmp)
+    assert attempted.contains("/api/setup") && attempted.contains("/api/inventory")
+    hub(tmp)?
+    write(tmp, "config.toml", "[setups]\nshare = false\n")?
     let _ = skep_says(sources, "drift")
     let asked = sent(tmp)
     assert asked.contains("/api/setup") && !asked.contains("Be brief.")

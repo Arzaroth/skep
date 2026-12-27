@@ -174,6 +174,10 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
     }
     let what = "${ask.method} ${ask.path}"
     match what {
+        "POST /api/inventory" => {
+            let .Some(key) = skep.auth.reporter_key(hub.folder, token(ask))? else { return refused(403, "a report-only token is required") }
+            return hub.asked.inventory(key, mut c)?
+        },
         "POST /api/report" => return hub.take_report(ask, mut c)?,
         "POST /api/login" => return hub.log_in(mut c)?,
         "POST /api/setup" => return hub.take_setup(ask, mut c)?,
@@ -199,6 +203,7 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
         "GET /api/usage" => json(200, hub.usage(ask, now)?),
         "GET /api/activity" => json(200, hub.activity(ask, now)?),
         "GET /api/ended" => json(200, hub.ended(ask, now)?),
+        "POST /api/baseline" => hub.choose_baseline(ask, mut c)?,
         "GET /api/setups" => json(200, hub.setups()?.compared()),
         _ => {
             let page: Option<skep.page.File> = if ask.method == "GET" { skep.page.at(ask.path) } else { .None }
@@ -207,14 +212,23 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
     }
 }
 
+@derive(std.Json)
+struct Baseline { machine: str }
+
+fn Hub.choose_baseline(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
+    if ask.header("x-skep-action") != .Some("baseline") { return refused(403, "confirm the change from the page") }
+    let chosen = std.json.decode<Baseline>(c.text(MOST_LOGIN)?) catch { _ => return refused(400, "choose a machine") }
+    if !hub.setups()?.machines.contains(chosen.machine) { return refused(400, "the machine has no setup") }
+    set_baseline(hub.folder, chosen.machine)?
+    json(200, hub.setups()?.compared())
+}
+
 fn Hub.ask_all(hub: Hub, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
     let text = c.text(MOST_LOGIN)?
     let question = std.json.decode<skep.asked.Question>(text) catch { std.json.Bad { .. } => return refused(400, "this is not a question") }
     if question.is_empty() { return refused(400, "say what to ask") }
     let seen = hub.known_machines()?
-    let only_report = std.Vec.new<str>()
-    for name in seen.keys() { if skep.auth.only_reports(hub.folder, name)? { only_report.push(name.clone()) } }
-    hub.asked.ask(question, seen, only_report)?
+    hub.asked.ask(question, seen, skep.auth.reporters(hub.folder)?)?
 }
 
 fn Hub.setups(hub: Hub) -> skep.drift.Kept needs { std.sys.Fs } fails { skep.store.BadFile } {
@@ -324,13 +338,18 @@ fn Hub.state(hub: Hub, now: u64) -> State needs { std.sys.Fs, std.sys.Stdio } fa
     let start = std.u64.saturating_sub(now, HOUR)
     let last_hour = skep.history.since("${hub.folder}/history", start, now)?
     let seen = hub.known_machines()?
+    let reporters = skep.auth.reporters(hub.folder)?
     let machines = std.Vec.new<Machine>()
     for name in skep.auth.machines(hub.folder)? {
         let one = seen.lookup(name)
         machines.push(Machine {
             name: name.clone(),
             seen: if one is .Some(one) { .Some(one.at) } else { .None },
-            report: if one is .Some(one) { .Some(brief(one.report)) } else { .None },
+            report: if one is .Some(one) {
+                let shown = brief(one.report)
+                if reporters.contains(name) { shown.takes = .None }
+                .Some(shown)
+            } else { .None },
             peak: skep.history.peaks(of(last_hour, name), start, now, 1)[0].clone(),
         })
     }

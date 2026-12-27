@@ -1,4 +1,4 @@
-import { ask, reason, Refused } from "./api.ts";
+import { ask, reason, Refused, setBaseline } from "./api.ts";
 import { cellSize } from "./comb.ts";
 import { readable } from "./fleet.ts";
 import { looks } from "./look.ts";
@@ -29,6 +29,9 @@ class Hub {
   #ahead = 0;
   #timer = 0;
   #setupsAt = 0;
+  #comparison = 0;
+  #readingSetups = false;
+  savingBaseline = $state(false);
   #usageAt = 0;
   #session = 0;
 
@@ -68,16 +71,40 @@ class Hub {
   }
 
   async #loadSetups() {
-    if (this.now - this.#setupsAt < READ_SETUPS_EVERY) return;
-    const session = this.#session;
+    if (this.#readingSetups || this.savingBaseline || this.now - this.#setupsAt < READ_SETUPS_EVERY) return;
+    this.#readingSetups = true;
+    const request = this.#comparison;
     try {
       const setups = await ask<Setups>("/api/setups");
-      if (session !== this.#session) return;
+      if (request !== this.#comparison) return;
       this.setups = setups;
       this.setupsLost = null;
       this.#setupsAt = this.now;
     } catch (problem) {
-      if (session === this.#session) this.setupsLost = reason(problem);
+      if (request === this.#comparison) this.setupsLost = reason(problem);
+    } finally {
+      if (request === this.#comparison) this.#readingSetups = false;
+    }
+  }
+
+  async chooseBaseline(machine: string) {
+    if (this.savingBaseline) return;
+    const request = ++this.#comparison;
+    this.#readingSetups = false;
+    this.savingBaseline = true;
+    try {
+      const updated = await setBaseline(machine);
+      if (request !== this.#comparison) return;
+      this.setups = updated;
+      this.setupsLost = null;
+      this.#setupsAt = this.now;
+    } catch (problem) {
+      if (request === this.#comparison) {
+        this.#setupsAt = 0;
+        this.setupsLost = `The hub couldn’t confirm the baseline. ${reason(problem)}`;
+      }
+    } finally {
+      if (request === this.#comparison) this.savingBaseline = false;
     }
   }
 
@@ -136,6 +163,9 @@ class Hub {
 
   #forget() {
     this.#session += 1;
+    this.#comparison++;
+    this.#readingSetups = false;
+    this.savingBaseline = false;
     clearTimeout(this.#timer);
     this.isOut = true;
     this.lost = null;

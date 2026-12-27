@@ -71,6 +71,7 @@ export interface Kiln {
 export interface Tools { TokenGauge?: Tool<TokenGauge>; Remuda?: Tool<Remuda>; Kiln?: Tool<Kiln> }
 
 export interface Report {
+  takes?: { projects: string[]; ram: number | null; cpus: number | null } | null;
   error: string | null;
   threads: number;
   processor: number;

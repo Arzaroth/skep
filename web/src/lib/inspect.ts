@@ -1,4 +1,5 @@
 export interface Inspection {
+  reported_at?: number;
   installed?: boolean;
   service?: string | null;
   proxy?: { enabled: boolean; port: number | null; lan: boolean } | null;
@@ -7,6 +8,10 @@ export interface Inspection {
   packages?: string[];
   count?: number;
   error?: string | null;
+}
+
+export function validTime(at: unknown): at is number {
+  return typeof at === "number" && Number.isInteger(at) && at > 0 && at <= 8_640_000_000_000;
 }
 
 export const tools = ["skep", "Remuda", "TokenGauge", "Kiln"];

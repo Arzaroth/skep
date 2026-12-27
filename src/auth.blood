@@ -89,6 +89,22 @@ pub fn machine(folder: str, token: str) -> Option<str> needs { std.sys.Fs } fail
 
 pub fn only_reports(folder: str, name: str) -> bool needs { std.sys.Fs } fails { skep.store.BadFile } { read(folder)?.only_report.contains(name) }
 
+pub fn reporter_key(folder: str, token: str) -> Option<str> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let key = digest(token)
+    let known = reporters(folder)?
+    for name in known.keys() { if known.lookup(name) == .Some(key.clone()) { return .Some(key) } }
+    .None
+}
+
+pub fn reporters(folder: str) -> std.Map<str, str> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    let secrets = read(folder)?
+    let reporters = std.Map.new<str, str>()
+    for name in secrets.only_report {
+        if secrets.machines.lookup(name) is .Some(key) { reporters.insert(name.clone(), key.clone()) }
+    }
+    reporters
+}
+
 /// One try at a time. After a few wrong ones the next has to wait, longer each time.
 pub fn log_in(folder: str, tries: std.sync.Mutex<Tries>, password: str) -> Login needs { std.sys.Fs, std.sys.Clock, std.sys.Random, skep.enter.LibcThreads } fails { skep.store.BadFile, skep.run.Refused } {
     let login = tries.with({ mut tries =>
