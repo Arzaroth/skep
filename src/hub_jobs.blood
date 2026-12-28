@@ -217,12 +217,13 @@ fn Jobs.take_code(jobs: Jobs, machine: str, id: str, mut c: skep.listen.Connecti
     if !jobs.save(id, "code", mut c)? { return too_large() }
     let now = std.sys.Clock.now()
     jobs.state.with({ mut state =>
-        if state.kept.lookup(id) is .Some(job) {
-            state.kept.insert(id.clone(), Kept { stage: .Ready, sender: now, worker: now, ..job.clone() })
-            tell(mut state.changed)
-        }
+        jobs.sweep(mut state)
+        let .Some(job) = state.kept.lookup(id) else { return gone() }
+        if job.stage != .Sending || job.order.from != machine { return gone() }
+        state.kept.insert(id.clone(), Kept { stage: .Ready, sender: now, worker: now, ..job.clone() })
+        tell(mut state.changed)
+        done()
     })
-    done()
 }
 
 fn Jobs.take_files(jobs: Jobs, machine: str, id: str, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock } fails { skep.listen.Unread, skep.store.BadFile } {
