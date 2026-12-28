@@ -70,10 +70,18 @@ pub struct Run {
     on: Option<str>,
     @cli.Command(help: "Bring this file or folder back from the other machine", require: "on")
     bring: std.Vec<str>,
+    @cli.Command(help: "Print a job ID and disconnect after upload", require: "on", conflicts: "bring")
+    detach: bool,
     @cli.Command(hidden: true)
     sandbox: Option<str>,
     @cli.Command(positional: true, help: "What to run, after `--`")
     command: std.Vec<str>,
+}
+
+@derive(cli.Command)
+pub struct Detached {
+    @cli.Command(positional: true, help: "Job ID printed by run --detach")
+    id: str,
 }
 
 @derive(cli.Command)
@@ -175,6 +183,10 @@ pub enum Action {
     Fits(Fits),
     /// Wait until a command fits, then run it with that much memory at most
     Run(Run),
+    /// Read a detached job from the start and wait for its exit code
+    Attach(Detached),
+    /// Stop a detached job and discard its output
+    Cancel(Detached),
     /// List the jobs that run and wait on this machine
     Queue(Shown),
     /// Keep the machine, or part of it, for its owner

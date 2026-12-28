@@ -7,6 +7,7 @@ const WAIT: u64 = 20;
 const LOOK_AGAIN: u64 = 5;
 const UNHEARD: u64 = 10;
 const SILENT: u64 = 60;
+const DETACHED: u64 = 86400;
 const SLOWEST_SEND: u64 = 3600;
 const FRESH: u64 = 45;
 
@@ -60,13 +61,17 @@ pub fn tell(mut changed: std.sync.Shared<std.sync.WaitFlag>) {
 
 pub fn since(at: u64) -> u64 needs { std.sys.Clock } { std.u64.saturating_sub(std.sys.Clock.now(), at) }
 
+pub fn Jobs.expire(jobs: Jobs) needs { std.sys.Fs, std.sys.Clock } {
+    jobs.state.with({ mut state => jobs.sweep(mut state) })
+}
+
 /// Ends the jobs whose worker went silent, and forgets those nobody asks about any more.
 fn Jobs.sweep(jobs: Jobs, mut state: State) needs { std.sys.Fs, std.sys.Clock } {
     for id in state.kept.keys() {
         let .Some(job) = state.kept.lookup(id) else { continue }
         let is_open = job.stage == .Ready || job.stage == .Taken
         if is_open && since(job.worker) > jobs.second * SILENT { jobs.end(mut state, id, "${job.order.on} stopped answering") }
-        let most = if job.stage == .Sending { SLOWEST_SEND } else { SILENT }
+        let most = if job.stage == .Sending { SLOWEST_SEND } else if job.order.detach { DETACHED } else { SILENT }
         if since(job.sender) > jobs.second * most { jobs.forget(mut state, id) }
     }
 }
@@ -124,17 +129,19 @@ pub fn Jobs.answer(jobs: Jobs, machine: str, ask: skep.listen.Ask, mut c: skep.l
         "GET log" => jobs.give_log(machine, id, ask)?,
         "POST files" => jobs.take_files(machine, id, mut c)?,
         "GET files" => if jobs.is_from(machine, id) { jobs.give(id, "files")? } else { gone() },
-        "POST stop" => jobs.stop(machine, id),
+        "POST stop" => jobs.stop(machine, id, false),
+        "POST cancel" => jobs.stop(machine, id, true),
         _ => skep.hub.refused(404, "there is nothing here"),
     }
 }
 
 @derive(std.Json)
-struct Opened { id: str, machine: str, known: Option<std.Vec<str>> }
+struct Opened { id: str, machine: str, known: Option<std.Vec<str>>, detach: bool }
 
 fn Jobs.open(jobs: Jobs, machine: str, mut c: skep.listen.Connection, seen: std.Map<str, skep.attention.Seen>) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
     let text = c.text(MOST_ORDER)?
     let order = std.json.decode<skep.orders.Order>(text) catch { std.json.Bad { .. } => return skep.hub.refused(400, "this is not a job") }
+    if order.detach && !order.bring.is_empty() { return skep.hub.refused(400, "cannot bring files back from a detached job") }
     let on = choose(order, seen, skep.settings.now()) catch { skep.run.Refused { why } => return skep.hub.refused(409, why) }
     let known: Option<std.Vec<str>> = .None
     if seen.lookup(on) is .Some(one) { if one.report.takes is .Some(takes) { known = takes.known.lookup(order.snapshot.project) } }
@@ -148,7 +155,7 @@ fn Jobs.open(jobs: Jobs, machine: str, mut c: skep.listen.Connection, seen: std.
         jobs.sweep(mut state)
         state.kept.insert(id.clone(), Kept { order: order.clone(), sender: now, worker: now })
     })
-    skep.hub.json(200, Opened { id, machine: on, known })
+    skep.hub.json(200, Opened { id, machine: on, known, detach: order.detach })
 }
 
 /// The next job of this machine, now or as soon as there is one, or none after a while.
@@ -279,10 +286,10 @@ fn Jobs.add_to_log(jobs: Jobs, mut state: State, machine: str, id: str, ask: ske
 }
 
 /// How much output there is of this job for the machine that sent it, which is heard by asking.
-fn heard_size(mut state: State, machine: str, id: str) -> Option<u64> needs { std.sys.Clock } {
+fn heard_size(mut state: State, machine: str, id: str, attaching: bool) -> Option<u64> needs { std.sys.Clock } {
     let .Some(job) = state.kept.lookup(id) else { return .None }
-    if job.order.from != machine { return .None }
-    job.sender = std.sys.Clock.now()
+    if job.order.from != machine || (attaching && !job.order.detach) { return .None }
+    if !job.order.detach { job.sender = std.sys.Clock.now() }
     state.kept.insert(id.clone(), job.clone())
     .Some(job.size)
 }
@@ -294,7 +301,7 @@ fn Jobs.give_log(jobs: Jobs, machine: str, id: str, ask: skep.listen.Ask) -> ske
     loop {
         let (now, changed) = jobs.state.with({ mut state =>
             jobs.sweep(mut state)
-            (heard_size(mut state, machine, id), state.changed.share())
+            (heard_size(mut state, machine, id, ask.number("attach") is .Some(_)), state.changed.share())
         })
         size = now
         if is_time(jobs.second, start, (now ?? 18446744073709551615) > from, move changed) { break }
@@ -311,12 +318,17 @@ fn Jobs.give_log(jobs: Jobs, machine: str, id: str, ask: skep.listen.Ask) -> ske
     bytes(part)
 }
 
-fn Jobs.stop(jobs: Jobs, machine: str, id: str) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Clock } {
-    jobs.state.with({ mut state =>
+fn Jobs.stop(jobs: Jobs, machine: str, id: str, detached: bool) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Clock } {
+    let found = jobs.state.with({ mut state =>
         jobs.sweep(mut state)
-        if state.kept.lookup(id) is .Some(job) { if job.order.from == machine { jobs.forget(mut state, id) } }
+        let mine = if state.kept.lookup(id) is .Some(job) { job.order.from == machine && (!detached || job.order.detach) } else { false }
+        if mine {
+            jobs.forget(mut state, id)
+            tell(mut state.changed)
+        }
+        mine
     })
-    done()
+    if detached && !found { gone() } else { done() }
 }
 
 fn no(why: str) -> skep.run.Refused { skep.run.Refused { why: why.clone() } }

@@ -539,6 +539,7 @@ fn Hub.keep_notifying(hub: Hub, sources: skep.Sources) needs { std.sys.Fs, std.s
     let last: Option<str> = .None
     hub.record([skep.events.started(skep.settings.now())])
     loop {
+        hub.jobs.expire()
         let error: Option<str> = try { hub.notify(sources, skep.settings.now())?; .None } catch {
             skep.run.Refused { why } => .Some(why),
             skep.store.BadFile.Unusable { path, why } => .Some("${path}: ${why}"),
