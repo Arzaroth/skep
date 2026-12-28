@@ -208,6 +208,13 @@ pub fn what_machines_tell_is_shown(tmp: std.r#test.TempDir) needs { std.sys.Host
         let over = skep.attention.date(mut current, mut known, 10000, samples)
         assert over.len() == ended && known.len() + ended == 1
     }
+    let legacy = std.json.decode<std.Map<str, skep.attention.Known>>(r#"{"quota a b":{"since":90,"told":true}}"#) catch { _ => { assert false; std.Map.new() } }
+    for at in [89u64, 90, 91] {
+        let samples = std.Map.new<str, u64>()
+        samples.insert("quota a b", at)
+        let over = skep.attention.date(mut std.Vec.new<skep.attention.Alert>(), mut legacy, 100, samples)
+        assert over.len() == (if at > 90 { 1 } else { 0 })
+    }
     for (key, path) in [("quota a b", "quotas"), ("tower/disk root", "storage"), ("tower/wait 5", "jobs"), ("tower/killed x", "jobs"), ("tower/silent", "machines/tower")] {
         assert skep.attention.destination(skep.attention.Alert { key: key.clone(), machine: "tower" }, "https://hub/") == "https://hub/${path}"
     }
