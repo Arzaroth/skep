@@ -67,7 +67,8 @@ Open **Details** to inspect other memory use, jobs, reservations and recent
 activity. Choose a symbol and colour there or mark a machine as a favourite
 to place it first. These choices stay in this browser when storage is available.
 Editing a symbol or colour preserves other preferences saved by another tab.
-They survive logout and are shared by users of that browser profile.
+Saved choices survive logout and are shared by users of that browser profile.
+If storage is full, the page keeps edits in memory until a later edit saves them or you leave.
 
 On phones the bottom bar opens Overview, Machines, Jobs and More.
 Search is also in the header. Press `/` outside a field to focus it.
