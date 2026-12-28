@@ -20,6 +20,7 @@ pub struct Jobs {
     projects: std.Vec<str> = std.Vec.new(),
     read: std.Vec<str> = std.Vec.new(),
     network: bool = false,
+    require_ac: bool = false,
     ram: Option<skep.Bytes> = .None,
     cpus: Option<u64> = .None,
 }
@@ -134,6 +135,7 @@ fn from_text(file: str) -> Settings fails { BadSetting } {
                 "storage.at_least" => all.at_least = size(value)?,
                 "jobs.projects" => all.jobs.projects = texts(value)?,
                 "jobs.read" => all.jobs.read = texts(value)?,
+                "jobs.require_ac" => all.jobs.require_ac = flag(value)?,
                 "jobs.network" => all.jobs.network = flag(value)?,
                 "jobs.ram" => all.jobs.ram = .Some(size(value)?),
                 "jobs.cpus" => all.jobs.cpus = .Some(count(value)?),

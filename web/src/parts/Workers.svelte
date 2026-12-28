@@ -40,7 +40,7 @@
             <td><Name name={machine.name} /></td>
             {#if !report || state === "unavailable"}
               <td colspan="5" class="none">
-                {#if !report}No report yet{:else if report.error}<span class="error">{report.error}</span>{:else}Last report <Ago at={machine.seen} />{/if}
+                {#if !report}No report yet{:else if report.error}<span class="error">{report.error}</span>{:else if report.require_ac && report.power?.source !== "AC"}Requires AC power ({report.power?.source ?? "unknown"}){:else}Last report <Ago at={machine.seen} />{/if}
               </td>
             {:else}
               <td>

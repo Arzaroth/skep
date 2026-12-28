@@ -23,6 +23,8 @@ pub struct Report {
     controls: Option<bool> = .None,
     cleanup: bool = false,
     paused: bool = false,
+    require_ac: bool = false,
+    power: Option<skep.power.Reading> = .None,
     takes: Option<skep.orders.Takes> = .None,
 }
 
@@ -93,10 +95,12 @@ fn read(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) -> Repor
         tools: tools.clone(),
         controls: .Some(settings.allow_actions),
         cleanup: settings.allow_cleanup,
+        require_ac: settings.jobs.require_ac,
         paused: !settings.jobs.projects.is_empty() && skep.worker.paused(sources)?,
         takes: skep.worker.takes(sources)?,
     }
     for gpu in skep.machine.gpus(sources)? { report.cards.push(Card { name: gpu.name.clone(), total: gpu.vram_total, free: gpu.vram_free }) }
+    report.power = .Some(skep.power.read(sources, report.cards.len()))
     for one in skep.machine.disks(sources)? {
         let disk = DiskSpace { device: one.disk.device.clone(), folder: one.disk.folder.clone() }
         if one.space is .Some(space) {

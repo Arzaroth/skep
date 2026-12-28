@@ -372,6 +372,7 @@ fn suits(order: skep.orders.Order, seen: skep.attention.Seen, now: u64) -> (bool
     let .Some(takes) = report.takes else { fail no("takes no jobs") }
     if std.u64.saturating_sub(now, seen.at) > FRESH { fail no("stopped reporting") }
     if report.error is .Some(error) { fail no("fails to read itself: ${error}") }
+    if report.require_ac && !(report.power is .Some(power) && power.source == "AC") { fail no("requires AC power") }
     if report.paused { fail no("is paused") }
     if !skep.project.accepts(takes.projects, project) { fail no("does not take jobs of ${project}") }
     let most = std.num.min(report.threads, takes.cpus ?? report.threads)

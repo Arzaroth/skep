@@ -7,7 +7,7 @@ pub struct Process { pid: u32, parent: u32, started: u64, ram: skep.Bytes, busy:
 fn unusable(path: str, why: str) -> skep.store.BadFile { .Unusable { path: path.clone(), why: why.clone() } }
 
 /// What a tool of the system answers, in one language and one time zone.
-fn ask(tools: str, words: std.Vec<str>) -> str needs { std.sys.Process } fails { skep.store.BadFile } {
+pub fn ask(tools: str, words: std.Vec<str>) -> str needs { std.sys.Process } fails { skep.store.BadFile } {
     let command = std.sys.command("/usr/bin/env")
     for word in ["PATH=${tools}", "LC_ALL=C", "TZ=UTC"] { std.sys.arg(mut command, word) }
     for word in words { std.sys.arg(mut command, word) }
