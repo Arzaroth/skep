@@ -35,6 +35,13 @@ pub fn a_job_of_a_mac_keeps_the_processes_it_started() {
 
 pub fn a_mac_is_read_with_its_own_tools(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.store.BadFile } {
     let tools = "${tmp.path()}/tools"
+    let mac = skep.Sources { mac: .Some(tools.clone()) }
+    script(tmp, "tools/sysctl", "echo '{ sec = 100, usec = 200 }'")?
+    script(tmp, "tools/pmset", "echo \"Now drawing from 'Battery Power'\"; echo 'InternalBattery 57%; discharging'")?
+    let power = skep.power.read(mac, 0)
+    assert power.source == "Battery" && power.battery == .Some(57) && power.uptime is .Some(_)
+    script(tmp, "tools/pmset", "echo \"Now drawing from 'AC Power'\"")?
+    assert skep.power.supply(mac).source == "AC"
     script(tmp, "tools/sysctl", "echo 34359738368")?
     script(tmp, "tools/vm_stat", "echo '${VM_STAT}'")?
     script(tmp, "tools/df", "echo '/dev/disk3s1s1 1000 10 500 3% /'; echo 'devfs 200 200 0 100% /dev'")?
