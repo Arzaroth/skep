@@ -46,8 +46,9 @@ export function saveLayout(value: Layout) {
 function save(key: string, value: string) {
   try {
     localStorage.setItem(key, value);
+    return true;
   } catch {
-    return;
+    return false;
   }
 }
 
@@ -60,7 +61,7 @@ export function layout(): Layout {
 }
 
 export function remember(name: string, look: Identity) {
-  save(key(name), JSON.stringify(look));
+  return save(key(name), JSON.stringify(look));
 }
 
 function saved(name: string): Identity | undefined {
@@ -75,9 +76,12 @@ function saved(name: string): Identity | undefined {
   }
 }
 
+const unsaved = new WeakMap<Identity, Partial<Identity>>();
+
 export function updateIdentity(name: string, before: Identity, change: Partial<Identity>): Identity {
-  const look = { ...(saved(name) ?? before), ...change };
-  remember(name, look);
+  const patch = { ...unsaved.get(before), ...change };
+  const look = { ...(saved(name) ?? before), ...patch };
+  if (!remember(name, look)) unsaved.set(look, patch);
   return look;
 }
 
