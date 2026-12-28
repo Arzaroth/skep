@@ -205,6 +205,7 @@ worker with free RAM and no reservation is ready. A busy one may still fit a job
 Quota alerts use the newest reading per account. A missing window, an old reading
 (over two minutes), or a stale TokenGauge row cannot start or resolve an alert.
 Only a reading newer than the last full reading can resolve a quota alert.
+For alerts stored without a reading time the hub uses their start time.
 The page keeps old figures marked as old.
 
 With `notify_url` set under `[hub]` in `config.toml`, each of them is sent once it has
