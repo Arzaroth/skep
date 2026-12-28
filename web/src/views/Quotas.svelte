@@ -32,11 +32,11 @@
       (value?.credentials ?? []).filter((login) => login.active).map((login) => ({ ...login, machine: name })),
     ),
   );
-  const rows = $derived(quotas(gauges));
+  const rows = $derived(quotas(gauges, hub.now));
   const measured = $derived(rows.filter(({ windows }) => windows.length));
   const notes = $derived(measured.flatMap(({ label, notes }) => notes.map((note) => `${label}: ${note}.`)));
   const spent = (key: "today_usd" | "monthly_usd") => rows.reduce((sum, { cost }) => sum + (cost?.[key] ?? 0), 0);
-  const out = $derived(measured.filter(({ windows }) => windows.some(({ fraction }) => fraction >= 1)).map(({ label }) => label));
+  const out = $derived(measured.filter(({ windows, stale }) => !stale && windows.some(({ fraction }) => fraction >= 1)).map(({ label }) => label));
 
   const end = $derived(hub.usage?.now ?? 0);
   const colors = ["light-dark(#126197, #68b7fe)", "light-dark(#a54c07, #f0a150)", "light-dark(#006a4b, #51c79a)",

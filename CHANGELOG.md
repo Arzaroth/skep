@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Check quotas per account and keep stale readings from opening or clearing alerts.
+  Notifications open the affected page.
+
 - Add a machine from the dashboard with a ten-minute single-use setup command
   for Linux or macOS. Confirm extra permissions on the new machine.
 - Update installed tools by machine or across the fleet, with per-machine progress.

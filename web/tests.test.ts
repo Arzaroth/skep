@@ -282,6 +282,9 @@ test("quotas that share a name are shown once, by the fullest", () => {
   const window = (label: string, fraction: number) => ({ label, value: `${fraction * 100}%`, fraction });
   const overview = [window("Session", 0), window("Session", 0.7), window("Session", 0.2), window("Weekly", 0)];
   const gauge = { name: "a", read_at: 5, error: null, value: { rows: [{ label: "Antigravity", overview }], errors: [] } } as never;
+  assert.equal(quotas([gauge], 125)[0]?.stale, false);
+  assert.equal(quotas([gauge], 126)[0]?.stale, true);
+  assert.equal(quotas([gauge], 4).length, 0);
   assert.deepEqual(quotas([gauge])[0]?.windows.map(({ label, fraction }) => [label, fraction]), [["Session", 0.7], ["Weekly", 0]]);
 });
 

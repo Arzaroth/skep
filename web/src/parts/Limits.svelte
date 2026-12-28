@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hub } from "../lib/hub.svelte.ts";
   import { percent } from "../lib/fleet.ts";
   import { forecast } from "../lib/limits.ts";
   import { dollars } from "../lib/money.ts";
@@ -8,7 +9,7 @@
 
   let { machines }: { machines: Machine[] } = $props();
 
-  const rows = $derived(quotas(readings(machines, "TokenGauge")));
+  const rows = $derived(quotas(readings(machines, "TokenGauge"), hub.now));
   const fullest = $derived(
     rows
       .flatMap(({ label, stale, windows }) => {
@@ -25,11 +26,11 @@
     <div class="over"><h2><a href="/quotas">Quotas</a></h2></div>
     <ul class="limits">
       {#each fullest as { name, stale, window } (name)}
-        <li class={{ old: stale, out: window.fraction >= 1 }}>
+        <li class={{ old: stale, out: !stale && window.fraction >= 1 }}>
           <span>{name} <small>{window.label}{stale ? ", old" : ""}</small></span>
           <b>{percent(window.fraction)}</b>
-          <Meter name="{name} {window.label}" share={window.fraction} mark={window.marker} isLow={window.fraction >= 1} />
-          {#if forecast(window).isOut && window.fraction < 1}<small class="low">{forecast(window).text}</small>{/if}
+          <Meter name="{name} {window.label}" share={window.fraction} mark={window.marker} isLow={!stale && window.fraction >= 1} />
+          {#if !stale && forecast(window).isOut && window.fraction < 1}<small class="low">{forecast(window).text}</small>{/if}
         </li>
       {:else}
         <li class="none">{rows.some(({ windows }) => windows.length) ? "Nothing is used yet." : "No figure was reported."}</li>

@@ -21,15 +21,17 @@ function fullest(windows: Known[]): Known[] {
   return [...known.values()];
 }
 
-export function quotas(gauges: Reading<Value<"TokenGauge">>[]): Quota[] {
+export function quotas(gauges: Reading<Value<"TokenGauge">>[], now?: number): Quota[] {
   const newest = new Map<string, QuotaRow & { read_at: number; machine: string }>();
-  for (const { name, value, read_at } of gauges.toSorted((a, b) => b.read_at - a.read_at)) {
+  for (const { name, value, read_at, error } of gauges.toSorted((a, b) => b.read_at - a.read_at || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+    if (error || (now !== undefined && read_at > now)) continue;
     for (const row of value?.rows ?? []) if (!newest.has(row.label)) newest.set(row.label, { ...row, read_at, machine: name });
   }
   return [...newest.values()]
     .filter((row) => row.overview.length)
     .map((row) => ({
       ...row,
+      stale: row.stale || (now !== undefined && now - row.read_at > 120),
       windows: fullest(row.overview.filter((window): window is Known => window.fraction !== null)),
       notes: row.overview
         .filter((window) => window.fraction === null)

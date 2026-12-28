@@ -170,8 +170,8 @@ pub fn a_request_is_read_however_it_is_sent(tmp: std.r#test.TempDir) needs { std
 }
 
 fn alerts(seen: str, now: u64) -> std.Vec<skep.attention.Alert> {
-    let alerts = skep.attention.alerts(std.json.decode<std.Map<str, skep.attention.Seen>>(seen) catch { std.json.Bad { .. } => { assert false; std.Map.new() } }, now)
-    let _ = skep.attention.date(mut alerts, mut std.Map.new<str, skep.attention.Known>(), now)
+    let (alerts, samples) = skep.attention.alerts(std.json.decode<std.Map<str, skep.attention.Seen>>(seen) catch { std.json.Bad { .. } => { assert false; std.Map.new() } }, now)
+    let _ = skep.attention.date(mut alerts, mut std.Map.new<str, skep.attention.Known>(), now, samples)
     alerts
 }
 
@@ -196,6 +196,28 @@ pub fn what_machines_tell_is_shown(tmp: std.r#test.TempDir) needs { std.sys.Host
     let quotas = "{\"read_at\":9990,\"value\":{\"rows\":[{\"label\":\"Codex\",\"overview\":[{\"label\":\"Weekly\",\"fraction\":1.0,\"reset\":\"2d\"},{\"fraction\":null}]}]}}"
     let found = alerts("{\"mini\":{\"at\":10000,\"report\":{\"tools\":{\"TokenGauge\":{\"read_at\":9999}}}},\"tower\":{\"at\":10000,\"report\":{\"tools\":{\"TokenGauge\":${quotas}}}}}", 10000)
     assert found.len() == 1 && found[0].detail == "Weekly, resets in 2d"
+    let known = std.Map.new<str, skep.attention.Known>()
+    for (at, stale, fraction, count, ended) in [
+        (9990u64, false, "1.0", 1u64, 0u64), (9800, false, "1.0", 0, 0), (9999, true, "1.0", 0, 0),
+        (9999, true, "0.1", 0, 0), (9999, false, "null", 0, 0), (9980, false, "0.1", 0, 0), (9990, false, "0.1", 0, 0), (9999, false, "0.1", 0, 1),
+    ] {
+        let row = "{\"label\":\"Codex\",\"stale\":${stale},\"overview\":[{\"label\":\"Weekly\",\"fraction\":${fraction}}]}"
+        let seen = "{\"a\":{\"at\":10000,\"report\":{\"tools\":{\"TokenGauge\":{\"read_at\":${at},\"value\":{\"rows\":[${row}]}}}}},\"b\":{\"at\":10000,\"report\":{\"tools\":{\"TokenGauge\":{\"read_at\":10000,\"value\":{\"rows\":[{\"label\":\"Other\"}]}}}}}}"
+        let (current, samples) = skep.attention.alerts(std.json.decode<std.Map<str, skep.attention.Seen>>(seen) catch { _ => { assert false; std.Map.new() } }, 10000)
+        assert current.len() == count
+        let over = skep.attention.date(mut current, mut known, 10000, samples)
+        assert over.len() == ended && known.len() + ended == 1
+    }
+    let legacy = std.json.decode<std.Map<str, skep.attention.Known>>(r#"{"quota a b":{"since":90,"told":true}}"#) catch { _ => { assert false; std.Map.new<str, skep.attention.Known>() } }
+    for at in [89u64, 90, 91] {
+        let samples = std.Map.new<str, u64>()
+        samples.insert("quota a b", at)
+        let over = skep.attention.date(mut std.Vec.new<skep.attention.Alert>(), mut legacy, 100, samples)
+        assert over.len() == (if at > 90 { 1 } else { 0 })
+    }
+    for (key, path) in [("quota a b", "quotas"), ("tower/disk root", "storage"), ("tower/wait 5", "jobs"), ("tower/killed x", "jobs"), ("tower/silent", "machines/tower")] {
+        assert skep.attention.destination(skep.attention.Alert { key: key.clone(), machine: "tower" }, "https://hub/") == "https://hub/${path}"
+    }
 
     with_hub(tmp, 1000000, 100, { port, tower, leaf =>
         let now = skep.settings.now()
