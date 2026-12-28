@@ -775,7 +775,7 @@ test("a Mac job keeps its full start identifier through the browser", async () =
 });
 
 test("machine identity survives a new neighbour and a reload, even for custom looks", async (t) => {
-  const { remember, layout, save } = await import("./src/lib/look.ts");
+  const { remember, layout, saveLayout, updateIdentity } = await import("./src/lib/look.ts");
   const entries = new Map<string, string>();
   const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   t.after(() => {
@@ -785,7 +785,7 @@ test("machine identity survives a new neighbour and a reload, even for custom lo
   const value = { getItem: (id: string) => entries.get(id), setItem: (id: string, text: string) => entries.set(id, text) };
   Object.defineProperty(globalThis, "localStorage", { value, configurable: true });
   assert.equal(layout(), "list");
-  save("skep.layout", "grid");
+  saveLayout("grid");
   assert.equal(layout(), "grid");
   const initial = looks(["mini", "gpu", "rack"]);
   assert.deepEqual([...initial.values()].map(({ glyph }) => glyph), ["chip", "mini", "rack"]);
@@ -793,6 +793,8 @@ test("machine identity survives a new neighbour and a reload, even for custom lo
   const chosen = { tint: 6, glyph: "tower", favourite: true };
   remember("rack", chosen);
   assert.deepEqual(looks(["rack"]).get("rack"), chosen);
+  updateIdentity("rack", initial.get("rack")!, { tint: 2 });
+  assert.deepEqual(looks(["rack"]).get("rack"), { ...chosen, tint: 2 });
   assert.ok(!JSON.stringify([...entries]).includes("skep.look.rack"));
   remember("rack", { tint: 230, glyph: "constructor" });
   assert.equal(looks(["rack"]).get("rack")?.glyph, "rack");
