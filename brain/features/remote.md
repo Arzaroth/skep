@@ -72,7 +72,7 @@ so `--bring .` leaves the history, index and settings of the sender alone.
 ## Disconnecting on purpose
 
 With `--on`, add `--detach` to print the job ID after upload and return.
-An upload that expires before the hub accepts it returns an error.
+Only one upload can write the job’s code at a time. An upload that expires before the hub accepts it returns an error.
 From the submitting machine, `skep attach <id>` replays output from the start,
 follows the same execution and returns its exit code. Interrupting attach leaves
 the job available. Finishing attach requests cleanup. `skep cancel <id>` discards
