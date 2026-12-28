@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Switch between grid and list, save favourite machines and badges, and inspect jobs in place.
+  Navigate from the bottom on phones and press `/` to search.
+
 - Show power readings and uptime where available. Workers can require AC power for incoming jobs.
 
 - Detach remote jobs for up to a day, attach from the sender or cancel by ID.

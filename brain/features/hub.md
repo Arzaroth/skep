@@ -62,13 +62,22 @@ where the private recovery token is saved.
 
 ## Page
 
+Choose **Grid** for the honeycombs or **List** for aligned measurements.
+Open **Details** to inspect other memory use, jobs, reservations and recent
+activity. Choose a symbol and colour there or mark a machine as a favourite
+to place it first. These choices stay in this browser when storage is available.
+They survive logout and are shared by users of that browser profile.
+
+On phones the bottom bar opens Overview, Machines, Jobs and More.
+Search is also in the header. Press `/` outside a field to focus it.
+
 The page is a Svelte app, built into the binary. The bar at the top holds
 [six groups](../decisions/DEC-20261226-86a5db-page-menu.md) and the search field. Machines,
 Usage and Tools hold several pages, shown as tabs. Each view has its own address:
 
 | Address | Shows |
 |---|---|
-| `/` | the RAM that is free for jobs, every machine side by side, what needs a look, the jobs, the quotas and the load. `/machines` opens it too |
+| `/` | the RAM that is free for jobs, every machine side by side, what needs a look, the jobs, the quotas and the load. on small screens `/machines` shows the comparison separately |
 | `/machines/<name>` | one machine: memory, processor, disks, load, jobs and what is worth cleaning |
 | `/jobs` | workers by availability and the projects they take, the jobs of all machines, what they asked for and use, why some wait, and those that ended in the last 30 days |
 | `/storage` | the space used by each machine, its disks by fullness, space above reserve or name, and what is worth cleaning |
