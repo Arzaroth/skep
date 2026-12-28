@@ -14,7 +14,7 @@
 
 **Where** `src/remote.blood#detached`, `src/orders.blood`, `src/hub_jobs.blood`, `src/cli.blood`, `src/hub.blood`, `src/act.blood`
 
-**Tests** `src/cli_checks.blood`, `src/hub_jobs_checks.blood`, `src/remote_checks.blood`
+**Tests** `src/agent_checks.blood`, `src/cli_checks.blood`, `src/hub_jobs_checks.blood`, `src/remote_checks.blood`
 
 **Evidence** The owner accepted the Orbit handoff idea. The hub already holds framed output for senders.
 
