@@ -12,7 +12,7 @@
 
 **Why** An unplugged laptop can stay useful locally. Missing measurements cannot prove mains power. A GPU or battery reading is not whole-system wattage.
 
-**Where** `src/power.blood#read`, `src/sources.blood`, `src/machine.blood`, `src/mac.blood`, `src/worker.blood`, `src/report.blood`, `src/settings.blood`, `src/hub_jobs.blood`, `web/src/lib/types.ts`, `web/src/lib/fleet.ts`, `web/src/parts/Workers.svelte`, `web/src/views/Machine.svelte`, `brain/impact.json`
+**Where** `src/power.blood#read`, `src/sources.blood`, `src/machine.blood`, `src/mac.blood`, `src/worker.blood`, `src/report.blood`, `src/settings.blood`, `src/hub_jobs.blood`, `web/src/lib/types.ts`, `web/src/lib/fleet.ts`, `web/src/lib/actions.svelte.ts`, `web/src/parts/Workers.svelte`, `web/src/views/Machine.svelte`, `brain/impact.json`
 
 **Tests** `src/host_checks.blood`, `src/remote_checks.blood`, `src/mac_checks.blood`, `src/hub_jobs_checks.blood`, `web/tests.test.ts`
 
