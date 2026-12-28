@@ -46,14 +46,14 @@
   {:else if report.error}
     <p class="error">{report.error}</p>
   {:else}
-    {#if report.power}
+    {#if report.power || report.require_ac}
       {const power = $derived(report.power)}
       <p class="none">
-        {power.source === "Unknown" ? "Power source unavailable" : power.source + " power"}
-        {#if power.battery != null} · {power.battery}% battery{/if}
-        {#if power.battery_watts != null} · {power.battery_watts.toFixed(1)} W battery{/if}
-        {#if power.gpu_watts != null} · {power.gpu_watts.toFixed(1)} W GPU{/if}
-        {#if power.uptime != null} · up {span(power.uptime)}{/if}
+        {!power || power.source === "Unknown" ? "Power source unavailable" : power.source + " power"}
+        {#if power?.battery != null} · {power.battery}% battery{/if}
+        {#if power?.battery_watts != null} · {power.battery_watts.toFixed(1)} W battery{/if}
+        {#if power?.gpu_watts != null} · {power.gpu_watts.toFixed(1)} W GPU{/if}
+        {#if power?.uptime != null} · up {span(power.uptime)}{/if}
         {#if report.require_ac} · remote jobs require AC power{/if}
       </p>
     {/if}
