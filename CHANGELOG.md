@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-28
+
 - Switch between grid and list, save favourite machines and badges, and inspect jobs in place.
   Navigate from the bottom on phones and press `/` to search.
 
