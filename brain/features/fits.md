@@ -1,5 +1,7 @@
 # Fitting a job
 
+[Detached jobs](remote.md#disconnecting-on-purpose) use the same local fit checks.
+
 A job fits when each resource it asks for is free with the reserve on top.
 A resource it does not ask for never blocks it, even when that one is full.
 

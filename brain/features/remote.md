@@ -69,12 +69,23 @@ folder stays unless it has the same name. Nothing is written through a link, sin
 could plant one that leads out of the project. A `.git` file or folder never comes back,
 so `--bring .` leaves the history, index and settings of the sender alone.
 
+## Disconnecting on purpose
+
+With `--on`, add `--detach` to print the job ID after upload and return.
+Only one upload can write the job’s code at a time. An upload that expires before the hub accepts it returns an error.
+From the submitting machine, `skep attach <id>` replays output from the start,
+follows the same execution and returns its exit code. Interrupting attach leaves
+the job available. Finishing attach requests cleanup. `skep cancel <id>` discards
+the output and stops the job on the next worker contact. Detached jobs cannot
+use `--bring`. The hub must support detaching and keeps the job for at most
+24 hours from upload, even across repeated reads. A hub restart loses the job.
+
 ## When something goes away
 
 A machine that took a job and gives no sign of it for ten seconds is offered it again, since
 its agent may have restarted in between.
 
-The hub drops a job a minute after its sender or its worker went silent, and the worker then
+The hub drops an ordinary job a minute after its sender or its worker went silent, and the worker then
 stops the command. A hub that starts again has forgotten its jobs. The code, the output
 and the results stay on the hub only until the sender has them.
 
@@ -85,6 +96,7 @@ and the results stay on the hub only until the sender has them.
 | `GET /api/work` | worker | the next job, after 20 seconds at most |
 | `POST`, `GET /api/jobs/<id>/log` | worker, sender | the output, then the exit code |
 | `POST`, `GET /api/jobs/<id>/files` | worker, sender | the results |
+| `POST /api/jobs/<id>/cancel` | sender | cancels a detached job |
 | `POST /api/jobs/<id>/stop` | sender | forgets the job |
 
 Each needs the token of a machine, and a job is open to its two machines only.

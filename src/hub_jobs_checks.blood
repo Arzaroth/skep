@@ -25,7 +25,18 @@ pub fn a_job_goes_from_one_machine_to_another(tmp: std.r#test.TempDir) needs { s
         let id = new_job(port, me, false)
         let job = "/api/jobs/${id}"
         assert call(port, "GET /api/work", bearer(tower)).body == "null"
-        assert is_gone(call(port, "POST ${job}/code", bearer(tower), "x")) && call(port, "POST ${job}/code", bearer(me), "CODE").status == "200"
+        assert is_gone(call(port, "POST ${job}/code", bearer(tower), "x"))
+        try {
+            let fd = std.sys.Net.connect(.V4 { ip: std.sys.Ipv4Addr.LOCALHOST, port }, .None)?
+            defer std.sys.Net.close(move fd) ?? ()
+            std.sys.Net.send(fd, "POST ${job}/code HTTP/1.1\r\nHost: hub\r\n${bearer(me)}Content-Length: 4\r\n\r\nCO")?
+            assert waits_for("${folder}/jobs/${id}/code", "CO")
+            assert is_gone(call(port, "POST ${job}/code", bearer(me), "other"))
+            std.sys.Net.send(fd, "DE")?
+            let response = std.bytes.Bytes.new()
+            while std.sys.Net.recv_upto(fd, mut response, 65536)? > 0 {}
+            assert heard(std.text.from_utf8_lossy(response.view_of())).status == "200"
+        } catch { std.sys.IoError { .. } => assert false }
         assert is_gone(call(port, "POST ${job}/code", bearer(me), "x"))
         let work = call(port, "GET /api/work", bearer(tower)).body
         assert work.contains("\"id\":\"${id}\",\"from\":\"me\",\"on\":\"tower\"")
@@ -49,7 +60,22 @@ pub fn a_job_ends_when_a_side_goes_silent(tmp: std.r#test.TempDir) needs { std.s
     with_hub(tmp, 20000000, 3, { port, tower, _leaf =>
         let me = skep.auth.add_machine(folder, "me", false) ?? ""
         assert call(port, "POST /api/report", bearer(tower), WORKER).status == "200"
+        let order = "{\"detach\":true,${ORDER[1..ORDER.len]}"
+        let opened = call(port, "POST /api/jobs", bearer(me), order)
+        assert opened.body.contains("\"detach\":true")
+        let path = "/api/jobs/${std.text.split(opened.body, "\"")[3]}"
+        assert call(port, "POST ${path}/code", bearer(me), "CODE").status == "200"
+        assert call(port, "GET /api/work", bearer(tower)).body.contains("\"detach\":true")
+        assert call(port, "POST ${path}/log?end=1", bearer(tower), "ok").status == "200"
+        for _ in 0..4 { assert call(port, "GET /api/work", bearer(tower)).body == "null" }
+        assert is_gone(call(port, "GET ${path}/log?attach=1", bearer(tower)))
+        assert is_gone(call(port, "POST ${path}/cancel", bearer(tower)))
+        assert call(port, "GET ${path}/log?from=0&attach=1", bearer(me)).body == "ok"
+        assert call(port, "POST ${path}/cancel", bearer(me)).status == "200"
+        assert is_gone(call(port, "GET ${path}/log", bearer(me)))
         let untaken = new_job(port, me, true)
+        assert is_gone(call(port, "GET /api/jobs/${untaken}/log?attach=1", bearer(me)))
+        assert is_gone(call(port, "POST /api/jobs/${untaken}/cancel", bearer(me)))
         let missed = ""
         for _ in 0..20 { if missed == "" { missed = call(port, "GET /api/jobs/${untaken}/log", bearer(me)).body } }
         assert missed.contains("\"code\":125") && missed.contains("tower stopped answering")

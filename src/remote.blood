@@ -3,7 +3,7 @@ namespace skep.remote
 const GIVE_UP_AFTER: u64 = 60;
 
 @derive(std.Json)
-struct Chosen { id: str, machine: str, known: Option<std.Vec<str>> = .None }
+struct Chosen { detach: bool = false, id: str, machine: str, known: Option<std.Vec<str>> = .None }
 
 /// What a job on another machine is sent with. `spare` is a folder only this command uses.
 struct Sending { sources: skep.Sources, link: skep.agent.Link, folder: str, spare: str }
@@ -30,25 +30,64 @@ fn Sending.send(sending: Sending, order: skep.orders.Order) -> u8 needs { std.sy
     let answer = sending.call("/api/jobs", .Text { text: std.json.encode(order) })?
     let chosen = std.json.decode<Chosen>(std.text.from_utf8_lossy(answer.view_of())) catch { std.json.Bad { .. } => fail refused("${sending.link.url}: this is not the answer of a hub") }
     let job = "/api/jobs/${chosen.id}"
-    defer { let _ = sending.call("${job}/stop", .Text { text: "{}" }) catch { _ => std.bytes.Bytes.new() } }
-    let end = sending.follow(work, chosen, job)?
+    if order.detach {
+        sending.upload_detached(work, chosen, job) catch { error => { sending.stop(job); fail error } }
+        return 0
+    }
+    defer sending.stop(job)
+    sending.upload(work, chosen, job)?
+    let end = sending.follow(chosen.machine, job, "")?
     if end.files { sending.bring(job, order.bring)? }
     if end.error is .Some(error) { skep.run.say("${chosen.machine}: ${error}") }
     end.code
 }
 
-fn Sending.follow(sending: Sending, work: skep.project.Work, chosen: Chosen, job: str) -> skep.orders.End needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { skep.run.Refused } {
+fn Sending.stop(sending: Sending, job: str) needs { std.sys.Fs, std.sys.Process } {
+    let _ = sending.call("${job}/stop", .Text { text: "{}" }) catch { _ => std.bytes.Bytes.new() }
+}
+
+fn check(id: str) fails { skep.run.Refused } {
+    if id.len != 32 { fail refused("invalid detached job ID") }
+    for at in 0..id.len { if !std.text.is_ascii_hexdigit(std.text.byte(id, at)) { fail refused("invalid detached job ID") } }
+}
+
+fn Sending.upload_detached(sending: Sending, work: skep.project.Work, chosen: Chosen, job: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { skep.run.Refused } {
+    if !chosen.detach { fail refused("this hub does not support detached jobs") }
+    check(chosen.id)?
+    sending.upload(work, chosen, job)?
+    std.sys.Stdio.write_out("${chosen.id}\n") catch { error => fail unusable(error) }
+}
+
+pub fn detached(sources: skep.Sources, id: str, cancel: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { skep.run.Refused } {
+    check(id)?
+    let link = skep.agent.link(sources) catch { skep.agent.Unlinked { why } => fail refused(why) }
+    let sending = Sending { sources: sources.clone(), link, folder: "", spare: "" }
+    let job = "/api/jobs/${id}"
+    if cancel {
+        let _ = sending.call("${job}/cancel", .Text { text: "{}" })?
+        return 0
+    }
+    let end = sending.follow(id, job, "&attach=1")?
+    if end.error is .Some(error) { skep.run.say("${id}: ${error}") }
+    sending.stop(job)
+    end.code
+}
+
+fn Sending.upload(sending: Sending, work: skep.project.Work, chosen: Chosen, job: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { skep.run.Refused } {
     let file = "${sending.spare}/code"
     skep.project.pack(sending.sources, work, chosen.known ?? std.Vec.new<str>(), file)?
     let _ = sending.call("${job}/code", .File { path: file }, .None, .WhileItMoves)?
     let changed = if work.changed == 0 { "" } else if work.changed == 1 { " with 1 changed file" } else { " with ${work.changed} changed files" }
     skep.run.say("sent to ${chosen.machine}${changed}")
 
+}
+
+fn Sending.follow(sending: Sending, machine: str, job: str, suffix: str) -> skep.orders.End needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { skep.run.Refused } {
     let at = 0u64
     let waiting = std.bytes.Bytes.new()
     let heard = std.sys.Clock.now()
     loop {
-        let bytes: Option<std.bytes.Bytes> = try { .Some(sending.link_call("${job}/log?from=${at}", .Nothing, .None, .Seconds { most: 40 })?) } catch {
+        let bytes: Option<std.bytes.Bytes> = try { .Some(sending.link_call("${job}/log?from=${at}${suffix}", .Nothing, .None, .Seconds { most: 40 })?) } catch {
             skep.web.Failed.Refused { text } => fail refused(text),
             skep.web.Failed.Lost { text } => {
                 if std.sys.Clock.now() - heard >= sending.sources.poll * GIVE_UP_AFTER { fail refused(text) }
@@ -63,7 +102,7 @@ fn Sending.follow(sending: Sending, work: skep.project.Work, chosen: Chosen, job
         let read = 0u64
         while skep.orders.next_frame(waiting, mut read) is .Some(frame) {
             if frame.kind == skep.orders.END {
-                return std.json.decode<skep.orders.End>(std.text.from_utf8_lossy(frame.bytes.view_of())) catch { std.json.Bad { .. } => fail refused("${chosen.machine} did not say how the job ended") }
+                return std.json.decode<skep.orders.End>(std.text.from_utf8_lossy(frame.bytes.view_of())) catch { std.json.Bad { .. } => fail refused("${machine} did not say how the job ended") }
             }
             try {
                 if frame.kind == skep.orders.OUT { std.sys.Stdio.write_out(frame.bytes.view_of())? } else { std.sys.Stdio.write_err_bytes(frame.bytes.view_of())? }

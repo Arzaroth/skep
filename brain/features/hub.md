@@ -4,6 +4,8 @@
 `127.0.0.1:7077` unless `--listen` says otherwise. Put it on a private network, or
 behind a proxy that adds TLS.
 
+The hub expires [detached jobs](remote.md#disconnecting-on-purpose) even when no machines are polling.
+
 ## Machines
 
 `skep hub add <name>` prints a token once. On that machine, `skep join <url>` asks

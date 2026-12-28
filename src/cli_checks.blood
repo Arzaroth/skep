@@ -134,7 +134,9 @@ pub fn past_jobs_say_what_to_ask_for(tmp: std.r#test.TempDir) needs { std.sys.Ho
 
 pub fn a_command_line_that_could_be_misread_is_refused(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError } {
     let sources = host(tmp)?
-    for line in ["run --ram 1G make", "run --ram 1G", "run --ram 1G --", "run -- make", "run --ram 1G make -- all", "run --ram lots -- make", "run --ram 1G --max-wait=90 -- make", "run --ram 1G --max-wait=1.5h -- make", "reserve", "fits --ram", "nope"] {
+    assert skep_says(sources, "attach ../wrong").contains("invalid detached job ID")
+    assert skep_says(sources, "cancel ${"z".repeat(32)}").contains("invalid detached job ID")
+    for line in ["run --ram 1G --detach -- true", "run --ram 1G --on any --detach --bring x -- true", "run --ram 1G make", "run --ram 1G", "run --ram 1G --", "run -- make", "run --ram 1G make -- all", "run --ram lots -- make", "run --ram 1G --max-wait=90 -- make", "run --ram 1G --max-wait=1.5h -- make", "reserve", "fits --ram", "nope"] {
         assert skep_says(sources, line).starts_with("usage: ")
     }
     for line in ["run --ram 0k -- make", "run --ram 1G -- /nonexistent/make"] { assert skep_says(sources, line).starts_with("125: ") }

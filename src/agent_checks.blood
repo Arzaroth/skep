@@ -204,7 +204,7 @@ pub fn a_machine_says_how_it_differs(tmp: std.r#test.TempDir) needs { std.sys.Ho
 }
 
 /// Waits up to ten seconds until the file holds this.
-fn waits_for(path: str, wanted: str) -> bool needs { std.sys.Host } {
+fn waits_for(path: str, wanted: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
     for _turn in 0..1000 {
         if (std.sys.Fs.read_text(path) ?? "").contains(wanted) { return true }
         std.sys.Clock.sleep(std.time.Duration { ns: 10000000 })

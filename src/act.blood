@@ -21,6 +21,8 @@ pub fn act(action: Action, sources: skep.Sources) -> Outcome needs { std.sys.Fs,
             .Machine(asked) => reply(machine(asked, sources)?),
             .Fits(asked) => fits(asked, sources)?,
             .Run(asked) => run(asked, sources)?,
+            .Attach(job) => detached(sources, job.id, false)?,
+            .Cancel(job) => detached(sources, job.id, true)?,
             .Queue(asked) => reply(queue(asked.json, sources)?),
             .Reserve(asked) => {
                 let kept = skep.settings.Reservation { until: std.u64.saturating_add(skep.settings.now(), asked.time.seconds), ram: asked.ram.bytes, vram: asked.vram.bytes, cpus: asked.cpus }
@@ -181,6 +183,11 @@ fn fits(asked: Fits, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.s
     .Reply { text: std.text.join(lines, "\n"), code }
 }
 
+fn detached(sources: skep.Sources, id: str, cancel: bool) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { Failure } {
+    let code = skep.remote.detached(sources, id, cancel) catch { skep.run.Refused { why } => fail Failure { text: why, code: 125 } }
+    .Reply { text: "", code }
+}
+
 fn run(asked: Run, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, skep.machine.Disks } fails { Failure } {
     let max_wait: Option<u64> = if asked.max_wait is .Some(time) { .Some(time.seconds) } else { .None }
     if asked.on is .Some(on) {
@@ -188,6 +195,7 @@ fn run(asked: Run, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys
             on: on.clone(),
             command: asked.command.clone(),
             bring: asked.bring.clone(),
+            detach: asked.detach,
             ram: asked.ram.bytes,
             vram: asked.vram.bytes,
             disk: asked.disk.bytes,
