@@ -12,7 +12,7 @@
 
 **Why** A stable symbol identifies a machine as the fleet grows. A shared cell scale and aligned table still permit direct comparison. The overview keeps alerts accessible on phones.
 
-**Where** `web/src/views/Machines.svelte`, `web/src/parts/MachineDetails.svelte`, `web/src/parts/Bar.svelte`, `web/src/parts/Tabs.svelte`, `web/src/parts/SearchField.svelte`, `web/src/lib/hub.svelte.ts`, `web/src/lib/look.ts#looks`, `web/src/app.css`
+**Where** `web/src/views/Machine.svelte`, `web/src/views/Machines.svelte`, `web/src/parts/MachineDetails.svelte`, `web/src/parts/Bar.svelte`, `web/src/parts/Tabs.svelte`, `web/src/parts/SearchField.svelte`, `web/src/lib/hub.svelte.ts`, `web/src/lib/look.ts#looks`, `web/src/app.css`
 
 **Tests** `web/tests.test.ts`
 
