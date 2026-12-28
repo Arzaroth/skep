@@ -260,6 +260,11 @@ skep run --on tower --ram 8G --bring target/release/app -- cargo build --release
 skep run --on any --ram 8G -- cargo test
 ```
 
+For a long remote run, add `--detach` and keep the ID it prints. On the same
+machine, `skep attach <id>` replays the output and waits for the exit code.
+Use `skep cancel <id>` to stop it. Detached jobs exclude `--bring`, expire
+after 24 hours and do not survive a hub restart. See [remote jobs](brain/features/remote.md).
+
 The project goes along as it is, with uncommitted changes and without ignored files. The
 output comes back as it is written, then the exit code. The machine keeps its own copy, so
 the next build there is warm.

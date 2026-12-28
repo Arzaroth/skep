@@ -23,6 +23,8 @@ The binary is [written in Blood](../decisions/DEC-20261226-00a772-blood-only.md)
 the `.blood` files in `src/`, and runs on Linux and [on a Mac](../features/mac.md).
 [Releases](../decisions/DEC-20261225-5410f5-distribution.md) hold a program for each.
 
+The hub can [keep a detached job](../features/remote.md#disconnecting-on-purpose) while the sender is offline.
+
 ## Sources
 
 - [src/main.blood](../../src/main.blood), where the program starts
