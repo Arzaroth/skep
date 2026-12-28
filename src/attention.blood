@@ -16,11 +16,11 @@ pub struct Alert { key: str = "", machine: str = "", title: str = "", detail: st
 
 /// Since when something needs attention, and whether the owner was told.
 @derive(std.Json, Eq)
-pub struct Known { since: u64 = 0, told: bool = false, machine: str = "", title: str = "" }
+pub struct Known { last_full: u64 = 0, since: u64 = 0, told: bool = false, machine: str = "", title: str = "" }
 
 /// Gives each alert the time it was first seen, and hands back those that are over. What was
 /// known of a machine that cannot be read stays as it was.
-pub fn date(mut alerts: std.Vec<Alert>, mut known: std.Map<str, Known>, now: u64, recovered: std.Vec<str> = std.Vec.new()) -> std.Vec<Known> {
+pub fn date(mut alerts: std.Vec<Alert>, mut known: std.Map<str, Known>, now: u64, samples: std.Map<str, u64> = std.Map.new()) -> std.Vec<Known> {
     let hidden = std.Vec.new<str>()
     for alert in alerts { if alert.key == "${alert.machine}/${UNHEARD}" || alert.key == "${alert.machine}/${UNREAD}" { hidden.push(alert.machine.clone()) } }
     let current = std.Map.new<str, Known>()
@@ -28,6 +28,7 @@ pub fn date(mut alerts: std.Vec<Alert>, mut known: std.Map<str, Known>, now: u64
         let key = alerts[index].key.clone()
         let first = known.lookup(key) ?? Known { since: now, machine: alerts[index].machine.clone(), title: alerts[index].title.clone() }
         if alerts[index].since == 0 { alerts[index].since = first.since }
+        if samples.lookup(key) is .Some(at) { first.last_full = std.num.max(first.last_full, at) }
         current.insert(key, first)
     }
     let over = std.Vec.new<Known>()
@@ -36,7 +37,7 @@ pub fn date(mut alerts: std.Vec<Alert>, mut known: std.Map<str, Known>, now: u64
     for key in keys {
         let .Some(one) = known.lookup(key) else { continue }
         if current.lookup(key) is .Some(_) { continue }
-        if hidden.contains(one.machine) || (key.starts_with("quota ") && !recovered.contains(key)) { current.insert(key.clone(), one) } else if !is_once(key, one.machine) { over.push(one) }
+        if hidden.contains(one.machine) || (key.starts_with("quota ") && (samples.lookup(key) ?? 0) <= one.last_full) { current.insert(key.clone(), one) } else if !is_once(key, one.machine) { over.push(one) }
     }
     known = current
     alerts.sort_by_key({ alert => (!alert.is_urgent, 18446744073709551615 - alert.since) })
@@ -45,7 +46,7 @@ pub fn date(mut alerts: std.Vec<Alert>, mut known: std.Map<str, Known>, now: u64
 
 fn is_once(key: str, machine: str) -> bool { key.starts_with("${machine}/${KILLED}") || key.starts_with("${machine}/${WAITS}") }
 
-pub fn alerts(seen: std.Map<str, Seen>, now: u64) -> (std.Vec<Alert>, std.Vec<str>) {
+pub fn alerts(seen: std.Map<str, Seen>, now: u64) -> (std.Vec<Alert>, std.Map<str, u64>) {
     let alerts = std.Vec.new<Alert>()
     let machines = seen.keys()
     machines.sort()
@@ -54,8 +55,8 @@ pub fn alerts(seen: std.Map<str, Seen>, now: u64) -> (std.Vec<Alert>, std.Vec<st
         if seen.get_view(machine) is .Some(one) { told.about(one, now) }
         for alert in told.alerts { alerts.push(alert.clone()) }
     }
-    let recovered = used_up(seen, now, mut alerts)
-    (alerts, recovered)
+    let samples = used_up(seen, now, mut alerts)
+    (alerts, samples)
 }
 
 /// The alerts of one machine.
@@ -107,7 +108,7 @@ fn is_newest(run: skep.report.Ended, all: std.Vec<skep.report.Ended>) -> bool {
 
 struct Reading { at: u64, row: std.json.Value }
 
-fn used_up(seen: std.Map<str, Seen>, now: u64, mut alerts: std.Vec<Alert>) -> std.Vec<str> {
+fn used_up(seen: std.Map<str, Seen>, now: u64, mut alerts: std.Vec<Alert>) -> std.Map<str, u64> {
     let newest = std.Map.new<str, Reading>()
     let names = seen.keys()
     names.sort()
@@ -121,7 +122,7 @@ fn used_up(seen: std.Map<str, Seen>, now: u64, mut alerts: std.Vec<Alert>) -> st
             newest.insert(provider, Reading { at: tool.read_at, row: row.clone() })
         }
     }
-    let recovered = std.Vec.new<str>()
+    let samples = std.Map.new<str, u64>()
     let providers = newest.keys()
     providers.sort()
     for provider in providers {
@@ -133,15 +134,15 @@ fn used_up(seen: std.Map<str, Seen>, now: u64, mut alerts: std.Vec<Alert>) -> st
             let .Some(fraction) = value.as_f64() else { continue }
             let label = text(window, "label")
             let key = "quota ${provider} ${label}"
-            if fraction < 1.0 {
-                if fraction >= 0.0 { recovered.push(key) }
-            } else if !exhausted.contains(label) {
+            if fraction < 0.0 { continue }
+            samples.insert(key.clone(), reading.at)
+            if fraction >= 1.0 && !exhausted.contains(label) {
                 exhausted.push(label.clone())
                 alerts.push(Alert { key, title: "${provider} has no quota left", detail: "${label}, resets in ${text(window, "reset")}" })
             }
         }
     }
-    recovered
+    samples
 }
 
 pub fn items(value: std.json.Value, name: str) -> std.Vec<std.json.Value> {

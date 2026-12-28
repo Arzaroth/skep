@@ -170,8 +170,8 @@ pub fn a_request_is_read_however_it_is_sent(tmp: std.r#test.TempDir) needs { std
 }
 
 fn alerts(seen: str, now: u64) -> std.Vec<skep.attention.Alert> {
-    let (alerts, recovered) = skep.attention.alerts(std.json.decode<std.Map<str, skep.attention.Seen>>(seen) catch { std.json.Bad { .. } => { assert false; std.Map.new() } }, now)
-    let _ = skep.attention.date(mut alerts, mut std.Map.new<str, skep.attention.Known>(), now, recovered)
+    let (alerts, samples) = skep.attention.alerts(std.json.decode<std.Map<str, skep.attention.Seen>>(seen) catch { std.json.Bad { .. } => { assert false; std.Map.new() } }, now)
+    let _ = skep.attention.date(mut alerts, mut std.Map.new<str, skep.attention.Known>(), now, samples)
     alerts
 }
 
@@ -199,13 +199,13 @@ pub fn what_machines_tell_is_shown(tmp: std.r#test.TempDir) needs { std.sys.Host
     let known = std.Map.new<str, skep.attention.Known>()
     for (at, stale, fraction, count, ended) in [
         (9990u64, false, "1.0", 1u64, 0u64), (9800, false, "1.0", 0, 0), (9999, true, "1.0", 0, 0),
-        (9999, true, "0.1", 0, 0), (9999, false, "null", 0, 0), (9999, false, "0.1", 0, 1),
+        (9999, true, "0.1", 0, 0), (9999, false, "null", 0, 0), (9980, false, "0.1", 0, 0), (9990, false, "0.1", 0, 0), (9999, false, "0.1", 0, 1),
     ] {
         let row = "{\"label\":\"Codex\",\"stale\":${stale},\"overview\":[{\"label\":\"Weekly\",\"fraction\":${fraction}}]}"
         let seen = "{\"a\":{\"at\":10000,\"report\":{\"tools\":{\"TokenGauge\":{\"read_at\":${at},\"value\":{\"rows\":[${row}]}}}}},\"b\":{\"at\":10000,\"report\":{\"tools\":{\"TokenGauge\":{\"read_at\":10000,\"value\":{\"rows\":[{\"label\":\"Other\"}]}}}}}}"
-        let (current, recovered) = skep.attention.alerts(std.json.decode<std.Map<str, skep.attention.Seen>>(seen) catch { _ => { assert false; std.Map.new() } }, 10000)
+        let (current, samples) = skep.attention.alerts(std.json.decode<std.Map<str, skep.attention.Seen>>(seen) catch { _ => { assert false; std.Map.new() } }, 10000)
         assert current.len() == count
-        let over = skep.attention.date(mut current, mut known, 10000, recovered)
+        let over = skep.attention.date(mut current, mut known, 10000, samples)
         assert over.len() == ended && known.len() + ended == 1
     }
     for (key, path) in [("quota a b", "quotas"), ("tower/disk root", "storage"), ("tower/wait 5", "jobs"), ("tower/killed x", "jobs"), ("tower/silent", "machines/tower")] {
