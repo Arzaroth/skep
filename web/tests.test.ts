@@ -796,6 +796,14 @@ test("machine identity survives a new neighbour and a reload, even for custom lo
   updateIdentity("rack", initial.get("rack")!, { tint: 2 });
   assert.deepEqual(looks(["rack"]).get("rack"), { ...chosen, tint: 2 });
   assert.ok(!JSON.stringify([...entries]).includes("skep.look.rack"));
+  const write = value.setItem;
+  value.setItem = () => { throw new Error("storage full"); };
+  const recoloured = updateIdentity("rack", chosen, { tint: 4 });
+  const changed = updateIdentity("rack", recoloured, { glyph: "mini" });
+  assert.deepEqual(changed, { tint: 4, glyph: "mini", favourite: true });
+  value.setItem = write;
+  updateIdentity("rack", changed, { favourite: false });
+  assert.deepEqual(looks(["rack"]).get("rack"), { tint: 4, glyph: "mini", favourite: false });
   remember("rack", { tint: 230, glyph: "constructor" });
   assert.equal(looks(["rack"]).get("rack")?.glyph, "rack");
   Object.defineProperty(globalThis, "localStorage", { get() { throw new Error("blocked"); }, configurable: true });
