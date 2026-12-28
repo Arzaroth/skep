@@ -37,12 +37,17 @@ A machine takes no job until its `config.toml` names projects:
 
 ```toml
 [jobs]
+require_ac = true
 projects = ["github.com/Arzaroth/*"]
 read = ["~/.cargo/bin", "~/.rustup"]
 network = true
 ram = "16G"
 cpus = 8
 ```
+
+With optional `require_ac = true`, the hub skips a worker on battery or without
+confirmed AC. The worker checks power again before handing a job to its queue.
+Unplugging does not interrupt work already queued or running.
 
 The worker checks these itself and does not rely on the hub.
 

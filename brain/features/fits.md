@@ -48,6 +48,8 @@ The machine page can reserve everything or whole GiB and threads for one minute
 to one week. The agent checks the reservation shown to the owner under the same
 lock as a local change. A stale release cannot clear a different reservation.
 
+The [AC requirement](remote.md) only affects incoming remote jobs.
+
 ## Sources
 
 - [src/room.blood](../../src/room.blood) `shortfalls`, `keep_free`

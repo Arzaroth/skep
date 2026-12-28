@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show power readings and uptime where available. Workers can require AC power for incoming jobs.
+
 - Detach remote jobs for up to a day, attach from the sender or cancel by ID.
 
 - Check quotas per account and keep stale readings from opening or clearing alerts.
