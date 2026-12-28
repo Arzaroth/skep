@@ -76,6 +76,8 @@ export interface Report {
   controls?: boolean | null;
   cleanup?: boolean;
   paused?: boolean;
+  require_ac?: boolean;
+  power?: { source: string; battery: number | null; battery_watts: number | null; gpu_watts: number | null; uptime: number | null } | null;
   takes?: { projects: string[]; ram: number | null; cpus: number | null } | null;
   error: string | null;
   threads: number;

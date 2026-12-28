@@ -6,6 +6,11 @@ behind a proxy that adds TLS.
 
 The hub expires [detached jobs](remote.md#disconnecting-on-purpose) even when no machines are polling.
 
+The machine page shows power source, charge, uptime and battery and NVIDIA GPU
+watts when reported. AC requirements affect only incoming jobs. Controls
+remain available with a fresh report. Stale workers show the report age first. Neither wattage measures the entire computer. Linux uses
+[power supplies](../../src/power.blood) and omits combined figures for multiple batteries.
+
 ## Machines
 
 `skep hub add <name>` prints a token once. On that machine, `skep join <url>` asks

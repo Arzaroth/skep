@@ -151,6 +151,9 @@ pub fn the_machine_with_the_most_room_is_chosen() {
         ("small", TWO, PROJECTS, "${PROJECTS},\"ram\":1073741824", "small gives a job 1 GiB of RAM at most"),
         ("any", ",\"cpus\":9", "-", "", "large gives a job 8 processor threads at most, small gives a job 8 processor threads at most"),
         ("small", TWO, "\"at\":1000", "\"at\":900", "small stopped reporting"),
+        ("small", TWO, FREE, "\"require_ac\":true", "small requires AC power"),
+        ("small", TWO, FREE, "\"require_ac\":true,\"power\":{\"source\":\"Battery\"}", "small requires AC power"),
+        ("small", TWO, FREE, "\"require_ac\":true,\"power\":{\"source\":\"AC\"}", "small"),
         ("other", TWO, "-", "", "the hub knows no machine named other"),
     ] { assert choice(on, asked, known, changed) == wanted }
 }

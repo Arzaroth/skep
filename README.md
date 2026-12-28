@@ -273,6 +273,7 @@ A machine takes no job until you name projects in its `~/.config/skep/config.tom
 
 ```toml
 [jobs]
+# require_ac = true  # take new remote jobs only on confirmed AC power
 projects = ["github.com/me/*"]        # named after their `origin`
 read = ["~/.cargo/bin", "~/.rustup"]  # tools the jobs may read
 network = true                        # off unless set

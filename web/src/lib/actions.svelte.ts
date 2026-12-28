@@ -1,5 +1,5 @@
 import { Asking, type Replies } from "./asking.svelte.ts";
-import { availability, places } from "./fleet.ts";
+import { currentReport, places } from "./fleet.ts";
 import { hub } from "./hub.svelte.ts";
 import { tools, updatable, type Inspection } from "./inspect.ts";
 import type { CleanupTarget, Difference, Machine, Place, Reserved } from "./types.ts";
@@ -24,7 +24,7 @@ const machines = $derived(new Map(hub.state?.machines.map((machine) => [machine.
 
 export function enabled(name: string) {
   const machine = machines.get(name);
-  return !hub.lost && !!machine?.report?.controls && availability(machine, hub.now) !== "unavailable";
+  return !hub.lost && !!machine && !!currentReport(machine, hub.now)?.controls;
 }
 
 export function cleanupRequest(action: Extract<Request, { kind: "clean" }>) {

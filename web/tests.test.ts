@@ -711,6 +711,14 @@ test("controls need a fresh report and a visible preference", async () => {
   const { canClean, canSync, enabled } = await import("./src/lib/actions.svelte.ts");
   const worker = machine("forge", { takes: { projects: ["*"] }, controls: true, paused: true }, 55);
   assert.equal(fleet.availability(worker, 100), "paused");
+  for (const source of ["Battery", "Unknown", "AC"]) {
+    const laptop = machine("laptop", { controls: true, takes: { projects: ["*"] }, require_ac: true, power: { source } });
+    hub.state = { now: 100, attention: [], machines: [laptop] };
+    hub.now = 100;
+    assert.equal(enabled("laptop"), true);
+    assert.equal(fleet.currentReport(laptop, 146), null);
+    assert.equal(fleet.availability(laptop, 100), source === "AC" ? "ready" : "unavailable");
+  }
   hub.state = { now: 100, attention: [], machines: [worker] };
   hub.now = 100;
   assert.equal(enabled("forge"), true);

@@ -92,7 +92,7 @@ pub fn vram_by_process(sources: skep.Sources) -> std.Vec<Holding> needs { std.sy
 }
 
 /// A machine without `nvidia-smi` has no card. One where it fails cannot be read.
-fn ask_nvidia(sources: skep.Sources, query: str) -> str needs { std.sys.Process } fails { skep.store.BadFile } {
+pub fn ask_nvidia(sources: skep.Sources, query: str) -> str needs { std.sys.Process } fails { skep.store.BadFile } {
     let command = std.sys.command(sources.nvidia_smi)
     std.sys.arg(mut command, query)
     std.sys.arg(mut command, "--format=csv,noheader,nounits")

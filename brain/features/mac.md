@@ -5,6 +5,9 @@ groups or bubblewrap, so skep reads and limits it in other ways.
 
 ## What it reads
 
+The agent reads power source and charge from `pmset -g batt` and uptime from
+`kern.boottime`. Missing power information cannot satisfy `jobs.require_ac`.
+
 | Subject | On Linux | On a Mac |
 |---|---|---|
 | Free RAM | `MemAvailable` | free, purgeable and file-backed pages of `vm_stat` |

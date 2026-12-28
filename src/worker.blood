@@ -176,6 +176,7 @@ fn Task.carry_out(task: Task, state: std.sync.Mutex<State>) -> skep.orders.End n
     let jobs = skep.settings.settings(task.sources) catch { error => fail bad_file(error) }
     if paused(task.sources) catch { error => fail bad_file(error) } { fail refused("this worker is paused") }
     let jobs = jobs.jobs.clone()
+    if jobs.require_ac && skep.power.supply(task.sources).source != "AC" { fail refused("this worker requires AC power") }
     let (order, project) = (task.order.clone(), task.order.snapshot.project.clone())
     if !skep.project.accepts(jobs.projects, project) { fail refused("this machine does not take jobs of ${project}") }
     if jobs.ram is .Some(most) { if order.ram > most { fail refused("this machine gives a job ${most} of RAM at most") } }
@@ -202,6 +203,7 @@ fn Task.carry_out(task: Task, state: std.sync.Mutex<State>) -> skep.orders.End n
         let here = skep.machine.threads(task.sources) catch { error => fail bad_file(error) }
         cpus = std.num.min(most, if cpus == 0 { here.len() } else { cpus })
     }
+    if jobs.require_ac && skep.power.supply(task.sources).source != "AC" { fail refused("this worker requires AC power") }
     let code = task.run(state, sandbox, cpus)?
     if bring.is_empty() { return skep.orders.End { code } }
     let is_whole = task.give_back(state, sandbox, bring)?

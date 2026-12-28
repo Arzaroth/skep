@@ -1,0 +1,92 @@
+namespace skep.power
+
+@derive(std.Json)
+pub struct Reading {
+    source: str = "Unknown",
+    battery: Option<u64> = .None,
+    battery_watts: Option<f64> = .None,
+    gpu_watts: Option<f64> = .None,
+    uptime: Option<u64> = .None,
+}
+
+fn number(text: str) -> Option<u64> {
+    let n = std.num.parse_u64(std.text.trim(text)) catch { _ => return .None }
+    .Some(n)
+}
+
+fn percent(text: str) -> Option<u64> {
+    if number(text) is .Some(n) { if n <= 100 { return .Some(n) } }
+    .None
+}
+
+fn linux(folder: str) -> Reading needs { std.sys.Fs } {
+    let all = std.sys.Fs.list(folder) catch { _ => return Reading {} }
+    let power = Reading {}
+    let online = false
+    let charging = false
+    let batteries = 0u64
+    for entry in all {
+        let path = "${folder}/${entry.name}"
+        if std.text.trim(std.sys.Fs.read_text("${path}/scope") ?? "") == "Device" { continue }
+        let kind = std.text.trim(std.sys.Fs.read_text("${path}/type") ?? "")
+        if kind == "Battery" {
+            if std.text.trim(std.sys.Fs.read_text("${path}/present") ?? "") == "0" { continue }
+            batteries += 1
+            let status = std.text.trim(std.sys.Fs.read_text("${path}/status") ?? "")
+            if status == "Discharging" { power.source = "Battery" }
+            if status == "Charging" { charging = true }
+            power.battery = percent(std.sys.Fs.read_text("${path}/capacity") ?? "")
+            if number(std.sys.Fs.read_text("${path}/power_now") ?? "") is .Some(micro) { power.battery_watts = .Some(micro.to_f64() / 1000000.0) }
+        } else if kind == "Mains" || kind.starts_with("USB") {
+            let mode = std.text.trim(std.sys.Fs.read_text("${path}/online") ?? "")
+            if mode == "1" || mode == "2" { online = true }
+        }
+    }
+    if batteries > 1 { power.battery = .None; power.battery_watts = .None }
+    if power.source != "Battery" && (online || charging) { power.source = "AC" }
+    power
+}
+
+pub fn supply(sources: skep.Sources) -> Reading needs { std.sys.Fs, std.sys.Process } {
+    if sources.mac is .Some(tools) {
+        let text = skep.mac.ask(tools, ["pmset", "-g", "batt"].to_vec()) ?? ""
+        let power = Reading {}
+        if text.contains("'AC Power'") { power.source = "AC" }
+        if text.contains("'Battery Power'") { power.source = "Battery" }
+        for word in std.text.split_whitespace(text) {
+            if skep.project.halves(word, "%") is .Some(pair) { power.battery = percent(pair.before); break }
+        }
+        return power
+    }
+    linux(sources.supplies)
+}
+
+pub fn read(sources: skep.Sources, cards: u64) -> Reading needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let power = supply(sources)
+    if sources.mac is .Some(tools) {
+        let boot = skep.mac.ask(tools, ["sysctl", "-n", "kern.boottime"].to_vec()) ?? ""
+        if skep.project.halves(boot, "sec = ") is .Some(pair) {
+            if number(std.text.split(pair.after, ",")[0]) is .Some(start) {
+                let now = skep.settings.now()
+                if now >= start { power.uptime = .Some(now - start) }
+            }
+        }
+    } else {
+        let text = std.sys.Fs.read_text("${sources.processes}/uptime") ?? ""
+        power.uptime = number(std.text.split(text, ".")[0])
+    }
+    if cards > 0 {
+        let text = skep.machine.ask_nvidia(sources, "--query-gpu=power.draw") ?? ""
+        let lines = std.text.lines(text)
+        if lines.len() == cards {
+            let total = 0.0
+            for line in lines {
+                let watts = std.num.parse_f64(std.text.trim(line)) catch { _ => return power }
+                if !(watts >= 0.0 && watts < 100000.0) { return power }
+                total += watts
+            }
+            power.gpu_watts = .Some(total)
+        }
+    }
+    power
+}

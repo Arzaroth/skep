@@ -1,7 +1,7 @@
 <script lang="ts">
   import ActionButton from "../parts/ActionButton.svelte";
   import { enabled } from "../lib/actions.svelte.ts";
-  import { size } from "../lib/comb.ts";
+  import { size, span } from "../lib/comb.ts";
   import { freeForJobs, stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
   import type { Machine } from "../lib/types.ts";
@@ -46,6 +46,17 @@
   {:else if report.error}
     <p class="error">{report.error}</p>
   {:else}
+    {#if report.power}
+      {const power = $derived(report.power)}
+      <p class="none">
+        {power.source === "Unknown" ? "Power source unavailable" : power.source + " power"}
+        {#if power.battery != null} · {power.battery}% battery{/if}
+        {#if power.battery_watts != null} · {power.battery_watts.toFixed(1)} W battery{/if}
+        {#if power.gpu_watts != null} · {power.gpu_watts.toFixed(1)} W GPU{/if}
+        {#if power.uptime != null} · up {span(power.uptime)}{/if}
+        {#if report.require_ac} · remote jobs require AC power{/if}
+      </p>
+    {/if}
     <div class="now">
       <Comb name={machine.name} {report} rows={4} columns={16} hasList />
       <Facts {report} peak={machine.peak} />

@@ -244,6 +244,28 @@ pub fn a_worker_says_why_it_does_not_run_a_job(tmp: std.r#test.TempDir) needs { 
         assert end_of(tmp, sources, with(good, skep.project.Snapshot { head: "--help", ..good.snapshot.clone() })).contains("the job does not name its commit")
         assert end_of(tmp, sources, with(good, skep.project.Snapshot { files: some, ..good.snapshot.clone() })).contains("\"code\":125")
         assert end_of(tmp, sources, with(good, skep.project.Snapshot { folder: "../up", ..good.snapshot.clone() })).contains("is not a path inside")
+        let settings = text_of(tmp, "config.toml")
+        write(tmp, "config.toml", "${settings}require_ac = true\n")?
+        assert end_of(tmp, sources, good).contains("requires AC power")
+        write(tmp, "supplies/BAT0/type", "Battery")?
+        write(tmp, "supplies/BAT0/status", "Discharging")?
+        write(tmp, "supplies/BAT0/capacity", "72\n")?
+        write(tmp, "supplies/BAT0/power_now", "12500000")?
+        write(tmp, "proc/uptime", "123.45 112.00")?
+        script(tmp, "watts", "echo 21.25")?
+        let battery = skep.power.read(skep.Sources { nvidia_smi: "${tmp.path()}/watts", ..sources.clone() }, 1)
+        assert battery.source == "Battery" && battery.battery == .Some(72) && battery.battery_watts == .Some(12.5)
+        assert battery.gpu_watts == .Some(21.25) && battery.uptime == .Some(123)
+        assert end_of(tmp, sources, good).contains("requires AC power")
+        write(tmp, "supplies/BAT0/status", "Full")?
+        write(tmp, "supplies/line/type", "Mains")?
+        write(tmp, "supplies/line/online", "1")?
+        assert skep.power.supply(sources).source == "AC"
+        write(tmp, "supplies/line/type", "USB")?
+        write(tmp, "supplies/line/online", "2")?
+        assert skep.power.supply(sources).source == "AC"
+        assert end_of(tmp, sources, good).contains("\"code\":0")
+        write(tmp, "config.toml", settings)?
         let lost = end_of(tmp, skep.Sources { program: "/nonexistent/skep", ..sources.clone() }, good)
         assert lost.contains("/nonexistent/skep") && lost.contains("\"code\":127")
         for bad in [with(good, skep.project.Snapshot { project: "a/../b", ..good.snapshot.clone() }), skep.orders.Order { id: "../j", ..good.clone() }] { assert end_of(tmp, sources, bad) == "" }

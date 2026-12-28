@@ -2,7 +2,7 @@
   import ActionButton from "./ActionButton.svelte";
   import { enabled } from "../lib/actions.svelte.ts";
   import { size } from "../lib/comb.ts";
-  import { availability, count, freeForJobs, type Availability } from "../lib/fleet.ts";
+  import { availability, currentReport, count, freeForJobs, type Availability } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
   import type { Machine } from "../lib/types.ts";
   import Ago from "./Ago.svelte";
@@ -40,7 +40,7 @@
             <td><Name name={machine.name} /></td>
             {#if !report || state === "unavailable"}
               <td colspan="5" class="none">
-                {#if !report}No report yet{:else if report.error}<span class="error">{report.error}</span>{:else}Last report <Ago at={machine.seen} />{/if}
+                {#if !report}No report yet{:else if report.error}<span class="error">{report.error}</span>{:else if currentReport(machine, hub.now)}Requires AC power ({report.power?.source ?? "unknown"}){:else}Last report <Ago at={machine.seen} />{/if}
               </td>
             {:else}
               <td>
