@@ -169,6 +169,23 @@ pub fn a_job_runs_on_another_machine_as_if_it_ran_here(tmp: std.r#test.TempDir) 
     assert std.text.split(args, "--cpus 3 ").len() == 3 && args.contains("--cpus 2 ")
     let place = "${tmp.path()}/state/skep/work/example.com~me~app"
     assert std.sys.Fs.list("${place}/jobs")?.is_empty() && std.sys.Fs.list("${tmp.path()}/state/skep/sending")?.is_empty()
+    let id = "0123456789abcdef0123456789abcdef"
+    let detached = skep.orders.Order { detach: true, ..shell("true") }
+    assert ends(sources, web, detached).contains("does not support detached jobs")
+    script(tmp, "bin/curl", r#"asked=$(cat)
+case $asked in
+*'/api/jobs"'*) echo '{"id":"0123456789abcdef0123456789abcdef","machine":"tower","detach":true}' ;;
+*'/log?from=0&attach=1'*) printf '\003\000\000\000\012{"code":7}' ;;
+*) echo '{}' ;;
+esac"#)?
+    provide { std.sys.Stdio.Capture } {
+        assert ends(sources, web, detached) == "0"
+        assert std.sys.Stdio.CaptureControl.stdout_text()? == "${id}\n"
+    }
+    provide { std.sys.Stdio.Capture } {
+        assert (skep.remote.detached(sources, id, false) ?? 0) == 7
+        assert (skep.remote.detached(sources, id, true) ?? 1) == 0
+    }
     let .Some(takes) = skep.worker.takes(sources)? else { assert false; return () }
     assert takes.cpus == .Some(3) && std.json.encode(takes).contains("\"known\":{\"example.com/me/app\":[\"")
     write(tmp, "config.toml", "")?
