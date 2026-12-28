@@ -16,6 +16,6 @@
 
 **Tests** `src/host_checks.blood`, `src/remote_checks.blood`, `src/mac_checks.blood`, `src/hub_jobs_checks.blood`, `web/tests.test.ts`
 
-**Evidence** [Linux power supply class](https://docs.kernel.org/power/power_supply_class.html) and the macOS pmset battery display.
+**Evidence** [Linux power supply class](https://docs.kernel.org/power/power_supply_class.html), the [fixed and programmable online values](https://www.kernel.org/doc/Documentation/ABI/testing/sysfs-class-power) and the macOS pmset battery display.
 
 **Revisit** When multiple system batteries need combined capacity or queued jobs must follow power changes.
