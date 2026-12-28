@@ -8,7 +8,7 @@
 
 **When** 2026-12-28
 
-**What** Use the newest TokenGauge row per account with machine name breaking ties. A stale row, a future or expired reading, or a missing figure cannot open or resolve a quota alert. A full window wins over duplicates. Link disk, quota and job alerts to their pages and others to the machine.
+**What** Use the newest TokenGauge row per account with machine name breaking ties. A stale row, a future or expired reading, or a missing figure cannot open or resolve a quota alert. Remember the last full timestamp so older or simultaneous readings cannot resolve an alert. A full window wins over duplicates. Link disk, quota and job alerts to their pages and others to the machine.
 
 **Why** Tools refresh once a minute. Two minutes allows a missed cycle. An unrelated account or lost reading says nothing about recovery.
 
