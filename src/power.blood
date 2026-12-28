@@ -38,7 +38,8 @@ fn linux(folder: str) -> Reading needs { std.sys.Fs } {
             power.battery = percent(std.sys.Fs.read_text("${path}/capacity") ?? "")
             if number(std.sys.Fs.read_text("${path}/power_now") ?? "") is .Some(micro) { power.battery_watts = .Some(micro.to_f64() / 1000000.0) }
         } else if kind == "Mains" || kind.starts_with("USB") {
-            if std.text.trim(std.sys.Fs.read_text("${path}/online") ?? "") == "1" { online = true }
+            let mode = std.text.trim(std.sys.Fs.read_text("${path}/online") ?? "")
+            if mode == "1" || mode == "2" { online = true }
         }
     }
     if batteries > 1 { power.battery = .None; power.battery_watts = .None }

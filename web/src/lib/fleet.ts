@@ -38,9 +38,12 @@ export const freeForJobs = (report: Report, now: number): number =>
 
 export type Availability = "ready" | "busy" | "reserved" | "unavailable" | "local" | "paused";
 
+export const currentReport = ({ report, seen }: Machine, now: number) =>
+  report && !report.error && now - seen <= WORKER_FRESH_SECONDS ? report : null;
+
 export function availability(machine: Machine, now: number): Availability {
-  const { report, seen } = machine;
-  if (!report || report.error || now - seen > WORKER_FRESH_SECONDS) return "unavailable";
+  const report = currentReport(machine, now);
+  if (!report) return "unavailable";
   if (!report.takes?.projects.length) return "local";
   if (report.require_ac && report.power?.source !== "AC") return "unavailable";
   if (report.paused) return "paused";
