@@ -12,7 +12,7 @@
   ]);
   const path = $derived(
     router.route.view === "machine" ? machinePath(router.route.name)
-    : router.route.view === "machines" ? "/machines"
+    : router.route.view === "machines" ? router.path
     : router.route.view === "nowhere" ? "" : pagePath(router.route.view),
   );
 

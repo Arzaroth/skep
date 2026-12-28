@@ -42,8 +42,8 @@
   {#if report && !report.error}
     {#if old}<p class="error">Last report <Ago at={machine.seen} /></p>{/if}
     <Reserved {machine} />
-    {#if report.power}
-      <p class="none">{report.power.source === "Unknown" ? "Power source unavailable" : report.power.source + " power"}{report.power.battery == null ? "" : " · " + report.power.battery + "% battery"}{report.require_ac ? " · remote jobs require AC" : ""}</p>
+    {#if report.power || report.require_ac}
+      <p class="none">{!report.power || report.power.source === "Unknown" ? "Power source unavailable" : report.power.source + " power"}{report.power?.battery == null ? "" : " · " + report.power.battery + "% battery"}{report.require_ac ? " · remote jobs require AC" : ""}</p>
     {/if}
     {#if report.held.length}
       <h3>Other memory use</h3>

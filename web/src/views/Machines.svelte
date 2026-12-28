@@ -10,7 +10,7 @@
   import Comb from "../parts/Comb.svelte";
   import Head from "../parts/Head.svelte";
   import Limits from "../parts/Limits.svelte";
-  import { layout, save, type Layout } from "../lib/look.ts";
+  import { layout, saveLayout, type Layout } from "../lib/look.ts";
   import { router } from "../lib/router.svelte.ts";
   import Choice from "../parts/Choice.svelte";
   import MachineDetails from "../parts/MachineDetails.svelte";
@@ -29,7 +29,7 @@
   const comparison = $derived(router.path === "/machines");
   function choose(value: Layout) {
     mode = value;
-    save("skep.layout", value);
+    saveLayout(value);
   }
   const counted = $derived(readable(heard(machines, hub.now)));
   const running = $derived(jobs(counted).filter((job) => job.state !== "waiting").length);

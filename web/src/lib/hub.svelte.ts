@@ -1,7 +1,7 @@
 import { ask, reason, Refused, setBaseline } from "./api.ts";
 import { cellSize } from "./comb.ts";
 import { readable } from "./fleet.ts";
-import { looks, remember, type Identity } from "./look.ts";
+import { looks, updateIdentity, type Identity } from "./look.ts";
 import type { History, Setups, State, Usage } from "./types.ts";
 
 const REFRESH = 5000;
@@ -27,8 +27,7 @@ class Hub {
   identify(name: string, change: Partial<Identity>) {
     const before = this.looks.get(name);
     if (!before) return;
-    const look = { ...before, ...change };
-    remember(name, look);
+    const look = updateIdentity(name, before, change);
     this.looks = new Map(this.looks).set(name, look);
   }
 

@@ -37,7 +37,13 @@ function key(name: string) {
   return "skep.look." + hash.toString(36);
 }
 
-export function save(key: string, value: string) {
+const layoutKey = "skep.layout";
+
+export function saveLayout(value: Layout) {
+  save(layoutKey, value);
+}
+
+function save(key: string, value: string) {
   try {
     localStorage.setItem(key, value);
   } catch {
@@ -47,7 +53,7 @@ export function save(key: string, value: string) {
 
 export function layout(): Layout {
   try {
-    return localStorage.getItem("skep.layout") === "grid" ? "grid" : "list";
+    return localStorage.getItem(layoutKey) === "grid" ? "grid" : "list";
   } catch {
     return "list";
   }
@@ -67,6 +73,12 @@ function saved(name: string): Identity | undefined {
   } catch {
     return;
   }
+}
+
+export function updateIdentity(name: string, before: Identity, change: Partial<Identity>): Identity {
+  const look = { ...(saved(name) ?? before), ...change };
+  remember(name, look);
+  return look;
 }
 
 export function looks(names: string[], previous = new Map<string, Identity>()): Map<string, Identity> {
