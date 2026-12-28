@@ -37,7 +37,8 @@ pub fn date(mut alerts: std.Vec<Alert>, mut known: std.Map<str, Known>, now: u64
     for key in keys {
         let .Some(one) = known.lookup(key) else { continue }
         if current.lookup(key) is .Some(_) { continue }
-        if hidden.contains(one.machine) || (key.starts_with("quota ") && (samples.lookup(key) ?? 0) <= one.last_full) { current.insert(key.clone(), one) } else if !is_once(key, one.machine) { over.push(one) }
+        let cutoff = if one.last_full == 0 { one.since } else { one.last_full }
+        if hidden.contains(one.machine) || (key.starts_with("quota ") && (samples.lookup(key) ?? 0) <= cutoff) { current.insert(key.clone(), one) } else if !is_once(key, one.machine) { over.push(one) }
     }
     known = current
     alerts.sort_by_key({ alert => (!alert.is_urgent, 18446744073709551615 - alert.since) })
