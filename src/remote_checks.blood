@@ -261,6 +261,9 @@ pub fn a_worker_says_why_it_does_not_run_a_job(tmp: std.r#test.TempDir) needs { 
         write(tmp, "supplies/line/type", "Mains")?
         write(tmp, "supplies/line/online", "1")?
         assert skep.power.supply(sources).source == "AC"
+        write(tmp, "supplies/line/type", "USB")?
+        write(tmp, "supplies/line/online", "2")?
+        assert skep.power.supply(sources).source == "AC"
         assert end_of(tmp, sources, good).contains("\"code\":0")
         write(tmp, "config.toml", settings)?
         let lost = end_of(tmp, skep.Sources { program: "/nonexistent/skep", ..sources.clone() }, good)
