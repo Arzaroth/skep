@@ -85,9 +85,9 @@ fn Hub.record(hub: Hub, events: std.Vec<skep.events.Event>) needs { std.sys.Fs, 
 
 /// What needs attention now, each with the time since when.
 pub fn Hub.attention(hub: Hub, now: u64) -> std.Vec<skep.attention.Alert> needs { std.sys.Fs, std.sys.Stdio } fails { skep.store.BadFile } {
-    let alerts = skep.attention.alerts(hub.known_machines()?, now)
+    let (alerts, recovered) = skep.attention.alerts(hub.known_machines()?, now)
     let past = std.Vec.new<skep.attention.Known>()
-    hub.change_known({ mut known => past = skep.attention.date(mut alerts, mut known, now) })?
+    hub.change_known({ mut known => past = skep.attention.date(mut alerts, mut known, now, recovered) })?
     hub.record(skep.events.over(past, now))
     alerts
 }

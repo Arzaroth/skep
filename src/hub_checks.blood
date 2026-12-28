@@ -170,8 +170,8 @@ pub fn a_request_is_read_however_it_is_sent(tmp: std.r#test.TempDir) needs { std
 }
 
 fn alerts(seen: str, now: u64) -> std.Vec<skep.attention.Alert> {
-    let alerts = skep.attention.alerts(std.json.decode<std.Map<str, skep.attention.Seen>>(seen) catch { std.json.Bad { .. } => { assert false; std.Map.new() } }, now)
-    let _ = skep.attention.date(mut alerts, mut std.Map.new<str, skep.attention.Known>(), now)
+    let (alerts, recovered) = skep.attention.alerts(std.json.decode<std.Map<str, skep.attention.Seen>>(seen) catch { std.json.Bad { .. } => { assert false; std.Map.new() } }, now)
+    let _ = skep.attention.date(mut alerts, mut std.Map.new<str, skep.attention.Known>(), now, recovered)
     alerts
 }
 

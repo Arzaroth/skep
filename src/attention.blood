@@ -20,7 +20,7 @@ pub struct Known { since: u64 = 0, told: bool = false, machine: str = "", title:
 
 /// Gives each alert the time it was first seen, and hands back those that are over. What was
 /// known of a machine that cannot be read stays as it was.
-pub fn date(mut alerts: std.Vec<Alert>, mut known: std.Map<str, Known>, now: u64) -> std.Vec<Known> {
+pub fn date(mut alerts: std.Vec<Alert>, mut known: std.Map<str, Known>, now: u64, recovered: std.Vec<str> = std.Vec.new()) -> std.Vec<Known> {
     let hidden = std.Vec.new<str>()
     for alert in alerts { if alert.key == "${alert.machine}/${UNHEARD}" || alert.key == "${alert.machine}/${UNREAD}" { hidden.push(alert.machine.clone()) } }
     let current = std.Map.new<str, Known>()
@@ -36,7 +36,7 @@ pub fn date(mut alerts: std.Vec<Alert>, mut known: std.Map<str, Known>, now: u64
     for key in keys {
         let .Some(one) = known.lookup(key) else { continue }
         if current.lookup(key) is .Some(_) { continue }
-        if hidden.contains(one.machine) { current.insert(key.clone(), one) } else if !is_once(key, one.machine) { over.push(one) }
+        if hidden.contains(one.machine) || (key.starts_with("quota ") && !recovered.contains(key)) { current.insert(key.clone(), one) } else if !is_once(key, one.machine) { over.push(one) }
     }
     known = current
     alerts.sort_by_key({ alert => (!alert.is_urgent, 18446744073709551615 - alert.since) })
@@ -45,7 +45,7 @@ pub fn date(mut alerts: std.Vec<Alert>, mut known: std.Map<str, Known>, now: u64
 
 fn is_once(key: str, machine: str) -> bool { key.starts_with("${machine}/${KILLED}") || key.starts_with("${machine}/${WAITS}") }
 
-pub fn alerts(seen: std.Map<str, Seen>, now: u64) -> std.Vec<Alert> {
+pub fn alerts(seen: std.Map<str, Seen>, now: u64) -> (std.Vec<Alert>, std.Vec<str>) {
     let alerts = std.Vec.new<Alert>()
     let machines = seen.keys()
     machines.sort()
@@ -54,8 +54,8 @@ pub fn alerts(seen: std.Map<str, Seen>, now: u64) -> std.Vec<Alert> {
         if seen.get_view(machine) is .Some(one) { told.about(one, now) }
         for alert in told.alerts { alerts.push(alert.clone()) }
     }
-    used_up(seen, mut alerts)
-    alerts
+    let recovered = used_up(seen, now, mut alerts)
+    (alerts, recovered)
 }
 
 /// The alerts of one machine.
@@ -105,28 +105,43 @@ fn is_newest(run: skep.report.Ended, all: std.Vec<skep.report.Ended>) -> bool {
     true
 }
 
-/// Quotas are of an account and not of a machine, so the newest reading speaks for all of them.
-fn used_up(seen: std.Map<str, Seen>, mut alerts: std.Vec<Alert>) {
-    let newest: Option<skep.readings.Tool> = .None
+struct Reading { at: u64, row: std.json.Value }
+
+fn used_up(seen: std.Map<str, Seen>, now: u64, mut alerts: std.Vec<Alert>) -> std.Vec<str> {
+    let newest = std.Map.new<str, Reading>()
     let names = seen.keys()
     names.sort()
     for name in names {
         let .Some(one) = seen.lookup(name) else { continue }
-        let .Some(tool) = one.report.tools.get_view("TokenGauge") else { continue }
-        if tool.error is .Some(_) || tool.value.is_null() { continue }
-        let is_newer = if newest is .Some(known) { tool.read_at >= known.read_at } else { true }
-        if is_newer { newest = .Some(tool.to_owned()) }
-    }
-    let .Some(tool) = newest else { return () }
-    for row in items(tool.value, "rows") {
-        let provider = text(row, "label")
-        for window in items(row, "overview") {
-            let fraction = if window.get_view("fraction") is .Some(value) { value.as_f64() ?? 0.0 } else { 0.0 }
-            if fraction < 1.0 { continue }
-            let label = text(window, "label")
-            alerts.push(Alert { key: "quota ${provider} ${label}", title: "${provider} has no quota left", detail: "${label}, resets in ${text(window, "reset")}" })
+        let .Some(tool) = one.report.tools.lookup("TokenGauge") else { continue }
+        if tool.error is .Some(_) || tool.read_at == 0 || tool.read_at > now || now - tool.read_at > SILENT_AFTER { continue }
+        for row in items(tool.value, "rows") {
+            let provider = text(row, "label")
+            if newest.lookup(provider) is .Some(old) { if old.at >= tool.read_at { continue } }
+            newest.insert(provider, Reading { at: tool.read_at, row: row.clone() })
         }
     }
+    let recovered = std.Vec.new<str>()
+    let providers = newest.keys()
+    providers.sort()
+    for provider in providers {
+        let .Some(reading) = newest.lookup(provider) else { continue }
+        if reading.row.get_view("stale") is .Some(stale) { if stale.as_bool() != .Some(false) { continue } }
+        let exhausted = std.Vec.new<str>()
+        for window in items(reading.row, "overview") {
+            let .Some(value) = window.get_view("fraction") else { continue }
+            let .Some(fraction) = value.as_f64() else { continue }
+            let label = text(window, "label")
+            let key = "quota ${provider} ${label}"
+            if fraction < 1.0 {
+                if fraction >= 0.0 { recovered.push(key) }
+            } else if !exhausted.contains(label) {
+                exhausted.push(label.clone())
+                alerts.push(Alert { key, title: "${provider} has no quota left", detail: "${label}, resets in ${text(window, "reset")}" })
+            }
+        }
+    }
+    recovered
 }
 
 pub fn items(value: std.json.Value, name: str) -> std.Vec<std.json.Value> {
@@ -137,13 +152,24 @@ pub fn items(value: std.json.Value, name: str) -> std.Vec<std.json.Value> {
 
 pub fn text(value: std.json.Value, name: str) -> str { if value.get_view(name) is .Some(one) { one.as_str() ?? "" } else { "" } }
 
+pub fn destination(alert: Alert, page: str) -> str {
+    if alert.key == "" { return page.clone() }
+    let root = if page.ends_with("/") { page[0..page.len - 1].clone() } else { page.clone() }
+    let machine = alert.machine
+    if alert.key.starts_with("quota ") { return "${root}/quotas" }
+    if alert.key.starts_with("${machine}/disk ") { return "${root}/storage" }
+    if is_once(alert.key, machine) { return "${root}/jobs" }
+    if machine == "." || machine == ".." { return page.clone() }
+    "${root}/machines/${machine}"
+}
+
 /// Sends one alert to the address in the settings.
 pub fn send(sources: skep.Sources, alert: Alert) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused, skep.store.BadFile } {
     let wanted = skep.settings.settings(sources)?
     let .Some(url) = wanted.notify_url else { fail skep.run.Refused { why: "set `notify_url` under `[hub]` in config.toml first" } }
     let headers = ["Title: ${alert.title}"].to_vec()
     if alert.is_urgent { headers.push("Priority: high") }
-    if wanted.page_url is .Some(page) { headers.push("Click: ${page}") }
+    if wanted.page_url is .Some(page) { headers.push("Click: ${destination(alert, page)}") }
     let _ = skep.web.post(sources.curl, url, headers, alert.detail) catch { error => fail skep.run.Refused { why: "cannot send a notification: ${error.text()}" } }
 }
 
