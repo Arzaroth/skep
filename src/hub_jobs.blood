@@ -12,7 +12,7 @@ const SLOWEST_SEND: u64 = 3600;
 const FRESH: u64 = 45;
 
 @derive(Copy, Eq)
-pub enum Stage { Sending, Ready, Taken, Ended }
+pub enum Stage { Sending, Uploading, Ready, Taken, Ended }
 
 /// A job on its way between two machines, with the last time each was heard. `offered` is when its
 /// worker was told of it, until that worker says something.
@@ -71,7 +71,7 @@ fn Jobs.sweep(jobs: Jobs, mut state: State) needs { std.sys.Fs, std.sys.Clock } 
         let .Some(job) = state.kept.lookup(id) else { continue }
         let is_open = job.stage == .Ready || job.stage == .Taken
         if is_open && since(job.worker) > jobs.second * SILENT { jobs.end(mut state, id, "${job.order.on} stopped answering") }
-        let most = if job.stage == .Sending { SLOWEST_SEND } else if job.order.detach { DETACHED } else { SILENT }
+        let most = if job.stage == .Sending || job.stage == .Uploading { SLOWEST_SEND } else if job.order.detach { DETACHED } else { SILENT }
         if since(job.sender) > jobs.second * most { jobs.forget(mut state, id) }
     }
 }
@@ -213,13 +213,27 @@ fn Jobs.save(jobs: Jobs, id: str, name: str, mut c: skep.listen.Connection) -> b
 fn too_large() -> skep.listen.Answer { skep.hub.refused(413, "this is too large to send") }
 
 fn Jobs.take_code(jobs: Jobs, machine: str, id: str, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock } fails { skep.listen.Unread, skep.store.BadFile } {
-    if !jobs.is_at(id, .Sending, .Some(machine.clone()), .None) { return gone() }
+    let claimed = jobs.state.with({ mut state =>
+        jobs.sweep(mut state)
+        let .Some(job) = state.kept.lookup(id) else { return false }
+        if job.stage != .Sending || job.order.from != machine { return false }
+        state.kept.insert(id.clone(), Kept { stage: .Uploading, ..job })
+        true
+    })
+    if !claimed { return gone() }
+    defer {
+        jobs.state.with({ mut state =>
+            if state.kept.lookup(id) is .Some(job) {
+                if job.stage == .Uploading { state.kept.insert(id.clone(), Kept { stage: .Sending, ..job }) }
+            }
+        })
+    }
     if !jobs.save(id, "code", mut c)? { return too_large() }
     let now = std.sys.Clock.now()
     jobs.state.with({ mut state =>
         jobs.sweep(mut state)
         let .Some(job) = state.kept.lookup(id) else { return gone() }
-        if job.stage != .Sending || job.order.from != machine { return gone() }
+        if job.stage != .Uploading || job.order.from != machine { return gone() }
         state.kept.insert(id.clone(), Kept { stage: .Ready, sender: now, worker: now, ..job.clone() })
         tell(mut state.changed)
         done()
