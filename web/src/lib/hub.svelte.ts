@@ -1,7 +1,7 @@
 import { ask, reason, Refused, setBaseline } from "./api.ts";
 import { cellSize } from "./comb.ts";
 import { readable } from "./fleet.ts";
-import { looks } from "./look.ts";
+import { looks, remember, type Identity } from "./look.ts";
 import type { History, Setups, State, Usage } from "./types.ts";
 
 const REFRESH = 5000;
@@ -22,7 +22,16 @@ class Hub {
   setupsLost = $state<string | null>(null);
   usage = $state.raw<Usage | null>(null);
   usageLost = $state<string | null>(null);
-  looks = $derived(looks((this.state?.machines ?? []).map(({ name }) => name)));
+  looks = $state.raw(new Map<string, Identity>());
+
+  identify(name: string, change: Partial<Identity>) {
+    const before = this.looks.get(name);
+    if (!before) return;
+    const look = { ...before, ...change };
+    remember(name, look);
+    this.looks = new Map(this.looks).set(name, look);
+  }
+
   cell = $derived(cellSize(Math.max(0, ...readable(this.state?.machines ?? []).map(({ report }) => report.ram_total))));
   pointed = $state<string | null>(null);
 
@@ -53,6 +62,7 @@ class Hub {
       if (session !== this.#session) return;
       this.#ahead = state.now - Date.now() / 1000;
       this.#tick();
+      this.looks = looks(state.machines.map(({ name }) => name), this.looks);
       this.state = state;
       this.lost = null;
       this.isOut = false;
@@ -169,6 +179,7 @@ class Hub {
     clearTimeout(this.#timer);
     this.isOut = true;
     this.lost = null;
+    this.looks = new Map();
     this.state = null;
     this.setups = null;
     this.setupsLost = null;

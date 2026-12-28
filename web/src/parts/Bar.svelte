@@ -8,6 +8,7 @@
 
   const icons = { Machines: "machines", Jobs: "jobs", Storage: "storage", Usage: "usage", Tools: "tools", Activity: "activity" } as const;
   let theme = $state(document.documentElement.dataset.theme as Theme);
+  let more = $state<HTMLDialogElement>();
   const here = $derived(sectionOf(router.route.view));
 </script>
 
@@ -32,3 +33,22 @@
     <button onclick={() => hub.logOut()}>Log out</button>
   </div>
 </header>
+
+<nav class="dock" aria-label="Mobile pages">
+  <a href="/" aria-current={router.path === "/" ? "page" : undefined}><Icon name="skep" />Overview</a>
+  <a href="/machines" aria-current={router.path.startsWith("/machines") ? "page" : undefined}><Icon name="machines" />Machines</a>
+  <a href="/jobs" aria-current={router.path === "/jobs" ? "page" : undefined}><Icon name="jobs" />Jobs</a>
+  <button aria-haspopup="dialog" onclick={() => more?.showModal()}>
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h1m6 0h1m6 0h1" /></svg>
+    More
+  </button>
+</nav>
+<dialog class="more-pages" bind:this={more} aria-label="More pages">
+  <form method="dialog" class="over"><h2>More pages</h2><button>Close</button></form>
+  {#each SECTIONS.slice(2) as section}
+    <a href={pagePath(section.pages[0])} aria-current={here === section ? "true" : undefined} onclick={() => more?.close()}>
+      <Icon name={icons[section.name as keyof typeof icons]} />{section.name}
+    </a>
+  {/each}
+  <a href="/search" onclick={() => more?.close()}><Icon name="search" />Search</a>
+</dialog>

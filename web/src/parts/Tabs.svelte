@@ -7,11 +7,12 @@
   const section = $derived(sectionOf(router.route.view));
   const machines = $derived(section?.pages[0] === "machines" ? (hub.state?.machines ?? []) : []);
   const tabs = $derived([
-    ...(section?.pages ?? []).map((page) => ({ path: pagePath(page), text: page === "machines" ? "All" : PAGES[page], badge: "" })),
+    ...(section?.pages ?? []).map((page) => ({ path: page === "machines" ? "/machines" : pagePath(page), text: page === "machines" ? "All" : PAGES[page], badge: "" })),
     ...machines.map(({ name }) => ({ path: machinePath(name), text: name, badge: name })),
   ]);
   const path = $derived(
     router.route.view === "machine" ? machinePath(router.route.name)
+    : router.route.view === "machines" ? "/machines"
     : router.route.view === "nowhere" ? "" : pagePath(router.route.view),
   );
 

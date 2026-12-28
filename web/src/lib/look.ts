@@ -6,6 +6,9 @@ interface Glyph {
 export const TINTS = 8;
 
 export const GLYPHS: Record<string, Glyph> = {
+  rack: { words: ["rack", "nas", "server"], path: "M3 4h18v6H3zM3 14h18v6H3zM6 7h1m-1 10h1M13 7h5m-5 10h5" },
+  chip: { words: ["gpu", "cuda", "spark"], path: "M5 5h14v14H5zM9 9h6v6H9zM8 2v3m8-3v3M8 19v3m8-3v3M2 8h3m-3 8h3M19 8h3m-3 8h3" },
+  mini: { words: ["mini", "studio", "nuc"], path: "M2 7q0-2 2-2h16q2 0 2 2v10H2zM5 17v2h14v-2M6 13h3m8 0h.1" },
   sun: { words: ["sun", "day"], path: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" },
   moon: { words: ["moon", "night", "zz"], path: "M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5zM15 4h4l-4 5h4" },
   wrench: { words: ["job", "work", "tool"], path: "M14.5 6.5a4 4 0 0 1 5-3.8L17 5.2l1.8 1.8 2.5-2.5a4 4 0 0 1-5.3 5L7 18.5a2.1 2.1 0 0 1-3-3z" },
@@ -25,24 +28,79 @@ export interface Look {
   glyph: string;
 }
 
-export function looks(names: string[]): Map<string, Look> {
+export type Layout = "grid" | "list";
+export type Identity = Look & { favourite?: boolean };
+
+function key(name: string) {
+  let hash = 5381n;
+  for (const char of name) hash = BigInt.asUintN(64, hash * 257n + BigInt(char.charCodeAt(0)));
+  return "skep.look." + hash.toString(36);
+}
+
+export function save(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    return;
+  }
+}
+
+export function layout(): Layout {
+  try {
+    return localStorage.getItem("skep.layout") === "grid" ? "grid" : "list";
+  } catch {
+    return "list";
+  }
+}
+
+export function remember(name: string, look: Identity) {
+  save(key(name), JSON.stringify(look));
+}
+
+function saved(name: string): Identity | undefined {
+  try {
+    const value = JSON.parse(localStorage.getItem(key(name)) ?? "null");
+    if (Number.isInteger(value?.tint) && value.tint > 0 && value.tint <= TINTS &&
+      typeof value.glyph === "string" && Object.hasOwn(GLYPHS, value.glyph)) {
+      return { glyph: value.glyph, tint: value.tint, favourite: value.favourite === true };
+    }
+  } catch {
+    return;
+  }
+}
+
+export function looks(names: string[], previous = new Map<string, Identity>()): Map<string, Identity> {
   const sorted = names.toSorted();
+  const result = new Map<string, Identity>();
   const taken = new Set<string>();
-  const chosen = new Map<string, string>();
+  const colours = new Set<number>();
   for (const name of sorted) {
-    const own = Object.entries(GLYPHS).find(
-      ([glyph, { words }]) => !taken.has(glyph) && words.some((word) => name.toLowerCase().includes(word)),
-    );
-    if (own) {
-      chosen.set(name, own[0]);
-      taken.add(own[0]);
+    const look = previous.get(name) ?? saved(name);
+    if (!look) continue;
+    result.set(name, look);
+    taken.add(look.glyph);
+    colours.add(look.tint);
+  }
+  const glyphs = Object.keys(GLYPHS);
+  const own = new Map<string, string>();
+  for (const name of sorted) {
+    if (result.has(name)) continue;
+    const glyph = glyphs.find((id) => !taken.has(id) && GLYPHS[id]!.words.some((word) => name.toLowerCase().includes(word)));
+    if (glyph) {
+      own.set(name, glyph);
+      taken.add(glyph);
     }
   }
-  const left = Object.keys(GLYPHS).filter((glyph) => !taken.has(glyph));
-  return new Map(
-    sorted.map((name, index) => [
-      name,
-      { tint: (index % TINTS) + 1, glyph: chosen.get(name) ?? left.shift() ?? "tower" },
-    ]),
-  );
+  const left = glyphs.filter((glyph) => !taken.has(glyph));
+  for (const name of sorted) {
+    if (result.has(name)) continue;
+    let tint = 1;
+    while (tint <= TINTS && colours.has(tint)) tint++;
+    if (tint > TINTS) tint = (result.size % TINTS) + 1;
+    colours.add(tint);
+    const look = { tint, glyph: own.get(name) ?? left.shift() ?? "tower", favourite: false };
+    remember(name, look);
+    result.set(name, look);
+  }
+  return result;
 }
