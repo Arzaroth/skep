@@ -774,6 +774,33 @@ test("a Mac job keeps its full start identifier through the browser", async () =
   assert.deepEqual(calls, [id]);
 });
 
+test("machine identity survives a new neighbour and a reload, even for custom looks", async (t) => {
+  const { remember, layout, save } = await import("./src/lib/look.ts");
+  const entries = new Map<string, string>();
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  });
+  const value = { getItem: (id: string) => entries.get(id), setItem: (id: string, text: string) => entries.set(id, text) };
+  Object.defineProperty(globalThis, "localStorage", { value, configurable: true });
+  assert.equal(layout(), "list");
+  save("skep.layout", "grid");
+  assert.equal(layout(), "grid");
+  const initial = looks(["mini", "gpu", "rack"]);
+  assert.deepEqual([...initial.values()].map(({ glyph }) => glyph), ["chip", "mini", "rack"]);
+  assert.deepEqual(looks(["a", "mini", "gpu", "rack"]).get("rack"), initial.get("rack"));
+  const chosen = { tint: 6, glyph: "tower", favourite: true };
+  remember("rack", chosen);
+  assert.deepEqual(looks(["rack"]).get("rack"), chosen);
+  assert.ok(!JSON.stringify([...entries]).includes("skep.look.rack"));
+  remember("rack", { tint: 230, glyph: "constructor" });
+  assert.equal(looks(["rack"]).get("rack")?.glyph, "rack");
+  Object.defineProperty(globalThis, "localStorage", { get() { throw new Error("blocked"); }, configurable: true });
+  assert.equal(layout(), "list");
+  assert.deepEqual(looks(["a", "rack"], initial).get("rack"), initial.get("rack"));
+});
+
 test("the browser remembers only known themes and tolerates blocked storage", async (t) => {
   const { chooseTheme, restoreTheme, themes } = await import("./src/lib/theme.ts");
   const saved = new Map<string, string>();
