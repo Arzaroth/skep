@@ -115,8 +115,12 @@ pub fn maintenance(sources: skep.Sources) -> Maintenance needs { std.sys.Process
     Maintenance { tools, updatable, error: .Some("No supported package manager found") }
 }
 
+@derive(std.Json)
+struct Dotfiles { checkout: skep.dotfiles.Checkout }
+
 pub fn inspect(sources: skep.Sources, what: str) -> std.json.Value needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused, std.json.Bad } {
     let text = match what {
+        "dotfiles" => std.json.encode(Dotfiles { checkout: skep.dotfiles.read(sources)? }),
         "router" => std.json.encode(router(sources)?),
         "maintenance" => std.json.encode(maintenance(sources)),
         _ => fail skep.run.Refused { why: "unknown inspection" },

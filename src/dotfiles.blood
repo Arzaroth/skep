@@ -1,0 +1,72 @@
+namespace skep.dotfiles
+
+@derive(std.Json)
+pub struct Checkout {
+    branch: str = "",
+    head: str = "",
+    dirty: bool = false,
+    upstream: str = "",
+    ahead: Option<u64> = .None,
+    behind: Option<u64> = .None,
+}
+
+fn refused(why: str) -> skep.run.Refused { skep.run.Refused { why: why.clone() } }
+
+fn git(sources: skep.Sources, words: [str], why: str, seconds: u64 = 5) -> str needs { std.sys.Process } fails { skep.run.Refused } {
+    let .Some(home) = sources.home else { fail refused("HOME is not set") }
+    let folder = "${home}/dotfiles"
+    let command = skep.project.git(sources, folder, ["--git-dir=.git", "--work-tree=.", "--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "submodule.recurse=false"], ["GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1"].to_vec())
+    for word in words { std.sys.arg(mut command, word) }
+    std.sys.timeout(mut command, seconds * 1000000000)
+    let result = std.sys.Process.run_status(command) catch { _ => fail refused(why) }
+    if !(result.status is .Code { code: 0 }) || (words[0] == "status" && result.stderr != "") { fail refused(why) }
+    std.text.trim(result.stdout).clone()
+}
+
+pub fn read(sources: skep.Sources) -> Checkout needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+    let .Some(home) = sources.home else { fail refused("HOME is not set") }
+    let folder = "${home}/dotfiles"
+    let known = std.sys.Fs.stat(folder) catch {
+        std.sys.IoError { kind: .NotFound, .. } => fail refused("~/dotfiles is missing"),
+        _ => fail refused("cannot read ~/dotfiles"),
+    }
+    if known.kind != .Dir { fail refused("~/dotfiles must be a directory, not a link") }
+    let text = git(sources, ["status", "--porcelain=v2", "--branch", "--ahead-behind", "--untracked-files=normal", "--ignore-submodules=none"], "cannot read Git status in ~/dotfiles")?
+    let found = Checkout {}
+    for line in std.text.lines(text) {
+        if line.starts_with("# branch.oid ") { found.head = line[13..line.len].clone() }
+        else if line.starts_with("# branch.head ") { found.branch = line[14..line.len].clone() }
+        else if line.starts_with("# branch.upstream ") { found.upstream = line[18..line.len].clone() }
+        else if line.starts_with("# branch.ab +") {
+            let counts = std.text.split_once(line[13..line.len], " -") catch { _ => fail refused("cannot read upstream counts") }
+            found.ahead = .Some(std.num.parse_u64(counts.before) catch { _ => fail refused("cannot read ahead count") })
+            found.behind = .Some(std.num.parse_u64(counts.after) catch { _ => fail refused("cannot read behind count") })
+        } else if line != "" && !line.starts_with("# ") { found.dirty = true }
+    }
+    if found.branch == "" || found.head == "" || found.head == "(initial)" { fail refused("no commit in ~/dotfiles") }
+    found
+}
+
+fn verify(sources: skep.Sources, head: str, stamp: str) -> Checkout needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+    let found = read(sources)?
+    if found.head != head || "${found.branch} ${found.upstream}" != stamp { fail refused("the checkout changed, read Dotfiles again") }
+    if found.dirty { fail refused("~/dotfiles has local changes") }
+    if found.upstream == "" || found.ahead is .None || found.behind is .None { fail refused("no known upstream for ~/dotfiles") }
+    if found.ahead != .Some(0) && found.behind != .Some(0) { fail refused("~/dotfiles has diverged") }
+    found
+}
+
+pub fn update(sources: skep.Sources, head: str, stamp: str) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+    let found = verify(sources, head, stamp)?
+    let bad = "cannot verify the remote branch for ~/dotfiles"
+    let target = git(sources, ["for-each-ref", "--format=%(upstream:remotename) %(upstream:remoteref)", "refs/heads/${found.branch}"], bad)?
+    let parts = std.text.split_once(target, " ") catch { _ => fail refused(bad) }
+    if parts.before == "." || !parts.after.starts_with("refs/heads/") { fail refused(bad) }
+    let _ = git(sources, ["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-prune", "--", parts.before.clone(), parts.after.clone()], "cannot fetch the upstream for ~/dotfiles", 90)?
+    let commit = git(sources, ["rev-parse", "--verify", "FETCH_HEAD"], bad)?
+    if commit != git(sources, ["rev-parse", "--verify", "@{upstream}"], bad)? { fail refused(bad) }
+    let latest = verify(sources, head, stamp)?
+    if latest.behind == .Some(0) { return () }
+    let _ = git(sources, ["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", "--", commit.clone()], "cannot fast-forward ~/dotfiles", 15)?
+    if read(sources)?.head != commit { fail refused("cannot confirm the new commit in ~/dotfiles") }
+}

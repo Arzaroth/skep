@@ -30,7 +30,8 @@ pub fn apply(sources: skep.Sources, action: Action) needs { std.sys.Fs, std.sys.
             if settings.jobs.projects.is_empty() { fail refused("this machine takes no remote jobs") }
             skep.store.update<bool, ()>(sources.state_folder()?, "paused", false, { mut paused => paused = action.kind == "pause" })?
         },
-        "update" => skep.inspect.update(sources, action.tool, action.version)?,
+        "update" => if action.tool == "Dotfiles" { skep.dotfiles.update(sources, action.version, action.stamp)? }
+            else { skep.inspect.update(sources, action.tool, action.version)? },
         "clean" => skep.storage.clean(sources, settings, action.path, action.stamp)?,
         "cancel" | "stop" => stop(sources, action)?,
         "sync" => {
