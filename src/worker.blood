@@ -173,6 +173,7 @@ fn Task.call(task: Task, what: str, send: skep.web.Send, save: Option<str>) need
 }
 
 fn Task.carry_out(task: Task, state: std.sync.Mutex<State>) -> skep.orders.End needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { skep.run.Refused } {
+    task.order.check_platform(.Some(skep.orders.here()))?
     let jobs = skep.settings.settings(task.sources) catch { error => fail bad_file(error) }
     if paused(task.sources) catch { error => fail bad_file(error) } { fail refused("this worker is paused") }
     let jobs = jobs.jobs.clone()

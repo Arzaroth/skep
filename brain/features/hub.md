@@ -19,6 +19,10 @@ readable by its owner only. `skep agent` then reports every 10 seconds. It
 connects out and opens no port. When the hub is down, the agent keeps trying and the
 queue of the machine works as before.
 
+The machine details and Workers table show the reported OS and CPU architecture.
+Older agents show an unknown platform. [Remote jobs](remote.md#which-machine)
+check both values unless the sender opts out.
+
 A report holds the readings of `skep machine`, the disks of 8 GiB or more, what
 holds the RAM, the reservation, the queue, and the jobs that ended in the last 24
 hours. It never holds the arguments of a job. Once a
@@ -121,6 +125,7 @@ hub did not confirm it, because the session may then still be open.
 
 | Request | Answer |
 |---|---|
+| `POST /api/sharing` | saves job sharing settings after checking the session, confirmation header and previous value |
 | `POST /api/inventory` | takes an inventory with a report-only token |
 | `POST /api/invite` | creates a setup code for a signed-in owner with the invite confirmation header |
 | `POST /api/enroll` | exchanges the single-use code for a machine token |
@@ -212,6 +217,14 @@ Jobs shows a worker as unavailable after 45 seconds without a report, the same l
 as for sending it a job. A machine that only reports counts as local only. An idle
 worker with free RAM and no reservation is ready. A busy one may still fit a job.
 
+**Jobs → Workers → Settings** can narrow the reported project list, stop all
+incoming jobs, or disable new jobs in both directions. The hub stores the rule
+by machine name in `sharing.json` in its state folder. The dashboard can change
+this rule while the agent is unavailable, even without remote actions enabled.
+It cannot grant local permissions or change a report-only token. Pause and
+resume are separate actions on the worker. Existing jobs can finish. Changes in
+worker availability leave the editor open with unsaved edits intact.
+
 ## What needs attention
 
 - A machine that was silent for two minutes, or cannot be read. A silent one shows
@@ -239,6 +252,9 @@ samples and one of [quotas](../decisions/DEC-20261225-961463-quota-history.md), 
 after 30 days.
 
 ## Sources
+
+- [Sharing settings](../../web/src/parts/SharingSettings.svelte) and [Workers](../../web/src/parts/Workers.svelte)
+- [Dispatch tests](../../src/hub_jobs_checks.blood)
 
 - [src/inspect.blood](../../src/inspect.blood)
 - [web/src/views/Inspection.svelte](../../web/src/views/Inspection.svelte)

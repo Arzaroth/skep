@@ -38,7 +38,7 @@ pub fn make_private(folder: str) needs { std.sys.Fs, skep.enter.LibcThreads } fa
     }
 }
 
-fn lock(folder: str) -> std.os.Fd needs { std.sys.Fs } fails { BadFile } {
+pub fn lock(folder: str) -> std.os.Fd needs { std.sys.Fs } fails { BadFile } {
     try {
         std.sys.Fs.make_dir_all(folder)?
         let held = std.sys.Fs.open("${folder}/lock", std.sys.OpenHow.ReadWriteCreate)?

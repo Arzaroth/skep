@@ -167,8 +167,11 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
         return match hub.trusted(ask)? {
             .Err(refused) => refused.clone(),
             .Ok(machine) => {
-                let seen = if ask.path == "/api/jobs" { hub.known_machines()? } else { std.Map.new() }
-                hub.jobs.answer(machine, ask, mut c, seen)?
+                if ask.method == "POST" && ask.path == "/api/jobs" {
+                    let text = c.text(skep.hub_jobs.MOST_ORDER)?
+                    return hub.dispatch(machine, text)?
+                }
+                hub.jobs.answer(machine, ask, mut c)?
             },
         }
     }
@@ -211,6 +214,7 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
             }
             json(200, invitation)
         },
+        "POST /api/sharing" => hub.change_sharing(ask, mut c)?,
         "POST /api/action" => hub.act(ask, mut c)?,
         "POST /api/ask" => hub.ask_all(mut c)?,
         "GET /api/ask" => hub.asked.so_far(ask.field("id") ?? ""),
@@ -365,7 +369,7 @@ fn Hub.log_in(hub: Hub, mut c: skep.listen.Connection) -> skep.listen.Answer nee
 }
 
 @derive(std.Json)
-struct Machine { name: str, seen: Option<u64>, report: Option<skep.report.Report>, peak: Option<skep.history.Sample> }
+struct Machine { name: str, seen: Option<u64>, report: Option<skep.report.Report>, peak: Option<skep.history.Sample>, sharing: Option<Sharing>, allowed: std.Vec<str> }
 
 @derive(std.Json)
 struct State { now: u64, machines: std.Vec<Machine>, attention: std.Vec<skep.attention.Alert> }
@@ -375,15 +379,20 @@ fn Hub.state(hub: Hub, now: u64) -> State needs { std.sys.Fs, std.sys.Stdio } fa
     let last_hour = skep.history.since("${hub.folder}/history", start, now)?
     let seen = hub.known_machines()?
     let reporters = skep.auth.reporters(hub.folder)?
+    let rules = hub.sharing()?
     let machines = std.Vec.new<Machine>()
     for name in skep.auth.machines(hub.folder)? {
         let one = seen.lookup(name)
+        let sharing: Option<Sharing> = if reporters.contains(name) { .None } else { .Some(rules.lookup(name) ?? unrestricted()) }
         machines.push(Machine {
+            sharing: sharing.clone(),
+            allowed: if sharing is .Some(_) && one is .Some(last) && last.report.takes is .Some(takes) { takes.projects.clone() } else { std.Vec.new() },
             name: name.clone(),
             seen: if one is .Some(one) { .Some(one.at) } else { .None },
             report: if one is .Some(one) {
                 let shown = brief(one.report)
                 if reporters.contains(name) { shown.takes = .None; shown.controls = .None; shown.paused = false }
+                if sharing is .Some(rule) { rule.limit(mut shown) }
                 .Some(shown)
             } else { .None },
             peak: skep.history.peaks(of(last_hour, name), start, now, 1)[0].clone(),
@@ -548,4 +557,63 @@ fn Hub.keep_notifying(hub: Hub, sources: skep.Sources) needs { std.sys.Fs, std.s
         last = error
         std.tasks.sleep(std.time.Duration { ns: (sources.poll * REPORT_EVERY).to_i64() }) catch { std.tasks.Cancelled { .. } => return () }
     }
+}
+
+@derive(std.Json, Eq)
+pub struct Sharing { disabled: bool, projects: Option<std.Vec<str>> }
+
+fn unrestricted() -> Sharing { Sharing { disabled: false, projects: .None } }
+
+fn Hub.sharing(hub: Hub) -> std.Map<str, Sharing> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    skep.store.read<std.Map<str, Sharing>>(hub.folder, "sharing", std.Map.new())?
+}
+
+fn Sharing.limit(rule: Sharing, mut report: skep.report.Report) {
+    if rule.disabled { report.takes = .None; return }
+    let .Some(filter) = rule.projects else { return }
+    let .Some(takes) = report.takes else { return }
+    let both = std.Vec.new<str>()
+    for pattern in filter {
+        if skep.project.accepts(takes.projects, pattern) { both.push(pattern.clone()) }
+    }
+    for pattern in takes.projects {
+        if skep.project.accepts(filter, pattern) && !both.contains(pattern) { both.push(pattern.clone()) }
+    }
+    report.takes = if both.is_empty() { .None } else { .Some(skep.orders.Takes { projects: both, ..takes.clone() }) }
+}
+
+@derive(std.Json)
+struct ChangeSharing { machine: str, before: Sharing, after: Sharing }
+
+fn Hub.change_sharing(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock } fails { skep.listen.Unread, skep.store.BadFile } {
+    if ask.header("x-skep-action") != .Some("sharing") { return refused(403, "confirm the change from the page") }
+    let change = std.json.decode<ChangeSharing>(c.text(65536)?) catch { _ => return refused(400, "cannot read job sharing settings") }
+    if !skep.auth.machines(hub.folder)?.contains(change.machine) { return refused(404, "unknown machine") }
+    if skep.auth.only_reports(hub.folder, change.machine)? { return refused(403, "this machine can only report") }
+    if change.after.projects is .Some(patterns) {
+        if std.json.encode(patterns).len > 16384 { return refused(400, "the project list is too long") }
+        for pattern in patterns {
+            let name = if pattern.ends_with("*") { "${pattern[0..pattern.len - 1]}x" } else { pattern.clone() }
+            if pattern != "*" && !skep.project.is_project(name) { return refused(400, "use a project like host/owner/repo or a prefix like host/owner/*") }
+        }
+    }
+    let saved = skep.store.update<std.Map<str, Sharing>, bool>(hub.folder, "sharing", std.Map.new(), { mut rules =>
+        if (rules.lookup(change.machine) ?? unrestricted()) != change.before { false } else {
+            rules.insert(change.machine.clone(), change.after.clone())
+            true
+        }
+    })?
+    if !saved { return refused(409, "job sharing changed, reopen settings") }
+    json(200, Done {})
+}
+
+fn Hub.dispatch(hub: Hub, machine: str, text: str) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { skep.store.BadFile, skep.run.Refused } {
+    let held = skep.store.lock(hub.folder)?
+    defer std.sys.Fs.close(move held) ?? ()
+    let rules = hub.sharing()?
+    if rules.lookup(machine) is .Some(rule) && rule.disabled { return refused(403, "job sharing is disabled on this machine") }
+    let reporters = skep.auth.reporters(hub.folder)?
+    let seen = hub.known_machines()?
+    for name in reporters.keys() { let _ = seen.remove(name) }
+    hub.jobs.open(machine, text, seen, rules)?
 }

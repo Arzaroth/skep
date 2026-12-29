@@ -23,6 +23,7 @@ Jobs start in the order they arrived, as long as they fit:
 | `--vram` | on one GPU. The job gets the one with the most room, through `CUDA_VISIBLE_DEVICES` |
 | `--disk`, `--path` | counts in full on the disk of that folder until the job ends, above the [reserve](fits.md) of that disk |
 | `--cpus` | the job is pinned to that many threads, apart from other jobs that ask. Tools that count processors see only those |
+| `--on` | [send a job](remote.md#which-machine) to a named worker or `any`, matching this OS and architecture unless overridden |
 | `--alone` | starts when nothing else runs, and nothing starts beside it |
 
 GPU memory and disk are waited for, not enforced. A job without `--cpus` may use

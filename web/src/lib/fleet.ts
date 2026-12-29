@@ -1,5 +1,5 @@
 import { parts } from "./comb.ts";
-import type { Disk, Job, Machine, Place, Report } from "./types.ts";
+import type { Disk, Job, Machine, Place, Report, Sharing } from "./types.ts";
 
 export const LATE = 60;
 const WORKER_FRESH_SECONDS = 45;
@@ -35,6 +35,23 @@ const sum = (values: number[]) => values.reduce((total, value) => total + value,
 
 export const freeForJobs = (report: Report, now: number): number =>
   parts(report, now).find(({ kind }) => kind === "free")?.bytes ?? 0;
+
+export function platformName(report: Report | null) {
+  const platform = report?.platform;
+  if (!platform) return "Platform unknown";
+  let system = platform.os;
+  if (system === "macos") system = "macOS";
+  if (system === "linux") system = "Linux";
+  return [system, platform.arch].join(" · ");
+}
+
+export function sharingRule(before: Sharing, disabled: boolean, mode: "all" | "none" | "list", list: string): Sharing | null {
+  if (disabled) return { disabled, projects: before.projects };
+  if (mode === "all") return { disabled, projects: null };
+  if (mode === "none") return { disabled, projects: [] };
+  const projects = [...new Set(list.split("\n").map(line => line.trim()).filter(Boolean))];
+  return projects.length ? { disabled, projects } : null;
+}
 
 export type Availability = "ready" | "busy" | "reserved" | "unavailable" | "local" | "paused";
 

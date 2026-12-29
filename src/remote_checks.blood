@@ -171,6 +171,7 @@ pub fn a_job_runs_on_another_machine_as_if_it_ran_here(tmp: std.r#test.TempDir) 
     assert std.sys.Fs.list("${place}/jobs")?.is_empty() && std.sys.Fs.list("${tmp.path()}/state/skep/sending")?.is_empty()
     let id = "0123456789abcdef0123456789abcdef"
     let detached = skep.orders.Order { detach: true, ..shell("true") }
+    assert ends(sources, web, skep.orders.Order { platform: .Some(skep.orders.here()), ..detached.clone() }).contains("update the hub")
     assert ends(sources, web, detached).contains("does not support detached jobs")
     script(tmp, "bin/curl", r#"asked=$(cat)
 case $asked in
@@ -235,9 +236,11 @@ layer FullDisks: skep.machine.Disks {
 
 pub fn a_worker_says_why_it_does_not_run_a_job(tmp: std.r#test.TempDir) needs { std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, skep.run.Refused } {
     let sources = alone(tmp, "[jobs]\nprojects = [\"example.com/me/app\"]\nram = \"2G\"\n")?
-    let good = skep.orders.Order { cpus: 2, ..handed(tmp, sources)? }
+    let good = skep.orders.Order { platform: .Some(skep.orders.here()), cpus: 2, ..handed(tmp, sources)? }
     let some = "0".repeat(40)
     provide { RoomyDisks, std.sys.Stdio.Capture } {
+        let wrong = skep.orders.Platform { os: "other", arch: "aarch64" }
+        assert end_of(tmp, sources, skep.orders.Order { platform: .Some(wrong), ..good.clone() }).contains("needs other/aarch64")
         assert end_of(tmp, sources, good).ends_with("{\"code\":0,\"error\":null,\"files\":false}") && text_of(tmp, "bin/skep.args").contains(" --cpus 2 ")
         assert end_of(tmp, sources, with(good, skep.project.Snapshot { project: "example.com/you", ..good.snapshot.clone() })).contains("this machine does not take jobs of example.com/you")
         assert end_of(tmp, sources, skep.orders.Order { ram: skep.Bytes.gib(3), ..good.clone() }).contains("this machine gives a job 2 GiB of RAM at most")

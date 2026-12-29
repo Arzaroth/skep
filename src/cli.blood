@@ -68,6 +68,12 @@ pub struct Run {
     max_wait: Option<Time>,
     @cli.Command(help: "Run on another machine, by name, or on `any` that has room", conflicts: "path")
     on: Option<str>,
+    @cli.Command(help: "Worker architecture (x86_64 or aarch64), defaults to this machine", require: "on", conflicts: "platform")
+    arch: Option<str>,
+    @cli.Command(help: "Worker system (linux or macos), defaults to this machine", require: "on", conflicts: "platform")
+    os: Option<str>,
+    @cli.Command(help: "Use any worker platform for portable jobs (--platform any)", require: "on")
+    platform: Option<str>,
     @cli.Command(help: "Bring this file or folder back from the other machine", require: "on")
     bring: std.Vec<str>,
     @cli.Command(help: "Print a job ID and disconnect after upload", require: "on", conflicts: "bring")

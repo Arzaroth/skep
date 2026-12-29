@@ -63,7 +63,9 @@ When a job never fits here or the queue is long, `skep run --on any --ram 8G -- 
 runs it on another machine of the owner, if they set that up. The project goes along with
 its uncommitted changes. Add `--bring <path>` for each result you need, relative to the
 current folder. Ignored files, variables and input stay here, and the other machine may
-have no network. Do not send a command that deploys, or that needs a login.
+have no network. Remote runs require the same OS and architecture by default.
+Use `--platform any` only when the command and its results are portable.
+Use `--os` or `--arch` for a specific target. Do not send a command that deploys, or that needs a login.
 
 ## When it does not run
 

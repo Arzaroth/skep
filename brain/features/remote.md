@@ -7,11 +7,31 @@ folder back when the command ends, also when it failed. Input is not passed on.
 
 ## Which machine
 
+Both named workers and `--on any` default to the sender’s OS and CPU architecture.
+Use `--os linux` or `--os macos` and `--arch aarch64` or `--arch x86_64` to
+choose a different target. An omitted dimension still matches the sender.
+`--platform any` clears both checks and cannot be combined with either flag.
+These options require `--on`. Matching does not check libraries, toolchains or CPU features.
+
+Upgrade the hub and agents first. A constrained job skips workers without a
+platform report. Its sender requires the hub to confirm the check before upload.
+The worker checks again before taking the job. Older senders and explicitly
+portable jobs have no platform constraint.
+
 The hub looks at the last report of each machine. It drops those that do not take jobs
 of this project, stopped reporting, or could never fit the job, and says why when none is
 left. Among the others it prefers one that has room now and no waiting job, then the one
 with the most free RAM. The [queue](run.md) of that machine still decides when the job
 starts.
+
+Under **Jobs → Workers → Settings**, limit incoming projects on the hub or choose
+**None** to allow only outgoing jobs. A list is matched against the project’s Git
+origin, ignoring case. A trailing `*` matches a prefix. Both the hub list and the
+machine’s current list must match. **Disable job sharing** blocks new submissions
+from the machine and excludes it from all new assignments. The hub keeps the
+previous list for when sharing resumes. Job admission checks the requested
+project against each list separately. These controls need a dashboard session
+and work offline. Report-only machines cannot exchange jobs.
 
 The Workers section pauses or resumes a worker without changing its project
 list. The agent remembers the pause in `paused.json` in its state folder. The
@@ -107,6 +127,10 @@ and the results stay on the hub only until the sender has them.
 Each needs the token of a machine, and a job is open to its two machines only.
 
 ## Sources
+
+- [Worker platforms and sharing](../decisions/DEC-20261229-724a89-worker-platforms.md)
+- [src/orders.blood](../../src/orders.blood) `Platform`, [src/hub.blood](../../src/hub.blood) `dispatch`
+- [src/hub_jobs_checks.blood](../../src/hub_jobs_checks.blood)
 
 - [src/remote.blood](../../src/remote.blood) `send`
 - [src/project.blood](../../src/project.blood) `snapshot`, `pack`, `unpack`, `identity`
