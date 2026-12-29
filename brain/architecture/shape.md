@@ -16,7 +16,7 @@ One binary with three roles.
 | Queue, machines, storage, [agent setups](../features/setups.md) | skep | |
 | [Search in transcripts](../features/search.md) | skep | what Claude Code and Codex write |
 | Accounts and routing | Remuda | `remuda list --json`, `remuda log --json`, `remuda doctor --json` and public proxy settings |
-| Tokens and quota forecast | TokenGauge | `tokengauge --json` |
+| Tokens, quota history and forecast | TokenGauge | `tokengauge --json` and [account-specific window history](../decisions/DEC-20261229-df7ce2-fleet-quota-history.md) |
 | Local models | Kiln | `kiln list --json` |
 
 The binary is [written in Blood](../decisions/DEC-20261226-00a772-blood-only.md), from

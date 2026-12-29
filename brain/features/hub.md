@@ -100,8 +100,24 @@ Usage and Tools hold several pages, shown as tabs. Each view has its own address
 The theme control beside search follows the system by default. Light, Dark,
 Midnight, Dusk and Grove override it for this browser. Quotas explains when TokenGauge
 has no readings, even if Remuda already knows the accounts. Quotas plots
-remaining or used capacity and hourly drain for each window on the machine
-with the latest provider reading. Select 6 hours, 24 hours, 3 days or 8 days.
+remaining or used capacity and hourly drain. The newest provider reading
+supplies the current figure and forecast. Select 6 hours, 24 hours, 3 days or 8 days.
+
+The agent checks the active provider and update time in TokenGauge's
+`tokengauge-usage.json` under `$XDG_STATE_HOME/tokengauge` (by default
+`~/.local/state/tokengauge`). It uses the matching account's current and
+closed samples from `tokengauge-window-fleet.json`, falling back to
+`tokengauge-window-history.json` if the fleet file is unavailable.
+The agent sends a hashed profile and numeric samples. The raw account
+digest and credential stay on the machine.
+
+[Quota history](../decisions/DEC-20261229-df7ce2-fleet-quota-history.md)
+combines samples from machines reporting the same profile and window.
+The hub's own tagged readings keep short sessions visible after a reset.
+TokenGauge records both ends of a flat stretch within a single window.
+Untagged readings, including those from older agents, stay machine-specific
+and appear only when the current reading has no verified profile.
+
 The dashed line uses TokenGauge’s forecast. Drain excludes resets and gaps
 longer than two hours. Remuda identifies active logins separately.
 

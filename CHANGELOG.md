@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep quota graphs stable when the newest report switches machines. Combine
+  TokenGauge fleet history with hub readings for the same verified account.
+
 - Compare `~/dotfiles` commits and working trees in Tools → Dotfiles. Fetch and
   fast-forward one machine or all eligible machines after confirmation.
 

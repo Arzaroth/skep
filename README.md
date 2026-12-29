@@ -185,6 +185,9 @@ On machines that have them, skep also shows the quotas of
 
 **Usage → Quotas** graphs remaining quota, use and hourly drain over six hours
 to eight days. Point to a graph or use its arrow keys to inspect readings.
+Machines reporting the same verified TokenGauge account contribute to one
+history. Fleet samples fill gaps when a machine loses contact with the hub.
+Without an account match the graph stays on the reporting machine.
 Dashed lines show TokenGauge forecasts when available.
 
 **Router** checks Remuda on each machine. Enter the address of its Remuda page
