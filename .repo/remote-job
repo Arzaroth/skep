@@ -71,12 +71,12 @@ if [[ "$hub" == "$skep" ]]; then
   printf '{"password":"%s"}' "$credential" | curl -fsS -c "$work/session" -d @- "$url/api/login" >/dev/null
   curl -fsS -b "$work/session" -H 'X-Skep-Action: placement' "$url/api/placement" \
     -d '{"machine":"sender","before":{},"after":{"enabled":true,"workers":["worker"],"projects":["example.com/me/app"],"tasks":["pwd"]}}' >/dev/null
-  expect 0 as sender run --ram 256M -- pwd </dev/null
-  [[ $(<"$work/out") == /work/app ]] || fail "automatic placement did not reach the worker"
   expect 0 as sender run --ram 256M --local -- pwd </dev/null
   [[ $(<"$work/out") == "$work/app" ]] || fail "local override moved"
   expect 0 as sender run --ram 256M -- pwd <kept
   [[ $(<"$work/out") == "$work/app" ]] || fail "redirected input moved"
+  expect 0 as sender run --ram 256M -- pwd </dev/null
+  [[ $(<"$work/out") == /work/app ]] || fail "automatic placement did not reach the worker"
 fi
 
 expect 125 job --os macos --arch x86_64 -- true

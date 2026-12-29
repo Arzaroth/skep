@@ -54,6 +54,16 @@ pub fn a_job_goes_from_one_machine_to_another(tmp: std.r#test.TempDir) needs { s
         assert call(port, "POST ${job}/stop", bearer(tower)).status == "200" && call(port, "GET ${job}/log", bearer(me)).body == "abcd"
         assert call(port, "POST ${job}/stop", bearer(me)).status == "200" && is_gone(call(port, "GET ${job}/log", bearer(me)))
         assert !(std.sys.Fs.exists("${folder}/jobs/${id}") ?? true)
+        let policy = call(port, "GET /api/jobs/placement", bearer(me)).body
+        let saved = std.json.decode<skep.hub.Placement>(policy) ?? skep.hub.Placement {}
+        assert saved.enabled
+        skep.auth.remove_machine(folder, "tower") ?? ()
+        let replacement = skep.auth.add_machine(folder, "tower", false) ?? ""
+        assert replacement != "" && call(port, "GET /api/jobs/placement", bearer(me)).body == std.json.encode(skep.hub.Placement {})
+        assert skep.auth.save_placement(folder, "me", skep.hub.Placement {}, saved) ?? false
+        skep.auth.remove_machine(folder, "me") ?? ()
+        let sender = skep.auth.add_machine(folder, "me", false) ?? ""
+        assert sender != "" && call(port, "GET /api/jobs/placement", bearer(sender)).body == std.json.encode(skep.hub.Placement {})
     })?
 }
 

@@ -201,10 +201,10 @@ test("placement needs explicit projects, exact tasks and a worker in the chosen 
   assert.equal(fleet.placementRule(before, true, false, [], "host/app", "test"), null);
   assert.equal(fleet.placementRule(before, true, false, workers, " ", "test"), null);
   assert.equal(fleet.placementRule(before, true, false, workers, "host/app", ""), null);
-  assert.deepEqual(fleet.placementRule(before, true, false, workers, " host/app\nhost/app ", " tool   target\n\ncheck"), {
+  assert.deepEqual(fleet.placementRule(before, true, false, workers, " host/app\nhost/app ", " tool   target\n tool target\n\ncheck"), {
     enabled: true, balance: false, workers, projects: ["host/app"], tasks: ["tool target", "check"],
   });
-  assert.deepEqual(fleet.placementRule(before, false, true, workers, "host/app", "check"), {
+  assert.deepEqual(fleet.placementRule(before, false, false, [], "bad origin", "/invalid"), {
     enabled: false, balance: true, workers, projects: ["host/app"], tasks: ["check"],
   });
 });
