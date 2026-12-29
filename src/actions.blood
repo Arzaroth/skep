@@ -14,6 +14,7 @@ pub struct Action {
     model: str = "",
     tool: str = "",
     version: str = "",
+    available: str = "",
     setting: Option<skep.setups.Change> = .None,
     path: str = "",
     stamp: str = "",
@@ -31,7 +32,8 @@ pub fn apply(sources: skep.Sources, action: Action) needs { std.sys.Fs, std.sys.
             skep.store.update<bool, ()>(sources.state_folder()?, "paused", false, { mut paused => paused = action.kind == "pause" })?
         },
         "update" => if action.tool == "Dotfiles" { skep.dotfiles.update(sources, action.version, action.stamp)? }
-            else { skep.inspect.update(sources, action.tool, action.version)? },
+            else { fail refused("read Versions again to confirm an upgrade") },
+        "upgrade" => skep.inspect.update(sources, action.tool, action.version, action.available)?,
         "clean" => skep.storage.clean(sources, settings, action.path, action.stamp)?,
         "cancel" | "stop" => stop(sources, action)?,
         "sync" => {

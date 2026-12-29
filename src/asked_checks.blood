@@ -146,17 +146,24 @@ pub fn an_agent_verifies_actions(tmp: std.r#test.TempDir) needs { std.sys.Host, 
     let pause = skep.actions.Action { machine: "tower", kind: "pause" }
     assert denied(sources, pause)
     write(tmp, "config.toml", "[hub]\nallow_actions = true\n[jobs]\nprojects = ['*']\n")?
-    let update = skep.actions.Action { machine: "tower", kind: "update", tool: "Other", version: "1.2.3" }
+    let update = skep.actions.Action { machine: "tower", kind: "upgrade", tool: "Other", version: "1.2.3", available: "1.10.0" }
     assert denied(sources, update)
     update.tool = "skep"
     assert denied(sources, update)
-    assert !skep.inspect.maintenance(sources).updatable.contains("skep")
+    assert !skep.inspect.versions(sources, false).releases.contains("skep")
     let installed = skep.Sources { program: "${tmp.path()}/bin/skep", ..sources.clone() }
     for (name, binary) in [("skep", "skep"), ("TailGauge", "tailgauge"), ("Veil", "veil"), ("Kiln", "kiln"), ("TokenGauge", "tokengauge"), ("Remuda", "remuda")] {
         update.tool = name.clone()
-        script(tmp, "bin/${binary}", "case $$1 in --version) echo 1.2.3 ;; --update) echo ok > ${tmp.path()}/${binary}.done ;; *) exit 1 ;; esac")?
-        let inventory = skep.inspect.maintenance(installed)
-        assert inventory.tools.lookup(name) == .Some("1.2.3") && inventory.updatable.contains(name)
+        let reply = match name {
+            "Remuda" => "remuda 1.10.0 is available (this is 1.2.3)",
+            "skep" => "skep 1.10.0 is available, `skep --update` installs it over 1.2.3",
+            _ => "{\"current\":\"1.2.3\",\"latest\":\"1.10.0\",\"available\":true}",
+        }
+        let done = "${tmp.path()}/${binary}.done"
+        script(tmp, "bin/${binary}", "case $$1 in --version) if test -f ${done}; then echo 1.10.0; else echo 1.2.3; fi ;; --check-update) echo '${reply}' ;; --update) echo ok > ${done} ;; *) exit 1 ;; esac")?
+        let inventory = skep.inspect.versions(installed, false)
+        assert inventory.tools.lookup(name) == .Some("1.2.3") && !std.sys.Fs.exists(done)?
+        assert inventory.releases.lookup(name) is .Some(check) && check.latest == "1.10.0" && check.status == "available"
         skep.actions.apply(installed, update)?
         assert std.sys.Fs.exists("${tmp.path()}/${binary}.done")?
     }

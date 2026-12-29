@@ -1,0 +1,64 @@
+namespace skep.releases
+
+const FRESH: u64 = 900
+
+@derive(std.Json)
+pub struct Check { current: str, checked_at: u64, status: str, latest: str = "" }
+
+@derive(std.Json)
+struct Status { current: str, latest: Option<str>, available: bool, owner: Option<str> = .None, checked_ms: Option<u64> = .None }
+
+pub fn valid(version: str) -> bool {
+    if version.len > 32 { return false }
+    for part in std.text.split(version, ".") {
+        if part.len == 0 || part.len > 9 || (part.len > 1 && part.starts_with("0")) { return false }
+        for at in 0..part.len { if !std.text.is_ascii_digit(std.text.byte(part, at)) { return false } }
+    }
+    skep.update.number(version) is .Some(_)
+}
+
+fn newer(version: str, current: str) -> bool {
+    let .Some(next) = skep.update.number(version) else { return false }
+    let .Some(old) = skep.update.number(current) else { return false }
+    for i in 0u64..3 { if next[i] != old[i] { return next[i] > old[i] } }
+    false
+}
+
+fn read(tool: str, current: str, text: str) -> Option<Status> {
+    if tool != "skep" && tool != "Remuda" { return .Some(std.json.decode<Status>(text) catch { _ => return .None }) }
+    let name = if tool == "skep" { "skep" } else { "remuda" }
+    let same = if tool == "skep" { "is the newest version" } else { "is the latest release" }
+    if text == "${name} ${current} ${same}" { return .Some(Status { current: current.clone(), latest: .Some(current.clone()), available: false }) }
+    let words = std.text.split_whitespace(text)
+    if words.len() < 2 { return .None }
+    let end = if tool == "skep" { ", `skep --update` installs it over ${current}" } else { " (this is ${current})" }
+    if text != "${name} ${words[1]} is available${end}" { return .None }
+    .Some(Status { current: current.clone(), latest: .Some(words[1].clone()), available: true })
+}
+
+pub fn check(tool: str, path: str, current: str, now: u64) -> Check needs { std.sys.Process } {
+    let result = Check { current: current.clone(), checked_at: now, status: "failed" }
+    let args: std.Vec<str> = if tool == "TailGauge" { ["--check-update", "--force"] } else { ["--check-update"] }
+    let answer = skep.tools.ask(path, args, 6000000000) catch { _ => return result }
+    result.status = "unsupported"
+    let .Some(text) = answer else { return result }
+    let .Some(status) = read(tool, current, text.trim()) else { return result }
+    let .Some(latest) = status.latest else { result.status = "unknown"; return result }
+    if !valid(latest) || !valid(current) || status.current != current || status.available != newer(latest, current) {
+        result.status = "unknown"
+        return result
+    }
+    if status.checked_ms is .Some(ms) {
+        let at = ms / 1000
+        if at > now + 6 || std.u64.saturating_sub(now, at) >= FRESH { result.status = "stale"; return result }
+        result.checked_at = std.num.min(now, at)
+    }
+    result.latest = latest.clone()
+    result.status = if !status.available { "current" } else if status.owner is .Some(_) { "managed" } else { "available" }
+    result
+}
+
+pub fn reusable(check: Check, current: str, now: u64) -> bool {
+    let ttl = if check.status == "available" || check.status == "current" || check.status == "managed" { FRESH } else { 60u64 }
+    check.current == current && check.checked_at <= now && now - check.checked_at < ttl
+}
