@@ -13,8 +13,9 @@
   function show() {
     clearTimeout(timer);
     if (!panel.matches(":popover-open")) panel.showPopover();
+    open = true;
     const box = trigger.getBoundingClientRect();
-    const above = box.bottom + panel.offsetHeight + 12 > innerHeight;
+    const above = box.top > panel.offsetHeight + 12;
     panel.style.top = Math.max(8, above ? box.top - panel.offsetHeight - 4 : box.bottom + 4) + "px";
     panel.style.left = Math.max(8, Math.min(box.left, innerWidth - panel.offsetWidth - 8)) + "px";
   }
@@ -30,7 +31,7 @@
 </script>
 
 <button class={tone} bind:this={trigger} aria-label={description} aria-expanded={open}
-  aria-controls={id} aria-describedby={id} onfocus={show} onblur={leave}
+  aria-controls={id} aria-describedby={id} onfocus={() => { if (!open) show(); }} onblur={leave}
   onpointerenter={(event) => { if (event.pointerType === "mouse") show(); }}
   onpointerleave={leave} onclick={show}>{label}</button>
 <div role="group" {id} bind:this={panel} popover="auto" ontoggle={() => open = panel.matches(":popover-open")}

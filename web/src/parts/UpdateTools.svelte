@@ -43,7 +43,7 @@
       {/each}
     </div>
     {#if excluded}<p>{count(excluded, "machine")} excluded because updates are unavailable or busy.</p>{/if}
-    <p>Keep this tab open.{#if !dotfiles} If a tool fails, the remaining updates on that machine stop.{/if}</p>
+    <p>Keep this tab open. {#if !dotfiles && targets.length > 1}If a tool fails, the remaining updates on that machine stop.{/if}</p>
     {#if includes("Remuda")}<p>Remuda syncs its installed services and may restart them.</p>{/if}
     {#if includes("TokenGauge")}<p>Restart running TokenGauge processes to load the new version.</p>{/if}
     {#if includes("TailGauge")}<p>TailGauge also refreshes installed frontends.</p>{/if}
