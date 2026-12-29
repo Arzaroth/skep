@@ -34,7 +34,10 @@ pub fn dotfiles_only_fast_forward(tmp: std.r#test.TempDir) needs { std.sys.Host 
     assert denied(sources, update)
     git(tmp, folder, "switch -q main")?
     assert skep.dotfiles.read(sources)?.behind == .Some(0)
+    git(tmp, folder, "config branch.main.mergeOptions --squash")?
     skep.actions.apply(sources, update)?
+    let advanced = skep.dotfiles.read(sources)?
+    assert !advanced.dirty && advanced.head != first.head && advanced.behind == .Some(0)
     assert std.sys.Fs.read_text("${tmp.path()}/home/dotfiles/item")? == "second" && denied(sources, update)
     update.version = skep.dotfiles.read(sources)?.head.clone()
     git(tmp, folder, "remote set-url origin ../missing")?
