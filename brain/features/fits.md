@@ -13,6 +13,9 @@ A resource it does not ask for never blocks it, even when that one is full.
   20 GiB, unless the settings say otherwise. A `disk` that is set applies to every
   disk as it is.
 
+For [remote jobs](remote.md#which-machine), the hub checks project permissions
+and the requested platform before comparing resources.
+
 On Jobs, the free RAM of a worker takes account of active reservations and RAM
 promised to running jobs. A ready worker may still lack the room a particular job needs.
 

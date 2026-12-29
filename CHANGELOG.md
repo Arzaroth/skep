@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Filter incoming projects or disable sending and receiving jobs from Jobs → Workers.
+  The hub respects each worker’s local permissions.
+- Show each machine’s OS and architecture. Remote runs match both by default.
+  Override either with `--os` or `--arch`, or use `--platform any` for portable jobs.
+
 ## 0.7.0 - 2026-12-28
 
 - Switch between grid and list, save favourite machines and badges, and inspect jobs in place.

@@ -262,7 +262,14 @@ sent, and skep never changes a file.
 ```sh
 skep run --on tower --ram 8G --bring target/release/app -- cargo build --release
 skep run --on any --ram 8G -- cargo test
+skep run --on any --os linux --arch x86_64 --ram 8G -- cargo build
+skep run --on any --platform any --ram 1G -- make lint
 ```
+
+Even a named worker must match the sender’s operating system and CPU architecture.
+Override either with `--os linux` or `--os macos` and `--arch x86_64` or
+`--arch aarch64`. Use `--platform any` only for portable jobs. Update the hub
+and workers before relying on platform matching.
 
 For a long remote run, add `--detach` and keep the ID it prints. On the same
 machine, `skep attach <id>` replays the output and waits for the exit code.
@@ -282,6 +289,12 @@ projects = ["github.com/me/*"]        # named after their `origin`
 read = ["~/.cargo/bin", "~/.rustup"]  # tools the jobs may read
 network = true                        # off unless set
 ```
+
+On **Jobs → Workers → Settings**, choose all locally allowed projects, a narrower
+list of Git origins, or **None** to send jobs only. **Disable job sharing** blocks
+new jobs in both directions, including while the machine is offline. The hub
+remembers the settings until you change them. Reporting and local work continue.
+Report-only machines already have sharing disabled.
 
 Jobs run in a sandbox. They do not see your files, keys, services or other processes, but
 with `network` they reach everything that machine reaches. This needs `bubblewrap` on the
