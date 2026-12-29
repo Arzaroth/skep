@@ -26,6 +26,12 @@ fn refused(why: str) -> skep.run.Refused { skep.run.Refused { why: why.clone() }
 pub fn perform(sources: skep.Sources, action: Action) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.enter.LibcThreads } fails { skep.run.Refused, skep.store.BadFile } {
     if action.kind != "upgrade" { return apply(sources, action)? }
     let _ = allowed(sources)?
+    let lock = std.sys.Fs.open("${sources.state_folder()?}/upgrade.lock", .ReadWriteCreate) catch { _ => fail refused("cannot lock tool upgrades") }
+    defer std.sys.Fs.close(move lock) ?? ()
+    std.sys.Fs.lock(lock, .ExclusiveNonBlocking) catch {
+        std.sys.IoError { kind: .WouldBlock, .. } => fail refused("another tool upgrade is running"),
+        _ => fail refused("cannot lock tool upgrades"),
+    }
     skep.inspect.update(sources, action.tool, action.version, action.available, action.checked_at)?
 }
 

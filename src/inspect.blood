@@ -194,17 +194,28 @@ pub fn versions(sources: skep.Sources, refresh: bool) -> Maintenance needs { std
         }
     }
     if !fetched.is_empty() {
-        let saved_ok = folder != "" && (skep.store.update<std.Map<str, skep.releases.Check>, bool>(folder, "releases", std.Map.new(), { mut saved =>
-            for name in fetched {
-                let .Some(check) = found.releases.lookup(name) else { continue }
-                if saved.lookup(name) is .Some(old) && old.checked_at > check.checked_at && old.checked_at <= skep.settings.now() { continue }
-                saved.insert(name.clone(), check.clone())
-            }
-            true
-        }) ?? false)
-        if !saved_ok { found.releases = std.Map.new() }
+        found.releases = save(folder, found.releases, fetched) ?? std.Map.new<str, skep.releases.Check>()
     }
     found
+}
+
+pub fn save(folder: str, checks: std.Map<str, skep.releases.Check>, fetched: std.Vec<str>) -> std.Map<str, skep.releases.Check> needs { std.sys.Fs, std.sys.Clock } fails { skep.store.BadFile } {
+    if folder == "" { return std.Map.new<str, skep.releases.Check>() }
+    skep.store.update<std.Map<str, skep.releases.Check>, std.Map<str, skep.releases.Check>>(folder, "releases", std.Map.new(), { mut saved =>
+        let shown = std.Map.new<str, skep.releases.Check>()
+        let now = skep.settings.now()
+        for name in checks.keys() {
+            let .Some(check) = checks.lookup(name) else { continue }
+            if saved.lookup(name) is .Some(old) && (!fetched.contains(name) || (old.checked_at > check.checked_at && old.checked_at <= now)) {
+                if skep.releases.reusable(old, check.current, now) { shown.insert(name.clone(), old.clone()) }
+                continue
+            }
+            if !fetched.contains(name) { continue }
+            saved.insert(name.clone(), check.clone())
+            shown.insert(name.clone(), check.clone())
+        }
+        shown
+    })?
 }
 
 @derive(std.Json)

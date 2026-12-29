@@ -29,7 +29,9 @@ pub fn number(version: str) -> Option<std.Vec<u64>> {
 /// Replaces this program, once what came matches the checksum that was published with it.
 pub fn update(sources: skep.Sources, version: str, seconds: str = "300") needs { std.sys.Fs, std.sys.Process, skep.enter.LibcThreads } fails { skep.run.Refused } {
     let program = std.sys.Fs.resolve(sources.program) catch { std.sys.IoError { kind, path } => fail no("${path}: ${kind}") }
-    let next = "${program}.next"
+    let next = "${program}.next.${std.sys.Process.pid()}"
+    let stage = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(next), .CreateNew, 384u32) catch { _ => fail no("cannot create a private download file") }
+    std.sys.Fs.close(move stage) ?? ()
     replace(sources, version, program, next, seconds) catch {
         skep.run.Refused { why } => {
             std.sys.Fs.remove(next) ?? ()
