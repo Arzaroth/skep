@@ -23,30 +23,33 @@ pub fn send(sources: skep.Sources, folder: str, order: skep.orders.Order) -> u8 
 
 pub fn has_input() -> bool needs { std.sys.Fs, std.sys.Stdio } {
     if std.sys.Stdio.is_tty(0) { return false }
-    let input = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str("/dev/stdin")) catch { _ => return true }
-    let empty = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str("/dev/null")) catch { _ => return true }
+    let input = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str("/dev/stdin")) catch { std.sys.IoError { .. } => return true }
+    let empty = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str("/dev/null")) catch { std.sys.IoError { .. } => return true }
     input.file_id() is .None || input.file_id() != empty.file_id()
 }
 
 pub fn automatic(sources: skep.Sources, folder: str, order: skep.orders.Order) -> Option<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { skep.run.Refused } {
     if order.ram.count == 0 || order.vram.count != 0 || order.disk.count != 0 || order.alone || !skep.hub.plain_task(order.command) { return .None }
-    let link = skep.agent.link(sources) catch { _ => return .None }
-    let answer = skep.agent.call(sources, link, "/api/jobs/placement", .Nothing, .None, .Seconds { most: 2 }) catch { _ => return .None }
-    let rule = std.json.decode<skep.hub.Placement>(std.text.from_utf8_lossy(answer.view_of())) catch { _ => return .None }
+    let link = skep.agent.link(sources) catch { skep.agent.Unlinked { .. } => return .None }
+    let answer = skep.agent.call(sources, link, "/api/jobs/placement", .Nothing, .None, .Seconds { most: 2 }) catch {
+        skep.web.Failed.Lost { .. } => return .None,
+        skep.web.Failed.Refused { .. } => return .None,
+    }
+    let rule = std.json.decode<skep.hub.Placement>(std.text.from_utf8_lossy(answer.view_of())) catch { std.json.Bad { .. } => return .None }
     if !rule.enabled || !rule.tasks.contains(std.text.join(order.command, " ")) { return .None }
-    let (_, url) = skep.project.origin(sources, folder) catch { _ => return .None }
-    let project = skep.project.identity(url) catch { _ => return .None }
+    let (_, url) = skep.project.origin(sources, folder) catch { skep.run.Refused { .. } => return .None }
+    let project = skep.project.identity(url) catch { skep.run.Refused { .. } => return .None }
     if !rule.projects.contains(project) { return .None }
-    let sending = prepare(sources, folder, link) catch { _ => return .None }
+    let sending = prepare(sources, folder, link) catch { skep.run.Refused { .. } => return .None }
     defer std.sys.Fs.remove_tree(sending.spare) ?? ()
-    let (work, chosen) = sending.open(order, .Some(rule.clone())) catch { _ => {
+    let (work, chosen) = sending.open(order, .Some(rule.clone())) catch { skep.run.Refused { .. } => {
         skep.run.say("automatic placement unavailable, keeping this job local")
         return .None
     } }
     let job = "/api/jobs/${chosen.id}"
     defer sending.stop(job)
     if !chosen.checked_platform || !rule.workers.contains(chosen.machine) { return .None }
-    sending.pack(work, chosen) catch { _ => return .None }
+    sending.pack(work, chosen) catch { skep.run.Refused { .. } => return .None }
     .Some(sending.run_packed(order, work, chosen, job)?)
 }
 

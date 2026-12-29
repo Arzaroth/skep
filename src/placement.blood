@@ -41,7 +41,8 @@ struct ChangePlacement { machine: str, before: Placement, after: Placement }
 
 fn Hub.change_placement(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock } fails { skep.listen.Unread, skep.store.BadFile } {
     if ask.header("x-skep-action") != .Some("placement") { return refused(403, "confirm the change from the page") }
-    let change = std.json.decode<ChangePlacement>(c.text(65536)?) catch { _ => return refused(400, "cannot read job placement settings") }
+    let body = c.text(65536)?
+    let change = std.json.decode<ChangePlacement>(body) catch { std.json.Bad { .. } => return refused(400, "cannot read job placement settings") }
     let machines = skep.auth.machines(hub.folder)?
     let reporters = skep.auth.reporters(hub.folder)?
     if !machines.contains(change.machine) || reporters.contains(change.machine) { return refused(403, "choose a trusted sender") }
@@ -58,7 +59,8 @@ fn Hub.change_placement(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Conne
     }
     let seen = std.Set.new<str>()
     for name in rule.workers {
-        if name == change.machine || !machines.contains(name) || reporters.contains(name) || !seen.insert(name.clone()) {
+        let missing = !machines.contains(name) || reporters.contains(name)
+        if name == change.machine || (missing && (rule.enabled || !change.before.workers.contains(name))) || !seen.insert(name.clone()) {
             return refused(400, "choose distinct trusted workers other than the sender")
         }
     }
