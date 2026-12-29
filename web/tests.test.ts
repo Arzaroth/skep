@@ -1024,6 +1024,42 @@ test("a setup command carries only the chosen local permissions and a one-time c
   assert.equal(setupCommand(origin, "wrong", "linux", false, false, false, false), "");
 });
 
+test("dotfiles plans bind clean checkouts to their machine, branch, upstream and commit", async () => {
+  const { hub, next } = await open();
+  const { dotfiles, dotfilesTargets, updateMany, running, actions, forgetActions } = await import("./src/lib/actions.svelte.ts");
+  const { position } = await import("./src/lib/inspect.ts");
+  hub.now = 100;
+  hub.lost = null;
+  hub.state = { now: 100, attention: [], machines: ["moor", "forge", "bay"].map((name) =>
+    machine(name, { controls: name !== "bay" }, 99)) };
+  const clean = { branch: "main", head: "a".repeat(40), upstream: "origin/main", dirty: false, ahead: 0, behind: 0 };
+  for (const change of [{ dirty: true }, { ahead: 2, behind: 3 }, { upstream: "" }, { branch: "(detached)" }, { behind: null }]) {
+    assert.deepEqual(dotfilesTargets("moor", { ...clean, ...change }), []);
+  }
+  assert.deepEqual(dotfilesTargets("bay", clean), []);
+  assert.deepEqual(dotfilesTargets("moor", undefined), []);
+  assert.equal(position({ ...clean, ahead: 2, behind: 3 }), "Diverged · 2 ahead, 3 behind");
+  assert.equal(position({ ...clean, behind: null }), "Unknown");
+  assert.equal(position({ ...clean, upstream: "" }), "No upstream");
+  const plan = [dotfilesTargets("moor", clean), dotfilesTargets("forge", { ...clean, behind: 1 })];
+  assert.deepEqual(plan[0], [{ kind: "update", tool: "Dotfiles", machine: "moor", version: clean.head, stamp: "main origin/main" }]);
+  const revision = dotfiles.revision;
+  assert.ok(updateMany(plan));
+  assert.deepEqual(dotfilesTargets("moor", clean), []);
+  next("/api/action")(200, { id: "m" });
+  next("/api/action")(409, { error: "Diverged" });
+  await settled();
+  next("/api/ask?id=m")(200, { machines: { moor: { value: true } } });
+  await settled();
+  assert.equal(dotfiles.revision, revision + 2);
+  assert.equal(running("moor"), undefined);
+  assert.deepEqual(actions.updates, []);
+  assert.equal(actions.tasks.find((t) => t.target.machine === "forge")?.problem, "Diverged");
+  assert.equal(dotfilesTargets("moor", { ...clean, branch: "next" }).length, 1);
+  forgetActions();
+  hub.state = null;
+});
+
 test("bulk updates run serially per machine, isolate failures and abandon queued work on logout", async () => {
   const { hub, next } = await open();
   const { running, updateTargets, updateMany, forgetActions, submit } = await import("./src/lib/actions.svelte.ts");

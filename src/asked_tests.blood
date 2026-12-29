@@ -39,3 +39,11 @@ test "an agent verifies actions against current local state" {
         skep.checks.an_agent_verifies_actions(tmp)?
     }
 }
+
+test "dotfiles only fast-forward a verified checkout" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.dotfiles_only_fast_forward(tmp)?
+    }
+}

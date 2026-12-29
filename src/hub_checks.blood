@@ -81,7 +81,7 @@ pub fn only_who_is_known_is_answered(tmp: std.r#test.TempDir) needs { std.sys.Ho
         assert call(port, "POST /api/report", bearer("wrong"), "{}").body == "{\"error\":\"this token is not known\"}"
         let page = call(port, "GET /")
         assert page.head.contains("Content-Type: text/html") && page.body.contains("</html>")
-        for view in ["machines", "jobs", "storage", "tokens", "quotas", "models", "agents", "search", "activity", "router", "maintenance", "setups", "machines/a%20b"] {
+        for view in ["machines", "jobs", "storage", "tokens", "quotas", "models", "agents", "search", "activity", "router", "maintenance", "dotfiles", "setups", "machines/a%20b"] {
             let answer = call(port, "GET /${view}")
             assert answer.status == "200" && answer.body == page.body
         }
