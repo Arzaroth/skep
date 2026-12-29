@@ -107,7 +107,7 @@
         <thead><tr>
           <th>Machine</th>
           {#each router ? ["Remuda service", "Proxy", "Port", "Access"] : files ? ["Branch", "Commit", "Working tree", "Upstream", "Position"] : tools as label}
-            <th>{label}</th>
+            <th>{label}{#if !router && !files && versions.includes(label)}<small>Varies</small>{/if}</th>
           {/each}
           {#if !router}<th class="number">Updates</th>{/if}
         </tr></thead>
@@ -218,5 +218,6 @@
 <style>
   .update { white-space: nowrap; }
   @media (width < 48rem) { .update { grid-column: 1 / -1; text-align: left; } }
+  th small { display: block; font-weight: 600; }
   td small { display: block; color: var(--soft); font-weight: normal; }
 </style>

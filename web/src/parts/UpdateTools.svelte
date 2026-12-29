@@ -29,7 +29,7 @@
     {#if dotfiles}
       <p>Fetch each machine’s upstream and fast-forward <code>~/dotfiles</code> if possible. Local changes and diverged branches block the update.</p>
     {:else}
-      <p>Install {count(targets.length, "upgrade")} on {count(plan.length, "machine")}. Each tool checks again before installing its latest release.</p>
+      <p>Install {count(targets.length, "upgrade")} on {count(plan.length, "machine")}. Each release is checked again before installation.</p>
     {/if}
     <div class="list">
       {#each plan as items}
@@ -44,8 +44,11 @@
     </div>
     {#if excluded}<p>{count(excluded, "machine")} excluded because updates are unavailable or busy.</p>{/if}
     <p>Keep this tab open. {#if !dotfiles && targets.length > 1}If a tool fails, the remaining updates on that machine stop.{/if}</p>
+    {#if targets.some((one) => one.tool !== "skep" && one.tool !== "Dotfiles")}
+      <p>Updaters outside Skep install their latest release. If it changes during installation, the result may differ from this list and that machine’s queue will stop.</p>
+    {/if}
     {#if includes("Remuda")}<p>Remuda syncs its installed services and may restart them.</p>{/if}
-    {#if includes("TokenGauge")}<p>Restart running TokenGauge processes to load the new version.</p>{/if}
+    {#if includes("TokenGauge")}<p>TokenGauge refreshes installed frontends and may restart its daemon. Restart any remaining processes to load the new version.</p>{/if}
     {#if includes("TailGauge")}<p>TailGauge also refreshes installed frontends.</p>{/if}
     {#if includes("Veil")}<p class="warn">Veil will restart the desktop shell.</p>{/if}
     {#if includes("Kiln")}<p>Kiln also updates its installed widget.</p>{/if}
