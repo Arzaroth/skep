@@ -1196,3 +1196,12 @@ test("separate trails and changing readings leave genuine gaps", async () => {
   const points = historyOf(usage, row, "Session");
   assert.deepEqual(sampled(points, 0, 9 * HOUR, 9), [.2, .2, .2, null, .2, .2, .2, null, .5]);
 });
+
+test("a compressed flat interval cannot overwrite or extend across a real reading", async () => {
+  const { historyOf } = await import("./src/lib/limits.ts");
+  const row = { label: "Codex", machine: "desk", profile: "same" };
+  const trail = { profile: row.profile, window: "Weekly", points: every([[1, .2], [9, .2]]) };
+  const limits = [{ ...trail, account: row.label, machine: "away", points: every([[3, .4]]) }];
+  const usage = { now: 9 * HOUR, limits, machines: { desk: { read_at: 4, error: null, value: { rows: [], trails: [trail] } } } };
+  assert.deepEqual(historyOf(usage, row, trail.window), every([[1, .2], [3, .4], [9, .2]]));
+});

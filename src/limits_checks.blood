@@ -47,7 +47,7 @@ fn fleet_trails(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { std.json.B
     assert std.json.encode(usage.value) == "{}"
     for limit in skep.limits.changed(mut last, skep.limits.of("one", quotas)) { skep.limits.add(folder, limit)? }
     assert skep.limits.since(folder, 0, 800010, ["one"])?.len() == 2
-    std.sys.write_text("${dir}/tokengauge-window-fleet.json", "{")?
+    std.sys.write_text("${dir}/tokengauge-window-fleet.json", r#"{"trails":null}"#)?
     std.sys.write_text("${dir}/tokengauge-window-history.json", history)?
     std.sys.write_text("${dir}/tokengauge-usage.json", snapshot)?
     quotas = original.clone()
@@ -55,4 +55,14 @@ fn fleet_trails(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { std.json.B
     assert quotas.value.get_view("profiles").is_none() && std.json.encode(usage.value) == "{}"
     skep.trails.attach(dir, row, mut quotas, mut usage)
     assert std.json.encode(usage.value) == sent
+    let duplicate = row.replace(r#""rows":["#, r#""rows":[{"id":"claude","label":"Claude","updated_iso":"yesterday"},"#)
+    quotas = original.clone()
+    skep.trails.attach(dir, duplicate, mut quotas, mut usage)
+    assert quotas.value.get_view("profiles").is_none()
+    let left = 1u64
+    let old = std.json.Value.parse(r#"{"samples":[[1000,1],[2000,2]]}"#)?
+    assert skep.trails.samples(old, 800010, mut left).is_empty() && left == 1
+    let crossing = std.json.Value.parse(r#"{"samples":[[1000,1],[800000000,25],[800001000,26]]}"#)?
+    let kept = skep.trails.samples(crossing, 800010, mut left)
+    assert kept.len() == 1 && kept[0].at == 800000 && left == 0
 }
