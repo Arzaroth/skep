@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
 
   import { hub } from "../lib/hub.svelte.ts";
-  import { courseOf, outlook, type View } from "../lib/limits.ts";
+  import { historyOf, outlook, type View } from "../lib/limits.ts";
   import { dollars } from "../lib/money.ts";
   import { problems, quotas, readings } from "../lib/tools.ts";
   import type { Machine } from "../lib/types.ts";
@@ -82,7 +82,7 @@
             <small>{view === "left" ? window.value + " used" : Math.round((1 - window.fraction) * 100) + "% left"}</small>
           </div>
           <div class="graph">
-            <QuotaGraph points={courseOf(hub.usage?.limits ?? [], row.label, window.label, row.machine)} {end} {hours} {view} {window} stale={!next?.projected || !!hub.usageLost} readAt={row.read_at} {name} />
+            <QuotaGraph points={historyOf(hub.usage, row, window.label)} {end} {hours} {view} {window} stale={!next?.projected || !!hub.usageLost} readAt={row.read_at} {name} />
           </div>
           <div class="reset">
             <small>{!next ? "Old reading" : next.reset ? "Resets in" : "No reset time"}</small>

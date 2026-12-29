@@ -11,7 +11,7 @@ export function readings<Name extends keyof Tools>(machines: Machine[], tool: Na
 }
 
 type Known = QuotaWindow & { fraction: number };
-export type Quota = QuotaRow & { read_at: number; windows: Known[]; notes: string[]; machine: string };
+export type Quota = QuotaRow & { profile?: string; read_at: number; windows: Known[]; notes: string[]; machine: string };
 
 function fullest(windows: Known[]): Known[] {
   const known = new Map<string, Known>();
@@ -22,10 +22,10 @@ function fullest(windows: Known[]): Known[] {
 }
 
 export function quotas(gauges: Reading<Value<"TokenGauge">>[], now?: number): Quota[] {
-  const newest = new Map<string, QuotaRow & { read_at: number; machine: string }>();
+  const newest = new Map<string, QuotaRow & { profile?: string; read_at: number; machine: string }>();
   for (const { name, value, read_at, error } of gauges.toSorted((a, b) => b.read_at - a.read_at || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
     if (error || (now !== undefined && read_at > now)) continue;
-    for (const row of value?.rows ?? []) if (!newest.has(row.label)) newest.set(row.label, { ...row, read_at, machine: name });
+    for (const row of value?.rows ?? []) if (!newest.has(row.label)) newest.set(row.label, { ...row, read_at, machine: name, profile: value?.profiles?.[row.label] });
   }
   return [...newest.values()]
     .filter((row) => row.overview.length)

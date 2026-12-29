@@ -1,10 +1,42 @@
-import type { Course, QuotaWindow } from "./types.ts";
+import type { Course, QuotaWindow, Usage } from "./types.ts";
 
 const SILENT_AFTER = 2 * 3600;
 
 export function courseOf(courses: Course[], account: string, window: string, machine?: string): Course["points"] {
   const found = courses.filter((course) => course.account === account && course.window === window && (!machine || course.machine === machine));
   return found.sort((a, b) => b.points.length - a.points.length)[0]?.points ?? [];
+}
+
+export function historyOf(usage: Usage | null, row: { label: string; machine: string; profile?: string }, window: string): Course["points"] {
+  if (!usage) return [];
+  const { profile, label, machine } = row;
+  if (!profile) return courseOf(usage.limits.filter((c) => !c.profile), label, window, machine);
+
+  const readings = new Map<number, number>();
+  for (const course of usage.limits) {
+    if (course.account !== label || course.window !== window || course.profile !== profile) continue;
+    for (const { at, used } of course.points) readings.set(at, used);
+  }
+  const fleet = new Map<number, number>();
+  for (const { value } of Object.values(usage.machines)) {
+    if (!Array.isArray(value?.trails)) continue;
+    for (const trail of value.trails) {
+      if (trail?.profile !== profile || trail.window !== window || !Array.isArray(trail.points)) continue;
+      let previous: Course["points"][number] | undefined;
+      for (const point of trail.points) {
+        if (!point || !Number.isSafeInteger(point.at) || point.at > usage.now || !Number.isFinite(point.used) || point.used < 0 || point.used > 1) continue;
+        const { at, used } = point;
+        if (previous?.used === used) {
+          const start = Math.max(previous.at, usage.now - 8 * 86400);
+          for (let t = start + 3600; t < at; t += 3600) if (!fleet.has(t)) fleet.set(t, used);
+        }
+        fleet.set(at, used);
+        previous = point;
+      }
+    }
+  }
+  for (const [at, used] of fleet) readings.set(at, used);
+  return Array.from(readings, ([at, used]) => ({ at, used })).sort((a, b) => a.at - b.at);
 }
 
 export function sampled(points: Course["points"], start: number, end: number, count: number): (number | null)[] {
