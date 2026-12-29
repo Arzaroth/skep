@@ -226,11 +226,13 @@ Failed, unsupported, stale, unknown and separately managed results allow no acti
 With controls enabled, **Update** selects one tool, **Update machine** selects
 eligible upgrades in one row and **Update all** groups eligible rows. Review
 each transition. Veil restarts the shell, Kiln updates its installed widget,
-TailGauge refreshes installed frontends and Remuda syncs its services. Restart
-running skep and TokenGauge processes separately. The agent checks permissions,
-installed version and available release again before running the tool’s own
-`--update` with a 150 second timeout. These updaters select the latest release
-themselves. If the installed result differs from the preview, verification fails
+TailGauge and TokenGauge refresh installed frontends and Remuda syncs its
+services. TokenGauge may restart its daemon. Restart running skep services
+separately. Each queued upgrade carries the check time. The page and hub reject
+expired checks. The agent requires the same fresh, saved preview, checks
+permissions and rechecks both versions. For skep it downloads the exact approved
+version and verifies the checksum. Other tools select their latest release with
+`--update` under a 150 second timeout. If the result differs, verification fails
 and that machine’s queue stops. The page reads versions after confirmed updates.
 
 The page starts up to four queues per batch. Each sends one request at a time,

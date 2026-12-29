@@ -8,7 +8,7 @@
 
 **When** 2026-12-29
 
-**What** Skip the Claude skills/synced tree and two Pi UI keys. Apply the same exclusions to stored reports. Group same-name, proven links to a shared skill when both the links and skill are missing or extra. Summarize permutations of up to 128 complete Codex hook groups per event by baseline position.
+**What** Skip the generated Claude skills/synced directory, preserving ordinary files and independent skill roots, and two Pi UI keys. Apply the same exclusions to stored reports. Group same-name, proven links to a shared skill when both the links and skill are missing or extra. Summarize permutations of up to 128 complete Codex hook groups per event by baseline position.
 
 **Why** Sync copies and UI state obscure installed differences. Ignored files may also be real independent installs. A hook order change can affect execution, and a larger or ambiguous comparison should retain its field differences.
 

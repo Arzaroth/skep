@@ -8,11 +8,11 @@
 
 **When** 2026-12-29
 
-**What** Use fixed per-tool check commands on live inspections. Reuse successful results for 15 minutes by installed version and failures for one minute. Allow manual refresh. Limit each check to six seconds. Offer only validated, newer releases. Send both versions in a distinct upgrade action, verify both on the agent and check the installed result.
+**What** Use fixed per-tool check commands on live inspections. Reuse successful results for 15 minutes by installed version and failures for one minute. Allow manual refresh. Limit each check to six seconds. Offer only validated, newer releases. Bind each upgrade to the saved preview by tool, versions and check time. Reject expired steps before dispatch and on the agent. Verify both releases, pin the Skep download and check the installed result.
 
 **Why** Equal installed versions can both be old. A tool can also be current or externally managed. Opening Versions repeatedly should avoid needless network traffic, and a cached answer alone cannot authorize an installation.
 
-**Where** `src/releases.blood#check`, `src/update.blood#number`, `src/inspect.blood#versions`, `src/asked.blood#reply`, `src/actions.blood#apply`, `src/hub.blood#act`, `brain/impact.json`, `web/src/lib/inspect.ts#preview`, `web/src/lib/actions.svelte.ts#updateTargets`, `web/src/parts/Details.svelte`, `web/src/parts/ActionButton.svelte`, `web/src/parts/ActionDialog.svelte`, `web/src/parts/UpdateTools.svelte`, `web/src/views/Inspection.svelte`
+**Where** `src/releases.blood#check`, `src/update.blood#number`, `src/inspect.blood#versions`, `src/asked.blood#reply`, `src/actions.blood#perform`, `src/hub.blood#act`, `brain/impact.json`, `web/src/lib/inspect.ts#preview`, `web/src/lib/actions.svelte.ts#updateTargets`, `web/src/parts/Details.svelte`, `web/src/parts/ActionButton.svelte`, `web/src/parts/ActionDialog.svelte`, `web/src/parts/UpdateTools.svelte`, `web/src/views/Inspection.svelte`
 
 **Tests** `src/asked_checks.blood#previews`, `web/tests.test.ts`
 
@@ -22,4 +22,4 @@
 
 **Alternatives** Querying a common release feed would miss tool-specific platform and ownership checks. Comparing machines alone cannot detect an upgrade shared by every machine.
 
-**Consequences** Older agents display installed versions only and reject the new action. Older pages cannot send blind updates through a new hub. The tool selects the latest release during installation. A change after final verification can install a different version, which fails the post-install check.
+**Consequences** Older agents display installed versions only and reject the new action. Older pages cannot send blind updates through a new hub. External updaters select the latest release during installation. A change after final verification can install a different version, which fails the post-install check.
