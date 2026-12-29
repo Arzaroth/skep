@@ -19,7 +19,7 @@ export function historyOf(usage: Usage | null, row: { label: string; machine: st
     if (course.account !== label || course.window !== window || course.profile !== profile) continue;
     for (const { at, used } of course.points) readings.set(at, used);
   }
-  const flatUntil = new Map<number, number>();
+  const flatUntil = new Map<string, number>();
   for (const { value } of Object.values(usage.machines)) {
     if (!Array.isArray(value?.trails)) continue;
     for (const trail of value.trails) {
@@ -28,7 +28,10 @@ export function historyOf(usage: Usage | null, row: { label: string; machine: st
       for (const point of trail.points) {
         if (!point || !Number.isSafeInteger(point.at) || point.at < 0 || point.at > usage.now || !Number.isFinite(point.used) || point.used < 0 || point.used > 1) continue;
         const { at, used } = point;
-        if (previous?.used === used) flatUntil.set(previous.at, Math.max(at, flatUntil.get(previous.at) ?? 0));
+        if (previous?.used === used) {
+          const key = `${previous.at}:${used}`;
+          flatUntil.set(key, Math.max(at, flatUntil.get(key) ?? 0));
+        }
         readings.set(at, used);
         previous = point;
       }
@@ -45,7 +48,7 @@ export function historyOf(usage: Usage | null, row: { label: string; machine: st
       until = 0;
     }
     points.push({ at, used });
-    until = Math.max(until, flatUntil.get(at) ?? 0);
+    until = Math.max(until, flatUntil.get(`${at}:${used}`) ?? 0);
   }
   return points;
 }
