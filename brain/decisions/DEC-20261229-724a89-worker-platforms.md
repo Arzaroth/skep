@@ -8,11 +8,11 @@
 
 **When** 2026-12-29
 
-**What** The hub stores a sharing rule by machine name. It intersects incoming project patterns with local permissions, or disables all new submissions and assignments. A session, confirmation header and matching prior rule are required. Report-only access is immutable here. New senders default to their OS and architecture, allow either to be overridden, and require a matching report and hub acknowledgement unless the user chooses `--platform any`. Workers verify constrained orders themselves.
+**What** The hub stores a sharing rule by machine name and holds the same state lock for rule changes and job admission. It intersects incoming project patterns with local permissions, or disables all new submissions and assignments. A session, confirmation header and matching prior rule are required. Report-only access is immutable here. New senders default to their OS and architecture, allow either to be overridden, and require a matching report and hub acknowledgement unless the user chooses `--platform any`. Workers verify constrained orders themselves.
 
 **Why** A dashboard owner needs to exclude an offline machine without granting remote execution or changing unrelated permissions. Native builds can produce unusable binaries on another platform even when every resource fits.
 
-**Where** `src/hub.blood#dispatch`, `src/hub.blood#change_sharing`, `src/hub_jobs.blood#suits`, `src/orders.blood#check_platform`, `src/cli.blood#Run`, `src/act.blood#run`, `src/remote.blood#send`, `src/report.blood#report`, `src/worker.blood#carry_out`, `web/src/lib/types.ts`, `web/src/lib/fleet.ts#platformName`, `web/src/parts/Workers.svelte`, `web/src/parts/SharingSettings.svelte`, `web/src/views/Machine.svelte`, `brain/impact.json`, `skills/skep/SKILL.md`
+**Where** `src/store.blood#lock`, `src/hub.blood#dispatch`, `src/hub.blood#change_sharing`, `src/hub_jobs.blood#suits`, `src/orders.blood#check_platform`, `src/cli.blood#Run`, `src/act.blood#run`, `src/remote.blood#send`, `src/report.blood#report`, `src/worker.blood#carry_out`, `web/src/lib/types.ts`, `web/src/lib/fleet.ts#platformName`, `web/src/parts/Workers.svelte`, `web/src/parts/SharingSettings.svelte`, `web/src/views/Machine.svelte`, `brain/impact.json`, `skills/skep/SKILL.md`
 
 **Tests** `src/cli_checks.blood`, `src/hub_jobs_checks.blood#sharing_rules`, `src/remote_checks.blood`, `.repo/remote-job`, `web/tests.test.ts`
 

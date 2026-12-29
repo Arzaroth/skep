@@ -25,7 +25,9 @@ the `.blood` files in `src/`, and runs on Linux and [on a Mac](../features/mac.m
 
 For [remote jobs](../features/remote.md#which-machine), the sender chooses a
 platform. The hub filters workers by platform and sharing rules. Each worker
-checks its own platform and project permissions before execution.
+checks its own platform and project permissions before execution. The hub holds
+its state lock from reading sharing rules through job registration, so a change
+can take effect before or after admission.
 
 The hub can [keep a detached job](../features/remote.md#disconnecting-on-purpose) while the sender is offline.
 

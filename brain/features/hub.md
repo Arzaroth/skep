@@ -222,7 +222,8 @@ incoming jobs, or disable new jobs in both directions. The hub stores the rule
 by machine name in `sharing.json` in its state folder. The dashboard can change
 this rule while the agent is unavailable, even without remote actions enabled.
 It cannot grant local permissions or change a report-only token. Pause and
-resume are separate actions on the worker. Existing jobs can finish.
+resume are separate actions on the worker. Existing jobs can finish. Changes in
+worker availability leave the editor open with unsaved edits intact.
 
 ## What needs attention
 

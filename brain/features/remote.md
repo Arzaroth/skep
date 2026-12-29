@@ -29,7 +29,8 @@ Under **Jobs → Workers → Settings**, limit incoming projects on the hub or c
 origin, ignoring case. A trailing `*` matches a prefix. Both the hub list and the
 machine’s current list must match. **Disable job sharing** blocks new submissions
 from the machine and excludes it from all new assignments. The hub keeps the
-previous list for when sharing resumes. These controls need a dashboard session
+previous list for when sharing resumes. Job admission checks the requested
+project against each list separately. These controls need a dashboard session
 and work offline. Report-only machines cannot exchange jobs.
 
 The Workers section pauses or resumes a worker without changing its project
