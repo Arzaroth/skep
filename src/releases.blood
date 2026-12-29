@@ -36,10 +36,15 @@ fn read(tool: str, current: str, text: str) -> Option<Status> {
     .Some(Status { current: current.clone(), latest: .Some(words[1].clone()), available: true })
 }
 
-pub fn check(tool: str, path: str, current: str, now: u64) -> Check needs { std.sys.Process } {
+pub fn fresh(at: u64, now: u64) -> bool { at > 0 && at <= now && now - at < FRESH }
+
+pub fn check(tool: str, path: str, current: str) -> Check needs { std.sys.Process, std.sys.Clock } {
+    let now = skep.settings.now()
     let result = Check { current: current.clone(), checked_at: now, status: "failed" }
     let args: std.Vec<str> = if tool == "TailGauge" { ["--check-update", "--force"] } else { ["--check-update"] }
     let answer = skep.tools.ask(path, args, 6000000000) catch { _ => return result }
+    let now = skep.settings.now()
+    result.checked_at = now
     result.status = "unsupported"
     let .Some(text) = answer else { return result }
     let .Some(status) = read(tool, current, text.trim()) else { return result }
@@ -50,7 +55,7 @@ pub fn check(tool: str, path: str, current: str, now: u64) -> Check needs { std.
     }
     if status.checked_ms is .Some(ms) {
         let at = ms / 1000
-        if at > now + 6 || std.u64.saturating_sub(now, at) >= FRESH { result.status = "stale"; return result }
+        if !fresh(at, now) { result.status = "stale"; return result }
         result.checked_at = std.num.min(now, at)
     }
     result.latest = latest.clone()

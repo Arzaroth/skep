@@ -82,13 +82,19 @@ function newer(latest: string, current: string) {
   return false;
 }
 
+const RELEASE_TTL = 15 * 60;
+
+export function freshRelease(at: unknown, now: number) {
+  return validTime(at) && at <= now && now - at < RELEASE_TTL;
+}
+
 export function preview(value: Inspection | null | undefined, tool: string, now: number) {
   const current = value?.tools?.[tool];
   const check = value?.releases?.[tool];
   const blocked = (label: string) => ({ label, available: "", url: "" });
   if (typeof current !== "string" || !numeric.test(current)) return blocked("");
   if (!tools.includes(tool) || !check || (value?.reported_at ?? 0) !== 0) return blocked("Not checked");
-  if (check.current !== current || !validTime(check.checked_at) || check.checked_at > now || now - check.checked_at >= 900) return blocked("Stale check");
+  if (check.current !== current || !freshRelease(check.checked_at, now)) return blocked("Stale check");
   switch (check.status) {
     case "failed": return blocked("Check failed");
     case "unsupported": return blocked("Unsupported");

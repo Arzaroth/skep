@@ -85,7 +85,7 @@ fn answer(sources: skep.Sources, link: skep.agent.Link, question: Question) need
 pub fn reply(sources: skep.Sources, question: Question) -> Reply needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, skep.enter.LibcThreads, skep.sql.Sqlite } {
     try {
         if question.action is .Some(action) {
-            skep.actions.apply(sources, action)?
+            skep.actions.perform(sources, action)?
             return Reply { value: std.json.Value.Bool { value: true } }
         }
         if question.inspect is .Some(what) { return Reply { value: skep.inspect.inspect(sources, what, question.refresh)? } }

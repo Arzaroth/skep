@@ -1,7 +1,7 @@
 import { Asking, type Replies } from "./asking.svelte.ts";
 import { currentReport, places } from "./fleet.ts";
 import { hub } from "./hub.svelte.ts";
-import { canFastForward, tools, preview, type Checkout, type Inspection } from "./inspect.ts";
+import { canFastForward, tools, preview, freshRelease, type Checkout, type Inspection } from "./inspect.ts";
 import type { CleanupTarget, Difference, Machine, Place, Reserved } from "./types.ts";
 
 type Part = Difference["parts"][number];
@@ -11,7 +11,7 @@ type Action =
   | { kind: "cancel" | "stop"; pid: number; started: string; program: string }
   | { kind: "load" | "unload"; model: string }
   | { kind: "clean"; what: string; targets: CleanupTarget[]; choice?: string; place?: Place }
-  | { kind: "update"; tool: string; version: string; stamp?: string; available?: string }
+  | { kind: "update"; tool: string; version: string; stamp?: string; available?: string; checked_at?: number }
   | { kind: "sync"; setting: { baseline: string; agent: string; item: string; part: Part } };
 
 export type Request = Action & { machine: string };
@@ -159,10 +159,15 @@ async function execute(task: Operation, payload: object) {
       task.problem = "Machine unavailable. Remaining updates were skipped.";
       break;
     }
+    let action = index === 0 ? payload : target;
+    if (target.kind === "update" && target.tool !== "Dotfiles") {
+      if (!target.available || !freshRelease(target.checked_at, hub.now)) {
+        task.problem = "The release check expired. Read Versions again.";
+        break;
+      }
+      action = { ...target, kind: "upgrade" };
+    }
     task.attempted++;
-    const action = target.kind === "update" && target.tool !== "Dotfiles"
-      ? { ...target, kind: "upgrade" }
-      : index === 0 ? payload : target;
     await task.request.send(action, 500, true);
     if (!actions.tasks.includes(task)) return;
     const reply = task.request.replies?.[machine];
@@ -189,7 +194,7 @@ export function updateTargets(machine: string, value: Inspection | null | undefi
     const version = value?.tools?.[tool];
     const { available, label } = preview(value, tool, hub.now);
     if (!version || !available || label) return [];
-    const target: Update = { machine, kind: "update", tool, version, available };
+    const target: Update = { machine, kind: "update", tool, version, available, checked_at: value?.releases?.[tool]?.checked_at };
     return current(target) || confirmedUpdate(target) ? [] : [target];
   });
 }

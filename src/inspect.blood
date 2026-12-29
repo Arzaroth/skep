@@ -106,18 +106,34 @@ fn program(sources: skep.Sources, tool: str) -> Option<str> {
     }
 }
 
-pub fn update(sources: skep.Sources, tool: str, expected: str, target: str) needs { std.sys.Process, std.sys.Clock } fails { skep.run.Refused } {
+fn confirmed(sources: skep.Sources, tool: str, expected: str, target: str, at: u64) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    if !skep.releases.fresh(at, skep.settings.now()) { return false }
+    let folder = sources.state_folder() catch { _ => return false }
+    let saved = skep.store.read(folder, "releases", std.Map.new<str, skep.releases.Check>()) catch { _ => return false }
+    let .Some(offer) = saved.lookup(tool) else { return false }
+    offer.status == "available" && offer.checked_at == at && offer.current == expected && offer.latest == target
+}
+
+pub fn update(sources: skep.Sources, tool: str, expected: str, target: str, at: u64) needs { std.sys.Process, std.sys.Clock, std.sys.Fs, skep.enter.LibcThreads } fails { skep.run.Refused } {
     let .Some(path) = program(sources, tool) else { fail skep.run.Refused { why: "unknown tool" } }
     if tool == "skep" && !path.starts_with("/") { fail skep.run.Refused { why: "cannot find the installed skep" } }
     if !skep.releases.valid(expected) || version(path) != expected {
         fail skep.run.Refused { why: "the installed version changed or cannot be read, read Versions again" }
     }
-    let release = skep.releases.check(tool, path, expected, skep.settings.now())
-    if release.status != "available" || release.latest != target || version(path) != expected {
+    if !confirmed(sources, tool, expected, target, at) { fail skep.run.Refused { why: "the preview expired or changed, read Versions again" } }
+    let release = skep.releases.check(tool, path, expected)
+    if release.status != "available" || release.latest != target || version(path) != expected ||
+        !confirmed(sources, tool, expected, target, at) || !skep.releases.fresh(release.checked_at, skep.settings.now()) {
         fail skep.run.Refused { why: "cannot confirm the requested upgrade, read Versions again" }
     }
-    let result = skep.tools.ask(path, ["--update"], 150000000000) catch { _ => fail skep.run.Refused { why: "the updater did not finish successfully, check Versions again" } }
-    if result is .None || version(path) != target { fail skep.run.Refused { why: "cannot verify the installed release, read Versions again" } }
+    let failed = skep.run.Refused { why: "the updater did not finish successfully, check Versions again" }
+    if tool == "skep" {
+        skep.update.update(sources, release.latest, "110") catch { _ => fail failed }
+    } else {
+        let result = skep.tools.ask(path, ["--update"], 150000000000) catch { _ => fail failed }
+        if result is .None { fail failed }
+    }
+    if version(path) != target { fail skep.run.Refused { why: "cannot verify the installed release, read Versions again" } }
 }
 
 pub fn maintenance(sources: skep.Sources) -> Maintenance needs { std.sys.Process } {
@@ -163,6 +179,7 @@ pub fn versions(sources: skep.Sources, refresh: bool) -> Maintenance needs { std
     let folder = sources.state_folder() ?? ""
     let cached = if refresh || folder == "" { std.Map.new<str, skep.releases.Check>() }
         else { skep.store.read(folder, "releases", std.Map.new<str, skep.releases.Check>()) ?? std.Map.new<str, skep.releases.Check>() }
+    let fetched = std.Vec.new<str>()
     for tool in found.tools.keys() {
         let .Some(current) = found.tools.lookup(tool) else { continue }
         if !skep.releases.valid(current) { continue }
@@ -172,17 +189,20 @@ pub fn versions(sources: skep.Sources, refresh: bool) -> Maintenance needs { std
         if cached.lookup(tool) is .Some(old) && skep.releases.reusable(old, current, now) {
             found.releases.insert(tool.clone(), old.clone())
         } else {
-            found.releases.insert(tool.clone(), skep.releases.check(tool, path, current, now))
+            found.releases.insert(tool.clone(), skep.releases.check(tool, path, current))
+            fetched.push(tool.clone())
         }
     }
-    if folder != "" {
-        skep.store.update<std.Map<str, skep.releases.Check>, ()>(folder, "releases", std.Map.new(), { mut saved =>
-            for name in found.releases.keys() {
+    if !fetched.is_empty() {
+        let saved_ok = folder != "" && (skep.store.update<std.Map<str, skep.releases.Check>, bool>(folder, "releases", std.Map.new(), { mut saved =>
+            for name in fetched {
                 let .Some(check) = found.releases.lookup(name) else { continue }
                 if saved.lookup(name) is .Some(old) && old.checked_at > check.checked_at && old.checked_at <= skep.settings.now() { continue }
                 saved.insert(name.clone(), check.clone())
             }
-        }) ?? ()
+            true
+        }) ?? false)
+        if !saved_ok { found.releases = std.Map.new() }
     }
     found
 }

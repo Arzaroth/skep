@@ -964,9 +964,9 @@ test("a pending tool update is tied to the exact version and blocks another upda
   hub.now = 100;
   hub.lost = null;
   hub.state = { now: 100, attention: [], machines: [machine("moor", { controls: true }, 99)] };
-  const target = { machine: "moor", kind: "update" as const, tool: "TailGauge", version: "1.0" };
+  const target = { machine: "moor", kind: "update" as const, tool: "TailGauge", version: "1.0.0", available: "1.1.0", checked_at: 99 };
   const pending = submit(target);
-  assert.equal(pending?.subject, "TailGauge 1.0");
+  assert.equal(pending?.subject, "TailGauge 1.0.0 → 1.1.0");
   assert.equal(current(target), pending);
   assert.equal(current({ ...target, version: "2.0" }), undefined);
   assert.equal(submit({ ...target, tool: "Veil" }), undefined);
@@ -1111,6 +1111,31 @@ test("dotfiles plans bind clean checkouts to their machine, branch, upstream and
   assert.deepEqual(actions.updates, []);
   assert.equal(actions.tasks.find((t) => t.target.machine === "forge")?.problem, "Diverged");
   assert.equal(dotfilesTargets("moor", { ...clean, branch: "next" }).length, 1);
+  forgetActions();
+  hub.state = null;
+});
+
+test("a second upgrade cannot leave the queue after its preview expires", async () => {
+  const { hub, next } = await open();
+  const { running, updateTargets, updateMany, forgetActions } = await import("./src/lib/actions.svelte.ts");
+  hub.now = 999;
+  hub.lost = null;
+  hub.state = { now: hub.now, attention: [], machines: [machine("moor", { controls: true }, 995)] };
+  const offer = { current: "1.0.0", latest: "1.1.0", status: "available", checked_at: 100 };
+  const stock = { tools: { skep: offer.current, Kiln: offer.current }, releases: { skep: offer, Kiln: offer } };
+  const steps = updateTargets("moor", stock);
+  assert.equal(steps.length, 2);
+  assert.equal(steps[1]!.checked_at, 100);
+  assert.ok(updateMany([steps]));
+  const task = running("moor")!;
+  next("/api/action")(200, { id: "step" });
+  await settled();
+  hub.now = 1000;
+  next("/api/ask?id=step")(200, { machines: { moor: { value: true } } });
+  await settled();
+  assert.match(task.problem, /expired/);
+  assert.equal(task.attempted, 1);
+  assert.throws(() => next("/api/action"));
   forgetActions();
   hub.state = null;
 });

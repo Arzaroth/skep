@@ -15,6 +15,7 @@ pub struct Action {
     tool: str = "",
     version: str = "",
     available: str = "",
+    checked_at: u64 = 0,
     setting: Option<skep.setups.Change> = .None,
     path: str = "",
     stamp: str = "",
@@ -22,9 +23,20 @@ pub struct Action {
 
 fn refused(why: str) -> skep.run.Refused { skep.run.Refused { why: why.clone() } }
 
-pub fn apply(sources: skep.Sources, action: Action) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { skep.run.Refused, skep.store.BadFile } {
+pub fn perform(sources: skep.Sources, action: Action) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.enter.LibcThreads } fails { skep.run.Refused, skep.store.BadFile } {
+    if action.kind != "upgrade" { return apply(sources, action)? }
+    let _ = allowed(sources)?
+    skep.inspect.update(sources, action.tool, action.version, action.available, action.checked_at)?
+}
+
+fn allowed(sources: skep.Sources) -> skep.settings.Settings needs { std.sys.Fs } fails { skep.run.Refused, skep.store.BadFile } {
     let settings = skep.settings.settings(sources)?
     if !settings.allow_actions { fail refused("the owner has not enabled actions on this machine") }
+    settings
+}
+
+pub fn apply(sources: skep.Sources, action: Action) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { skep.run.Refused, skep.store.BadFile } {
+    let settings = allowed(sources)?
     match action.kind {
         "reserve" | "release" => reserve(sources, action)?,
         "pause" | "resume" => {
@@ -33,7 +45,6 @@ pub fn apply(sources: skep.Sources, action: Action) needs { std.sys.Fs, std.sys.
         },
         "update" => if action.tool == "Dotfiles" { skep.dotfiles.update(sources, action.version, action.stamp)? }
             else { fail refused("read Versions again to confirm an upgrade") },
-        "upgrade" => skep.inspect.update(sources, action.tool, action.version, action.available)?,
         "clean" => skep.storage.clean(sources, settings, action.path, action.stamp)?,
         "cancel" | "stop" => stop(sources, action)?,
         "sync" => {
