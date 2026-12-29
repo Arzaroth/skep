@@ -168,6 +168,19 @@ pub fn inspections_keep_settings_private(tmp: std.r#test.TempDir) needs { std.sy
     let answer = std.json.encode(skep.asked.reply(sources, router))
     for part in ["\"installed\":true", "\"enabled\":true", "\"lan\":true", "\"port\":4321", "\"service\":\"ok\""] { assert answer.contains(part) }
     assert !answer.contains("private")
+    for (detail, remedy, expected) in [
+        ("runs remuda 0.55.0, and this is 0.58.0", "`systemctl --user restart remuda-serve.service`", "restart"),
+        ("not running, so private does nothing", "`systemctl --user enable --now remuda-serve.service`", "enable"),
+        ("running, but not as private", "`systemctl --user unmask remuda-serve.service`", "unmask"),
+        ("not running; nothing set up needs it", "", "unused"),
+        ("runs remuda private, and this is 0.58.0", "`remuda --update` private", "path"),
+        ("<img src=private>", "touch private", "\"remedy\":\"\""),
+    ] {
+        script(tmp, "bin/remuda", "case $$1 in list) echo '{\"store\":\"${tmp.path()}\"}' ;; doctor) echo '[{\"id\":\"other\",\"level\":\"bad\",\"detail\":\"private\"},{\"id\":\"serve\",\"level\":\"warn\",\"detail\":\"${detail}\",\"fix\":\"${remedy}\"}]' ;; --version) echo 1.2.3 ;; esac")?
+        let warning = std.json.encode(skep.asked.reply(sources, router))
+        assert warning.contains(expected) && !warning.contains("private") && !warning.contains("systemctl")
+        if expected == "restart" { assert warning.contains("0.55.0") && warning.contains("0.58.0") }
+    }
     write(tmp, ".proxy.json", "{")?
     assert std.json.encode(skep.asked.reply(sources, router)).contains("cannot read proxy settings")
     script(tmp, "bin/dpkg-query", "printf 'installed z 2\\n\\nconfig-files old 1\\ninstalled a 3\\n'")?
