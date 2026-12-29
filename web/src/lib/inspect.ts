@@ -27,6 +27,7 @@ export interface Inspection {
   releases?: Record<string, ReleaseCheck>;
   installed?: boolean;
   service?: string | null;
+  diagnosis?: { cause: string; remedy: string; running?: string; installed?: string };
   proxy?: { enabled: boolean; port: number | null; lan: boolean } | null;
   tools?: Record<string, string>;
   manager?: string;
@@ -49,6 +50,29 @@ interface ReleaseCheck {
 }
 
 const numeric = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
+
+export function serviceDetails(value: Inspection) {
+  const detail = value.diagnosis;
+  const level = ["warn", "info", "bad"].find((name) => name === value.service) ?? "unknown";
+  let cause = level === "unknown" ? "The Remuda service check did not return a result." : "This agent reported no further service details.";
+  switch (detail?.cause) {
+    case "versions":
+      if (typeof detail.running === "string" && numeric.test(detail.running) && typeof detail.installed === "string" && numeric.test(detail.installed))
+        cause = `Running Remuda ${detail.running}. Installed version ${detail.installed}.`;
+      break;
+    case "unused": cause = "The service is stopped. Nothing configured needs it."; break;
+    case "stopped": cause = "The service is stopped. Features that depend on it are unavailable."; break;
+    case "terminal": cause = "Remuda is running outside its service and will stop at logout or when its terminal closes."; break;
+  }
+  let remedy = "Check Remuda doctor on this machine for details.";
+  switch (detail?.remedy) {
+    case "restart": remedy = "Restart the Remuda service to load the installed version."; break;
+    case "path": remedy = "Check which Remuda comes first on PATH and update the older installation."; break;
+    case "unmask": remedy = "Unmask the Remuda service before starting it."; break;
+    case "enable": remedy = "Enable and start the Remuda service."; break;
+  }
+  return { level, cause, remedy: detail?.cause === "unused" ? "" : remedy };
+}
 
 function newer(latest: string, current: string) {
   const installed = current.split(".").map(Number);

@@ -5,7 +5,7 @@
   import { Asking, type Replies } from "../lib/asking.svelte.ts";
   import { count, stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
-  import { canFastForward, hasInventory, position, proxyPage, tools, preview, validTime, type Inspection } from "../lib/inspect.ts";
+  import { canFastForward, hasInventory, position, proxyPage, tools, preview, serviceDetails, validTime, type Inspection } from "../lib/inspect.ts";
   import type { Machine } from "../lib/types.ts";
   import Ago from "../parts/Ago.svelte";
   import Head from "../parts/Head.svelte";
@@ -121,7 +121,16 @@
               {#if !value || (router && !value.installed) || (files && !value.checkout)}
                 <td colspan={router ? 4 : files ? 6 : tools.length + 1} class="wide none">{error || (files ? "No checkout reported" : "Remuda is not installed")}</td>
               {:else if router}
-                <td data-label="Remuda service"><span class="dot {value.service === 'ok' ? 'good' : 'absent'}">{value.service === "ok" ? "up" : (value.service ?? "unknown")}</span></td>
+                <td data-label="Remuda service">
+                  {#if value.service === "ok"}<span class="dot good">up</span>
+                  {:else}
+                    {const info = $derived(serviceDetails(value))}
+                    <Details label={info.level} tone="dot {info.level}" description="Remuda service on {name} · {info.level}">
+                      <b>{info.cause}</b>
+                      {#if info.remedy}<span>{info.remedy}</span>{/if}
+                    </Details>
+                  {/if}
+                </td>
                 <td data-label="Proxy">{value.proxy?.enabled ? "Enabled" : "Off"}</td>
                 <td data-label="Port">{value.proxy?.port ?? "Default"}</td>
                 <td data-label="Access">{value.proxy?.lan ? "LAN" : "Local only"}</td>

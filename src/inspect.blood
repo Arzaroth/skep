@@ -7,10 +7,13 @@ struct Store { store: str }
 struct Proxy { enabled: bool = false, lan: bool = false, port: Option<u16> = .None }
 
 @derive(std.Json)
-struct Vital { id: str, level: str }
+struct Vital { id: str, level: str, detail: str = "", fix: Option<str> = .None }
 
 @derive(std.Json)
-struct Router { installed: bool, proxy: Option<Proxy> = .None, service: Option<str> = .None }
+struct Diagnosis { cause: str = "", remedy: str = "", running: str = "", installed: str = "" }
+
+@derive(std.Json)
+struct Router { installed: bool, proxy: Option<Proxy> = .None, service: Option<str> = .None, diagnosis: Diagnosis = Diagnosis {} }
 
 @derive(std.Json)
 pub struct Maintenance {
@@ -23,11 +26,43 @@ pub struct Maintenance {
     error: Option<str> = .None,
 }
 
-fn service(sources: skep.Sources) -> Option<str> needs { std.sys.Process } {
-    let .Some(text) = skep.tools.ask(sources.remuda, ["doctor", "--json"]) ?? .None else { return .None }
-    let checks = std.json.decode<std.Vec<Vital>>(text) catch { _ => return .None }
-    for check in checks { if check.id == "serve" { return .Some(check.level.clone()) } }
-    .None
+fn diagnosis(check: Vital) -> Diagnosis {
+    let result = Diagnosis {}
+    let words = std.text.split_whitespace(check.detail)
+    if words.len() == 7 && words[2].ends_with(",") {
+        let version = words[2][0..words[2].len - 1]
+        if check.detail == "runs remuda ${version}, and this is ${words[6]}" && skep.releases.valid(version) && skep.releases.valid(words[6]) {
+            result.cause = "versions"
+            result.running = version.clone()
+            result.installed = words[6].clone()
+        }
+    }
+    if check.detail == "not running; nothing set up needs it" { result.cause = "unused" }
+    if check.detail.starts_with("not running, so ") { result.cause = "stopped" }
+    if check.detail.starts_with("running, but not as ") { result.cause = "terminal" }
+    let fix = check.fix ?? ""
+    result.remedy = if fix.starts_with("`systemctl --user restart ") || fix.starts_with("`launchctl kickstart -k ") { "restart" }
+        else if fix.starts_with("`remuda --update`") { "path" }
+        else if fix.starts_with("`systemctl --user unmask ") || fix.starts_with("`launchctl enable ") { "unmask" }
+        else if fix.starts_with("`systemctl --user enable ") || fix.starts_with("`launchctl ") || fix.starts_with("`remuda serve`") { "enable" }
+        else { "" }
+    result
+}
+
+fn service(sources: skep.Sources, mut router: Router) needs { std.sys.Process } {
+    let .Some(text) = skep.tools.ask(sources.remuda, ["doctor", "--json"]) ?? .None else { return () }
+    let checks = std.json.decode<std.Vec<Vital>>(text) catch { _ => return () }
+    for check in checks {
+        if check.id != "serve" { continue }
+        match check.level {
+            "ok" | "warn" | "info" | "bad" => {
+                router.service = .Some(check.level.clone())
+                if check.level != "ok" { router.diagnosis = diagnosis(check) }
+            },
+            _ => return (),
+        }
+        return ()
+    }
 }
 
 fn settings(folder: str) -> Proxy needs { std.sys.Fs } fails { skep.run.Refused } {
@@ -45,7 +80,9 @@ fn router(sources: skep.Sources) -> Router needs { std.sys.Fs, std.sys.Process }
     let bad = skep.run.Refused { why: "cannot locate the Remuda store" }
     let found = std.json.decode<Store>(text) catch { _ => fail bad }
     if !found.store.starts_with("/") { fail bad }
-    Router { installed: true, proxy: .Some(settings(found.store)?), service: service(sources) }
+    let result = Router { installed: true, proxy: .Some(settings(found.store)?) }
+    service(sources, mut result)
+    result
 }
 
 fn version(program: str) -> str needs { std.sys.Process } {
