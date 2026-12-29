@@ -16,19 +16,29 @@ fn unusable(error: std.sys.IoError) -> skep.run.Refused { skep.run.Refused { why
 pub fn send(sources: skep.Sources, folder: str, order: skep.orders.Order) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { skep.run.Refused } {
     let link = skep.agent.link(sources) catch { skep.agent.Unlinked { why } => fail refused(why) }
     for path in order.bring { let _ = skep.project.below(path)? }
+    let sending = prepare(sources, folder, link)?
+    defer std.sys.Fs.remove_tree(sending.spare) ?? ()
+    sending.send(order)?
+}
+
+fn prepare(sources: skep.Sources, folder: str, link: skep.agent.Link) -> Sending needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
     let state = sources.state_folder() catch { skep.store.BadFile.Unusable { path, why } => fail refused("${path}: ${why}") }
     let spare = "${state}/sending/${std.sys.Process.pid()}"
     std.sys.Fs.remove_tree(spare) ?? ()
     std.sys.Fs.make_dir_all(spare) catch { error => fail unusable(error) }
-    defer std.sys.Fs.remove_tree(spare) ?? ()
-    Sending { sources: sources.clone(), link, folder: folder.clone(), spare: spare.clone() }.send(order)?
+    Sending { sources: sources.clone(), link: link.clone(), folder: folder.clone(), spare: spare.clone() }
 }
 
-fn Sending.send(sending: Sending, order: skep.orders.Order) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { skep.run.Refused } {
+fn Sending.open(sending: Sending, order: skep.orders.Order) -> (skep.project.Work, Chosen) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
     let work = skep.project.snapshot(sending.sources, sending.folder, "${sending.spare}/index")?
     let order = skep.orders.Order { snapshot: work.snapshot.clone(), ..order.clone() }
     let answer = sending.call("/api/jobs", .Text { text: std.json.encode(order) })?
     let chosen = std.json.decode<Chosen>(std.text.from_utf8_lossy(answer.view_of())) catch { std.json.Bad { .. } => fail refused("${sending.link.url}: this is not the answer of a hub") }
+    (work, chosen)
+}
+
+fn Sending.send(sending: Sending, order: skep.orders.Order) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { skep.run.Refused } {
+    let (work, chosen) = sending.open(order)?
     let job = "/api/jobs/${chosen.id}"
     if order.platform is .Some(_) && !chosen.checked_platform {
         sending.stop(job)

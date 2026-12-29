@@ -191,23 +191,27 @@ fn detached(sources: skep.Sources, id: str, cancel: bool) -> Outcome needs { std
     .Reply { text: "", code }
 }
 
+fn remote_order(asked: Run, on: str, max_wait: Option<u64>) -> skep.orders.Order {
+    let here = skep.orders.here()
+    skep.orders.Order {
+        platform: if asked.platform is .Some(_) { .None } else { .Some(skep.orders.Platform { os: asked.os.clone() ?? here.os, arch: asked.arch.clone() ?? here.arch }) },
+        on: on.clone(),
+        command: asked.command.clone(),
+        bring: asked.bring.clone(),
+        detach: asked.detach,
+        ram: asked.ram.bytes,
+        vram: asked.vram.bytes,
+        disk: asked.disk.bytes,
+        cpus: asked.cpus,
+        alone: asked.alone,
+        max_wait,
+    }
+}
+
 fn run(asked: Run, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, skep.machine.Disks } fails { Failure } {
     let max_wait: Option<u64> = if asked.max_wait is .Some(time) { .Some(time.seconds) } else { .None }
     if asked.on is .Some(on) {
-        let here = skep.orders.here()
-        let order = skep.orders.Order {
-            platform: if asked.platform is .Some(_) { .None } else { .Some(skep.orders.Platform { os: asked.os.clone() ?? here.os, arch: asked.arch.clone() ?? here.arch }) },
-            on: on.clone(),
-            command: asked.command.clone(),
-            bring: asked.bring.clone(),
-            detach: asked.detach,
-            ram: asked.ram.bytes,
-            vram: asked.vram.bytes,
-            disk: asked.disk.bytes,
-            cpus: asked.cpus,
-            alone: asked.alone,
-            max_wait,
-        }
+        let order = remote_order(asked, on, max_wait)
         let code = skep.remote.send(sources, ".", order) catch { skep.run.Refused { why } => fail Failure { text: why, code: 125 } }
         return .Reply { text: "", code }
     }
