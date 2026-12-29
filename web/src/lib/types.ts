@@ -73,6 +73,7 @@ export interface Kiln {
 export interface Tools { TokenGauge?: Tool<TokenGauge>; Remuda?: Tool<Remuda>; Kiln?: Tool<Kiln> }
 
 export interface Report {
+  platform?: { os: string; arch: string } | null;
   controls?: boolean | null;
   cleanup?: boolean;
   paused?: boolean;
@@ -96,7 +97,8 @@ export interface Report {
   storage: Storage | null;
 }
 export interface Point { ram: number; processor: number; vram: number }
-export interface Machine { name: string; seen: number; report: Report | null; peak: Point | null }
+export interface Sharing { disabled: boolean; projects: string[] | null }
+export interface Machine { sharing?: Sharing | null; allowed?: string[]; name: string; seen: number; report: Report | null; peak: Point | null }
 export interface Alert { title: string; detail: string; since: number; is_urgent: boolean; machine: string | null }
 export interface State { now: number; machines: Machine[]; attention: Alert[] }
 export interface History { start: number; end: number; points: (Point | null)[] }

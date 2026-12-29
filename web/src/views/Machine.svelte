@@ -2,7 +2,7 @@
   import ActionButton from "../parts/ActionButton.svelte";
   import { enabled } from "../lib/actions.svelte.ts";
   import { size, span } from "../lib/comb.ts";
-  import { freeForJobs, stateOf } from "../lib/fleet.ts";
+  import { freeForJobs, platformName, stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
   import type { Machine } from "../lib/types.ts";
   import Ago from "../parts/Ago.svelte";
@@ -36,6 +36,7 @@
     {/if}
     {#snippet says()}
       <StateDot {state} />
+      <span>{platformName(report)}</span>
       {#if report && !report.error}<span><b>{size(freeForJobs(report, hub.now))}</b> of RAM free for jobs</span>{/if}
       <Reserved {machine} />
       {#if report}<span class="none">read <Ago at={machine.seen} /></span>{/if}

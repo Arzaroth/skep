@@ -2,11 +2,12 @@
   import ActionButton from "./ActionButton.svelte";
   import { enabled } from "../lib/actions.svelte.ts";
   import { size } from "../lib/comb.ts";
-  import { availability, currentReport, count, freeForJobs, type Availability } from "../lib/fleet.ts";
+  import { availability, platformName, currentReport, count, freeForJobs, type Availability } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
   import type { Machine } from "../lib/types.ts";
   import Ago from "./Ago.svelte";
   import Choice from "./Choice.svelte";
+  import SharingSettings from "./SharingSettings.svelte";
   import Name from "./Name.svelte";
   import Reserved from "./Reserved.svelte";
 
@@ -37,9 +38,12 @@
           {const report = $derived(machine.report)}
           {const takes = $derived(report?.takes)}
           <tr>
-            <td><Name name={machine.name} /></td>
+            <td>
+              <Name name={machine.name} />
+              <div class="none">{platformName(report)}</div>
+            </td>
             {#if !report || state === "unavailable"}
-              <td colspan="5" class="none">
+              <td colspan="4" class="none">
                 {#if !report}No report yet{:else if report.error}<span class="error">{report.error}</span>{:else if currentReport(machine, hub.now)}Requires AC power ({report.power?.source ?? "unknown"}){:else}Last report <Ago at={machine.seen} />{/if}
               </td>
             {:else}
@@ -57,13 +61,19 @@
                 <td colspan="2" class="none">Takes no remote jobs</td>
               {/if}
               <td class="number" data-label="RAM free for jobs"><b>{size(freeForJobs(report, hub.now))}</b></td>
-              <td>
-                {#if takes?.projects.length && enabled(machine.name)}
+            {/if}
+            <td>
+              {#if machine.sharing === null}
+                <span class="none">Report only</span>
+              {:else}
+                {#if machine.sharing?.disabled}<b>Sharing off</b>{/if}
+                {#if machine.sharing}<SharingSettings {machine} />{/if}
+                {#if takes?.projects.length && enabled(machine.name) && report}
                   <ActionButton label={report.paused ? "Resume" : "Pause"}
                     target={{ machine: machine.name, kind: report.paused ? "resume" : "pause" }} />
                 {/if}
-              </td>
-            {/if}
+              {/if}
+            </td>
           </tr>
         {/each}
       </tbody>

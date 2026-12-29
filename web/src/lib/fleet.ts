@@ -36,6 +36,12 @@ const sum = (values: number[]) => values.reduce((total, value) => total + value,
 export const freeForJobs = (report: Report, now: number): number =>
   parts(report, now).find(({ kind }) => kind === "free")?.bytes ?? 0;
 
+export function platformName(report: Report | null) {
+  const platform = report?.platform;
+  if (!platform) return "Platform unknown";
+  return [platform.os === "macos" ? "macOS" : platform.os === "linux" ? "Linux" : platform.os, platform.arch].join(" · ");
+}
+
 export type Availability = "ready" | "busy" | "reserved" | "unavailable" | "local" | "paused";
 
 export const currentReport = ({ report, seen }: Machine, now: number) =>
