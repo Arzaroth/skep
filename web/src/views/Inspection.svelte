@@ -38,7 +38,7 @@
     return { name, value: error ? null : value, updates, error, accounts: machine.report?.tools?.Remuda };
   }));
   const groups = $derived(rows.flatMap(({ updates }) => updates.length ? [updates] : []));
-  const read = $derived(rows.flatMap(({ value }) => value ? [value] : []));
+  const read = $derived(rows.flatMap(({ value }) => value && (!files || value.checkout) ? [value] : []));
   const commits = $derived(new Set(read.flatMap((one) => one.checkout ? [one.checkout.head] : [])));
   const installed = $derived(read.filter((one) => one.installed));
   const up = $derived(installed.filter((one) => one.service === "ok").length);

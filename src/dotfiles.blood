@@ -67,6 +67,6 @@ pub fn update(sources: skep.Sources, head: str, stamp: str) needs { std.sys.Fs, 
     if commit != git(sources, ["rev-parse", "--verify", "@{upstream}"], bad)? { fail refused(bad) }
     let latest = verify(sources, head, stamp)?
     if latest.behind == .Some(0) { return () }
-    let _ = git(sources, ["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", "--", commit.clone()], "cannot fast-forward ~/dotfiles", 15)?
-    if read(sources)?.head != commit { fail refused("cannot confirm the new commit in ~/dotfiles") }
+    let _ = git(sources, ["merge", "--ff-only", "--no-squash", "--no-autostash", "--no-overwrite-ignore", "--", commit.clone()], "cannot fast-forward ~/dotfiles", 15)?
+    let _ = verify(sources, commit, stamp)?
 }
