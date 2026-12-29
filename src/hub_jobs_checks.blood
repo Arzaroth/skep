@@ -23,6 +23,7 @@ pub fn a_job_goes_from_one_machine_to_another(tmp: std.r#test.TempDir) needs { s
         for what in ["POST /api/work", "GET /api/jobs/a/log"] { assert call(port, what, bearer(leaf)).status == "403" }
         assert call(port, "POST /api/jobs", bearer(me), "[").status == "400" && call(port, "POST /api/jobs", bearer(me), " ".repeat(262145)).status == "413"
         sharing_rules(port, tower, leaf, me)
+        placement_rules(port, tower, leaf, me)
         let id = new_job(port, me, false)
         let job = "/api/jobs/${id}"
         assert call(port, "GET /api/work", bearer(tower)).body == "null"
@@ -143,6 +144,20 @@ const FREE: str = "\"ram_free\":8589934592";
 const PROJECTS: str = "\"projects\":[\"*\"]";
 
 pub fn the_machine_with_the_most_room_is_chosen() {
+    let preferred = skep.hub.Placement { enabled: true, workers: ["small", "large"].to_vec() }
+    let ready = std.json.decode<skep.report.Report>(WORKER) ?? skep.report.Report {}
+    let seen = std.Map.new<str, skep.attention.Seen>()
+    seen.insert("large", skep.attention.Seen { at: 100, report: ready.clone() })
+    ready.ram_free = skep.Bytes.gib(8)
+    seen.insert("small", skep.attention.Seen { at: 100, report: ready.clone() })
+    let job = std.json.decode<skep.orders.Order>(ORDER) ?? skep.orders.Order {}
+    assert (skep.hub_jobs.choose(job, seen, 100, std.Map.new(), .Some(preferred.clone())) ?? "") == "small"
+    preferred.balance = true
+    assert (skep.hub_jobs.choose(job, seen, 100, std.Map.new(), .Some(preferred.clone())) ?? "") == "large"
+    preferred.workers = ["small"].to_vec()
+    assert (skep.hub_jobs.choose(job, seen, 160, std.Map.new(), .Some(preferred.clone())) ?? "") == ""
+    job.ram = skep.Bytes.gib(5)
+    assert (skep.hub_jobs.choose(job, seen, 100, std.Map.new(), .Some(preferred.clone())) ?? "") == ""
     let linux = r#","platform":{"os":"linux","arch":"x86_64"}"#
     let arm = r#","platform":{"os":"linux","arch":"aarch64"}"#
     let mac = r#","platform":{"os":"macos","arch":"aarch64"}"#
@@ -201,4 +216,61 @@ fn sharing_rules(port: u16, tower: str, leaf: str, me: str) needs { std.sys.Net 
     let id = new_job(port, me, false)
     assert call(port, path, owner, "{\"machine\":\"tower\",\"before\":${part},\"after\":${all}}").status == "200"
     assert call(port, "POST /api/jobs/${id}/stop", bearer(me)).status == "200"
+}
+
+fn placement_rules(port: u16, tower: str, leaf: str, me: str) needs { std.sys.Net } {
+    let path = "POST /api/placement"
+    let read = "GET /api/jobs/placement"
+    let send = "POST /api/jobs/automatic"
+    let session = logged_in(port)
+    let owner = "${session}X-Skep-Action: placement\r\n"
+    let policy = r#"{"enabled":true,"balance":false,"workers":["tower"],"projects":["example.com/me/app"],"tasks":["true"]}"#
+    let change = "{\"machine\":\"me\",\"before\":{},\"after\":${policy}}"
+    let platform = r#""platform":{"os":"linux","arch":"x86_64"},"#
+    let order = "{${platform}${ORDER[1..ORDER.len]}"
+    let worker = "{${platform}${WORKER[1..WORKER.len]}"
+    assert call(port, read, bearer(leaf)).status == "403"
+    assert call(port, read, bearer(me)).body == std.json.encode(skep.hub.Placement {})
+    assert call(port, send, bearer(me), order).status == "409"
+    assert call(port, path, bearer(me), change).status == "401"
+    assert call(port, path, session, change).status == "403"
+    assert call(port, path, owner, "bad").status == "400"
+    assert call(port, path, owner, change.replace("\"me\"", "\"leaf\"")).status == "403"
+    for other in ["me", "leaf", "unknown", "tower\",\"tower"] {
+        assert call(port, path, owner, change.replace("tower", other)).status == "400"
+    }
+    for (from, to) in [("/app", "/*"), ("[\"true\"]", "[]"), ("[\"true\"]", "[\"/bin/tool\"]")] {
+        assert call(port, path, owner, change.replace(from, to)).status == "400"
+    }
+    assert call(port, path, owner, change).status == "200"
+    assert call(port, path, owner, change).status == "409"
+    assert call(port, read, bearer(me)).body == policy
+    assert call(port, read, bearer(tower)).body != policy
+    assert call(port, "GET /api/state", session).body.contains(policy)
+    for extra in [r#""paused":true,"#, r#""jobs":[{"state":"running"}],"#, r#""reserved":{"until":9999999999},"#, r#""require_ac":true,"#] {
+        assert call(port, "POST /api/report", bearer(tower), "{${extra}${worker[1..worker.len]}").status == "200"
+        assert call(port, send, bearer(me), order).status == "409"
+    }
+    assert call(port, "POST /api/report", bearer(tower), worker).status == "200"
+    for wrong in [ORDER, order.replace("/app", "/else"), order.replace("true", "other"), order.replace("1024", "1024,\"vram\":1"), order.replace("1024", "1024,\"cpus\":9")] {
+        assert call(port, send, bearer(me), wrong).status == "409"
+    }
+    let off = r#"{"machine":"tower","before":{"disabled":false,"projects":null},"after":{"disabled":true,"projects":null}}"#
+    let sharing = "${session}X-Skep-Action: sharing\r\n"
+    for name in ["tower", "me"] {
+        assert call(port, "POST /api/sharing", sharing, off.replace("tower", name)).status == "200"
+        assert call(port, send, bearer(me), order).status != "200"
+        if name == "me" { assert call(port, read, bearer(me)).body != policy }
+        let restore = off.replace("false", "swap").replace("true", "false").replace("swap", "true")
+        assert call(port, "POST /api/sharing", sharing, restore.replace("tower", name)).status == "200"
+    }
+    let opened = call(port, send, bearer(me), order)
+    assert opened.status == "200" && opened.body.contains("\"machine\":\"tower\"")
+    let id = std.text.split(opened.body, "\"")[3]
+    assert call(port, send, bearer(me), order).status == "409"
+    assert call(port, "POST /api/jobs/${id}/code", bearer(me), "CODE").status == "200"
+    assert call(port, "GET /api/work", bearer(tower)).body.contains(id)
+    assert call(port, "GET /api/work", bearer(tower)).body == "null"
+    assert call(port, "POST /api/jobs/${id}/stop", bearer(me)).status == "200"
+    assert call(port, "POST /api/report", bearer(tower), WORKER).status == "200"
 }

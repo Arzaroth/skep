@@ -31,7 +31,8 @@ expect() {
 
 mkdir -p "$work"/{worker/config/skep,app/sub}
 printf '[jobs]\nprojects = ["example.com/me/*"]\n' >"$work/worker/config/skep/config.toml"
-as hub hub password <<<"a password for a test"
+credential=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+as hub hub password <<<"$credential"
 as hub hub serve --listen "127.0.0.1:$port" >"$work/hub.log" 2>&1 &
 for _ in {1..50}; do curl -so /dev/null "$url" && break; sleep 0.1; done
 for name in worker sender; do
@@ -63,6 +64,20 @@ grep -q "other runs macos/aarch64.*needs linux/" "$work/err" || fail "the sender
 expect 0 as sender run --on other --ram 256M --platform any --detach -- true
 as sender cancel "$(<"$work/out")"
 as hub hub remove other
+
+if [[ "$hub" == "$skep" ]]; then
+  expect 0 as sender run --ram 256M -- pwd </dev/null
+  [[ $(<"$work/out") == "$work/app" ]] || fail "ordinary runs must default to local"
+  printf '{"password":"%s"}' "$credential" | curl -fsS -c "$work/session" -d @- "$url/api/login" >/dev/null
+  curl -fsS -b "$work/session" -H 'X-Skep-Action: placement' "$url/api/placement" \
+    -d '{"machine":"sender","before":{},"after":{"enabled":true,"workers":["worker"],"projects":["example.com/me/app"],"tasks":["pwd"]}}' >/dev/null
+  expect 0 as sender run --ram 256M -- pwd </dev/null
+  [[ $(<"$work/out") == /work/app ]] || fail "automatic placement did not reach the worker"
+  expect 0 as sender run --ram 256M --local -- pwd </dev/null
+  [[ $(<"$work/out") == "$work/app" ]] || fail "local override moved"
+  expect 0 as sender run --ram 256M -- pwd <kept
+  [[ $(<"$work/out") == "$work/app" ]] || fail "redirected input moved"
+fi
 
 expect 125 job --os macos --arch x86_64 -- true
 grep -q "worker runs linux/.*needs macos/" "$work/err" || fail "a worker with the wrong system was chosen"
