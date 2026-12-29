@@ -137,10 +137,10 @@ pub fn Jobs.answer(jobs: Jobs, machine: str, ask: skep.listen.Ask, mut c: skep.l
 @derive(std.Json)
 struct Opened { id: str, machine: str, known: Option<std.Vec<str>>, detach: bool, checked_platform: bool }
 
-pub fn Jobs.open(jobs: Jobs, machine: str, text: str, seen: std.Map<str, skep.attention.Seen>) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { skep.store.BadFile, skep.run.Refused } {
+pub fn Jobs.open(jobs: Jobs, machine: str, text: str, seen: std.Map<str, skep.attention.Seen>, rules: std.Map<str, skep.hub.Sharing>) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { skep.store.BadFile, skep.run.Refused } {
     let order = std.json.decode<skep.orders.Order>(text) catch { std.json.Bad { .. } => return skep.hub.refused(400, "this is not a job") }
     if order.detach && !order.bring.is_empty() { return skep.hub.refused(400, "cannot bring files back from a detached job") }
-    let on = choose(order, seen, skep.settings.now()) catch { skep.run.Refused { why } => return skep.hub.refused(409, why) }
+    let on = choose(order, seen, skep.settings.now(), rules) catch { skep.run.Refused { why } => return skep.hub.refused(409, why) }
     let known: Option<std.Vec<str>> = .None
     if seen.lookup(on) is .Some(one) { if one.report.takes is .Some(takes) { known = takes.known.lookup(order.snapshot.project) } }
     let id = skep.auth.random(16)?
@@ -347,7 +347,7 @@ fn Jobs.stop(jobs: Jobs, machine: str, id: str, detached: bool) -> skep.listen.A
 fn no(why: str) -> skep.run.Refused { skep.run.Refused { why: why.clone() } }
 
 /// The machine with the most room of those that can do this job.
-pub fn choose(order: skep.orders.Order, seen: std.Map<str, skep.attention.Seen>, now: u64) -> str fails { skep.run.Refused } {
+pub fn choose(order: skep.orders.Order, seen: std.Map<str, skep.attention.Seen>, now: u64, rules: std.Map<str, skep.hub.Sharing> = std.Map.new()) -> str fails { skep.run.Refused } {
     let names = seen.keys()
     names.sort()
     let best: Option<(str, bool, skep.Bytes)> = .None
@@ -355,6 +355,13 @@ pub fn choose(order: skep.orders.Order, seen: std.Map<str, skep.attention.Seen>,
     for name in names {
         if order.on != "any" && order.on != name { continue }
         let .Some(one) = seen.lookup(name) else { continue }
+        if rules.lookup(name) is .Some(rule) {
+            if rule.disabled { refused.push("${name} has job sharing disabled"); continue }
+            if rule.projects is .Some(filter) && !skep.project.accepts(filter, order.snapshot.project) {
+                refused.push("${name} does not take jobs of ${order.snapshot.project} on this hub")
+                continue
+            }
+        }
         let (fits, free) = suits(order, one, now) catch { skep.run.Refused { why } => { refused.push("${name} ${why}"); continue } }
         let is_better = if best is .Some((_, known_fits, known_free)) { if fits == known_fits { free >= known_free } else { fits } } else { true }
         if is_better { best = .Some((name.clone(), fits, free)) }
