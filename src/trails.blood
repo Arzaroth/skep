@@ -32,8 +32,9 @@ fn labels(row: std.json.Value, usage: std.json.Value) -> std.Map<str, str> {
     names
 }
 
-fn samples(trail: std.json.Value, now: u64, mut left: u64) -> std.Vec<skep.limits.Reading> {
+pub fn samples(trail: std.json.Value, now: u64, mut left: u64) -> std.Vec<skep.limits.Reading> {
     let points = std.Vec.new<skep.limits.Reading>()
+    let before: Option<skep.limits.Reading> = .None
     let start = std.u64.saturating_sub(now, DAYS * 86400)
     for pair in skep.attention.items(trail, "samples") {
         if left == 0 { break }
@@ -44,12 +45,16 @@ fn samples(trail: std.json.Value, now: u64, mut left: u64) -> std.Vec<skep.limit
         let at = ms / 1000
         if at > now || value < 0.0 || value > 100.0 { continue }
         let point = skep.limits.Reading { at, used: value / 100.0 }
-        if at < start && !points.is_empty() { points[0] = point } else {
-            points.push(point)
-            left -= 1
+        if at < start { before = .Some(point); continue }
+        if points.is_empty() && left > 1 {
+            if before is .Some(boundary) {
+                points.push(boundary.clone())
+                left -= 1
+            }
         }
+        points.push(point)
+        left -= 1
     }
-    if !points.is_empty() && points[points.len() - 1].at < start { return std.Vec.new() }
     points
 }
 
@@ -71,7 +76,16 @@ pub fn attach(folder: str, text: str, mut quotas: skep.readings.Tool, mut usage:
     let profiles = std.Map.new<str, str>()
     let trails = std.Vec.new<Trail>()
     let windows = std.Map.new<str, std.Map<str, str>>()
-    for row in skep.attention.items(rows, "rows") {
+    let listed = skep.attention.items(rows, "rows")
+    let seen = std.Set.new<str>()
+    let duplicates = std.Set.new<str>()
+    for row in listed {
+        let label = skep.attention.text(row, "label")
+        if !seen.insert(label.clone()) { let _ = duplicates.insert(label.clone()) }
+    }
+    for row in listed {
+        let label = skep.attention.text(row, "label")
+        if duplicates.contains(label) { continue }
         let provider = skep.attention.text(row, "id")
         let updated = skep.attention.text(row, "updated_iso")
         if provider == "" || updated == "" { continue }
@@ -84,7 +98,7 @@ pub fn attach(folder: str, text: str, mut quotas: skep.readings.Tool, mut usage:
             let digest = skep.attention.text(payload, "accountDigest")
             if digest == "" { continue }
             let profile = identify(provider, digest)
-            profiles.insert(skep.attention.text(row, "label"), profile.clone())
+            profiles.insert(label.clone(), profile.clone())
             windows.insert(profile.clone(), labels(row, current))
             break
         }
@@ -92,7 +106,9 @@ pub fn attach(folder: str, text: str, mut quotas: skep.readings.Tool, mut usage:
     if profiles.len() == 0 { return }
     add(mut quotas, "profiles", profiles)
     let history = document("${folder}/tokengauge-window-fleet.json")
-    if history.get_view("trails").is_none() { history = document("${folder}/tokengauge-window-history.json") }
+    if !(history.get_view("trails") is .Some(.List { .. })) {
+        history = document("${folder}/tokengauge-window-history.json")
+    }
     let left = MAX_POINTS
     for section in ["trails", "closed"] {
         for trail in skep.attention.items(history, section) {

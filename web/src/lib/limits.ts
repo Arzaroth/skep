@@ -1,6 +1,8 @@
 import type { Course, QuotaWindow, Usage } from "./types.ts";
 
-const SILENT_AFTER = 2 * 3600;
+const HOUR = 3600;
+const SILENT_AFTER = 2 * HOUR;
+const HISTORY_SPAN = 8 * 24 * HOUR;
 
 export function courseOf(courses: Course[], account: string, window: string, machine?: string): Course["points"] {
   const found = courses.filter((course) => course.account === account && course.window === window && (!machine || course.machine === machine));
@@ -17,26 +19,35 @@ export function historyOf(usage: Usage | null, row: { label: string; machine: st
     if (course.account !== label || course.window !== window || course.profile !== profile) continue;
     for (const { at, used } of course.points) readings.set(at, used);
   }
-  const fleet = new Map<number, number>();
+  const flatUntil = new Map<number, number>();
   for (const { value } of Object.values(usage.machines)) {
     if (!Array.isArray(value?.trails)) continue;
     for (const trail of value.trails) {
       if (trail?.profile !== profile || trail.window !== window || !Array.isArray(trail.points)) continue;
       let previous: Course["points"][number] | undefined;
       for (const point of trail.points) {
-        if (!point || !Number.isSafeInteger(point.at) || point.at > usage.now || !Number.isFinite(point.used) || point.used < 0 || point.used > 1) continue;
+        if (!point || !Number.isSafeInteger(point.at) || point.at < 0 || point.at > usage.now || !Number.isFinite(point.used) || point.used < 0 || point.used > 1) continue;
         const { at, used } = point;
-        if (previous?.used === used) {
-          const start = Math.max(previous.at, usage.now - 8 * 86400);
-          for (let t = start + 3600; t < at; t += 3600) if (!fleet.has(t)) fleet.set(t, used);
-        }
-        fleet.set(at, used);
+        if (previous?.used === used) flatUntil.set(previous.at, Math.max(at, flatUntil.get(previous.at) ?? 0));
+        readings.set(at, used);
         previous = point;
       }
     }
   }
-  for (const [at, used] of fleet) readings.set(at, used);
-  return Array.from(readings, ([at, used]) => ({ at, used })).sort((a, b) => a.at - b.at);
+  const points: Course["points"] = [];
+  let until = 0;
+  for (const [at, used] of Array.from(readings).sort(([a], [b]) => a - b)) {
+    const previous = points.at(-1);
+    if (previous?.used === used && at <= until) {
+      const start = Math.max(previous.at, usage.now - HISTORY_SPAN);
+      for (let t = start + HOUR; t < at; t += HOUR) points.push({ at: t, used });
+    } else {
+      until = 0;
+    }
+    points.push({ at, used });
+    until = Math.max(until, flatUntil.get(at) ?? 0);
+  }
+  return points;
 }
 
 export function sampled(points: Course["points"], start: number, end: number, count: number): (number | null)[] {
