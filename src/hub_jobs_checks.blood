@@ -60,7 +60,11 @@ pub fn a_job_goes_from_one_machine_to_another(tmp: std.r#test.TempDir) needs { s
         skep.auth.remove_machine(folder, "tower") ?? ()
         let replacement = skep.auth.add_machine(folder, "tower", false) ?? ""
         assert replacement != "" && call(port, "GET /api/jobs/placement", bearer(me)).body == std.json.encode(skep.hub.Placement {})
-        assert skep.auth.save_placement(folder, "me", 1, skep.hub.Placement {}, saved) ?? false
+        let owner = "${logged_in(port)}X-Skep-Action: placement\r\n"
+        let stale = "{\"machine\":\"me\",\"revision\":0,\"before\":{},\"after\":${policy}}"
+        assert call(port, "POST /api/placement", owner, stale).status == "409"
+        assert call(port, "GET /api/state", owner).body.contains("\"placement_revision\":1")
+        assert call(port, "POST /api/placement", owner, stale.replace("0,", "1,")).status == "200"
         skep.auth.remove_machine(folder, "me") ?? ()
         let sender = skep.auth.add_machine(folder, "me", false) ?? ""
         assert sender != "" && call(port, "GET /api/jobs/placement", bearer(sender)).body == std.json.encode(skep.hub.Placement {})
