@@ -27,7 +27,9 @@ For [remote jobs](../features/remote.md#which-machine), the sender chooses a
 platform. The hub filters workers by platform and sharing rules. Each worker
 checks its own platform and project permissions before execution. The hub holds
 its state lock from reading sharing rules through job registration, so a change
-can take effect before or after admission.
+can take effect before or after admission. The sender checks
+[automatic placement](../features/remote.md#automatic-placement) before
+sending job details. The hub checks the rule again under the same lock.
 
 The hub can [keep a detached job](../features/remote.md#disconnecting-on-purpose) while the sender is offline.
 

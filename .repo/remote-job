@@ -19,7 +19,7 @@ as() {
   shift
   local program=$skep
   [[ $who == hub ]] && program=$hub
-  PATH=/usr/bin:/bin XDG_STATE_HOME=$work/$who/state XDG_CONFIG_HOME=$work/$who/config "$program" "$@"
+  PATH=/usr/bin:/bin XDG_RUNTIME_DIR=$work/$who/run XDG_STATE_HOME=$work/$who/state XDG_CONFIG_HOME=$work/$who/config "$program" "$@"
 }
 job() { (cd "$work/app/sub" && as sender run --on any --ram 256M "$@"); }
 expect() {
@@ -29,9 +29,13 @@ expect() {
   [[ $code == "$wanted" ]] || fail "expected $wanted and got $code from: $*, $(cat "$work/err")"
 }
 
-mkdir -p "$work"/{worker/config/skep,app/sub}
+mkdir -p "$work"/{worker/config/skep,app/sub,worker/run,sender/run}
+for name in sender worker; do
+  ln -s "${XDG_RUNTIME_DIR:-/run/user/$UID}/systemd" "$work/$name/run/systemd"
+done
 printf '[jobs]\nprojects = ["example.com/me/*"]\n' >"$work/worker/config/skep/config.toml"
-as hub hub password <<<"a password for a test"
+credential=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+as hub hub password <<<"$credential"
 as hub hub serve --listen "127.0.0.1:$port" >"$work/hub.log" 2>&1 &
 for _ in {1..50}; do curl -so /dev/null "$url" && break; sleep 0.1; done
 for name in worker sender; do
@@ -63,6 +67,21 @@ grep -q "other runs macos/aarch64.*needs linux/" "$work/err" || fail "the sender
 expect 0 as sender run --on other --ram 256M --platform any --detach -- true
 as sender cancel "$(<"$work/out")"
 as hub hub remove other
+
+if [[ "$hub" == "$skep" ]]; then
+  expect 0 as sender run --ram 256M -- pwd </dev/null
+  [[ $(<"$work/out") == "$work/app" ]] || fail "ordinary runs must default to local"
+  printf '{"password":"%s"}' "$credential" | curl -fsS -c "$work/session" -d @- "$url/api/login" >/dev/null
+  revision=$(curl -fsS -b "$work/session" "$url/api/state" | python3 -c 'import json,sys; print(json.load(sys.stdin)["machines"][0]["placement_revision"])')
+  curl -fsS -b "$work/session" -H 'X-Skep-Action: placement' "$url/api/placement" \
+    -d '{"machine":"sender","revision":'"$revision"',"before":{},"after":{"enabled":true,"workers":["worker"],"projects":["example.com/me/app"],"tasks":["pwd"]}}' >/dev/null
+  expect 0 as sender run --ram 256M --local -- pwd </dev/null
+  [[ $(<"$work/out") == "$work/app" ]] || fail "local override moved"
+  expect 0 as sender run --ram 256M -- pwd <kept
+  [[ $(<"$work/out") == "$work/app" ]] || fail "redirected input moved"
+  expect 0 as sender run --ram 256M -- pwd </dev/null
+  [[ $(<"$work/out") == /work/app ]] || fail "automatic placement did not reach the worker"
+fi
 
 expect 125 job --os macos --arch x86_64 -- true
 grep -q "worker runs linux/.*needs macos/" "$work/err" || fail "a worker with the wrong system was chosen"
