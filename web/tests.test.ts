@@ -1205,3 +1205,12 @@ test("a compressed flat interval cannot overwrite or extend across a real readin
   const usage = { now: 9 * HOUR, limits, machines: { desk: { read_at: 4, error: null, value: { rows: [], trails: [trail] } } } };
   assert.deepEqual(historyOf(usage, row, trail.window), every([[1, .2], [3, .4], [9, .2]]));
 });
+
+test("flat coverage belongs to the confirmed percentage at a shared timestamp", async () => {
+  const { historyOf } = await import("./src/lib/limits.ts");
+  const row = { label: "Codex", machine: "desk", profile: "same" };
+  const trail = { profile: row.profile, window: "Weekly", points: every([[1, .2], [9, .2]]) };
+  const trails = [trail, { ...trail, points: every([[1, .4]]) }, { ...trail, points: every([[5, .4]]) }];
+  const usage = { now: 9 * HOUR, limits: [], machines: { desk: { read_at: 4, error: null, value: { rows: [], trails } } } };
+  assert.deepEqual(historyOf(usage, row, trail.window), every([[1, .4], [5, .4], [9, .2]]));
+});
