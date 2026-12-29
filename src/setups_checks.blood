@@ -91,6 +91,12 @@ fn installed_changes(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std
     write(tmp, "home/regular/.claude/skills/synced", "installed")?
     kept.machines.insert("regular", skep.drift.Read { at: 2, setup: skep.setups.read(real)? })
     assert std.json.encode(kept.compared()).contains("skills/synced")
+    let independent = set_up(tmp, "independent")?
+    write(tmp, "home/independent/.claude/skills/synced/.last-complete-round", "left over")?
+    write(tmp, "home/independent/.claude/skills/synced/SKILL.md", "installed")?
+    kept.machines.insert("independent", skep.drift.Read { at: 2, setup: skep.setups.read(independent)? })
+    let view = kept.compared()
+    assert std.json.encode(view.machines.lookup("independent")).contains("skills/synced")
 }
 
 pub fn two_machines_set_up_alike_do_not_differ(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.setups.Unreadable } {
