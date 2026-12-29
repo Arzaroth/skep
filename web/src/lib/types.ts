@@ -99,7 +99,8 @@ export interface Report {
 }
 export interface Point { ram: number; processor: number; vram: number }
 export interface Sharing { disabled: boolean; projects: string[] | null }
-export interface Machine { sharing?: Sharing | null; allowed?: string[]; name: string; seen: number; report: Report | null; peak: Point | null }
+export interface Placement { enabled: boolean; balance: boolean; workers: string[]; projects: string[]; tasks: string[] }
+export interface Machine { placement_revision?: number; placement?: Placement | null; sharing?: Sharing | null; allowed?: string[]; name: string; seen: number; report: Report | null; peak: Point | null }
 export interface Alert { title: string; detail: string; since: number; is_urgent: boolean; machine: string | null }
 export interface State { now: number; machines: Machine[]; attention: Alert[] }
 export interface History { start: number; end: number; points: (Point | null)[] }

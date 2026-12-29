@@ -195,6 +195,20 @@ test("sharing preserves filters when disabled and distinguishes all, none and se
   assert.equal(fleet.sharingRule(prior, false, "list", "  "), null);
 });
 
+test("placement needs explicit projects, exact tasks and a worker in the chosen order", () => {
+  const workers = ["small", "large"];
+  const before = { enabled: true, balance: true, workers, projects: ["host/app"], tasks: ["check"] };
+  assert.equal(fleet.placementRule(before, true, false, [], "host/app", "test"), null);
+  assert.equal(fleet.placementRule(before, true, false, workers, " ", "test"), null);
+  assert.equal(fleet.placementRule(before, true, false, workers, "host/app", ""), null);
+  assert.deepEqual(fleet.placementRule(before, true, false, workers, " host/app\nhost/app ", " tool   target\n tool target\n\ncheck"), {
+    enabled: true, balance: false, workers, projects: ["host/app"], tasks: ["tool target", "check"],
+  });
+  assert.deepEqual(fleet.placementRule(before, false, false, [], "bad origin", "/invalid"), {
+    enabled: false, balance: true, workers, projects: ["host/app"], tasks: ["check"],
+  });
+});
+
 test("platforms distinguish operating systems, architectures and older reports", () => {
   assert.equal(fleet.platformName(null), "Platform unknown");
   assert.equal(fleet.platformName(built({})), "Platform unknown");

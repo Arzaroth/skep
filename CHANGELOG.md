@@ -5,6 +5,10 @@
 - Keep quota graphs stable when the newest report switches machines. Combine
   TokenGauge fleet history with hub readings for the same verified account.
 
+- Choose workers for approved CPU tasks in Jobs → Workers → Placement. Rank them
+  or prefer the most free RAM. Ordinary runs stay local until enabled. Use
+  `--local` to skip automatic placement for one run.
+
 - Compare `~/dotfiles` commits and working trees in Tools → Dotfiles. Fetch and
   fast-forward one machine or all eligible machines after confirmation.
 

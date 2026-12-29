@@ -298,6 +298,14 @@ read = ["~/.cargo/bin", "~/.rustup"]  # tools the jobs may read
 network = true                        # off unless set
 ```
 
+For [automatic placement](brain/features/remote.md#automatic-placement), open
+**Jobs → Workers → Placement** on the sender. Select trusted workers in priority
+order or choose the most free RAM. List exact Git origins and noninteractive
+tasks that can run in the sandbox without returning files. Ordinary CPU runs
+that match can use a ready worker. GPU requests stay local. This starts off.
+Use `--local` to keep one run here. Explicit `--on` takes precedence. After
+upload begins, a failed remote job is never retried locally.
+
 On **Jobs → Workers → Settings**, choose all locally allowed projects, a narrower
 list of Git origins, or **None** to send jobs only. **Disable job sharing** blocks
 new jobs in both directions, including while the machine is offline. The hub

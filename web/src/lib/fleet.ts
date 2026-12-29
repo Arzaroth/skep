@@ -1,5 +1,5 @@
 import { parts } from "./comb.ts";
-import type { Disk, Job, Machine, Place, Report, Sharing } from "./types.ts";
+import type { Disk, Job, Machine, Place, Placement, Report, Sharing } from "./types.ts";
 
 export const LATE = 60;
 const WORKER_FRESH_SECONDS = 45;
@@ -51,6 +51,15 @@ export function sharingRule(before: Sharing, disabled: boolean, mode: "all" | "n
   if (mode === "none") return { disabled, projects: [] };
   const projects = [...new Set(list.split("\n").map(line => line.trim()).filter(Boolean))];
   return projects.length ? { disabled, projects } : null;
+}
+
+export function placementRule(before: Placement, enabled: boolean, balance: boolean, workers: string[], origins: string, tasks: string): Placement | null {
+  if (!enabled) return { ...before, enabled: false };
+  const lines = (text: string) => [...new Set(text.split("\n").map(line => line.trim().replace(/\s+/g, " ")).filter(Boolean))];
+  const projects = lines(origins);
+  const exact = lines(tasks);
+  if (!workers.length || !projects.length || !exact.length) return null;
+  return { enabled, balance, workers, projects, tasks: exact };
 }
 
 export type Availability = "ready" | "busy" | "reserved" | "unavailable" | "local" | "paused";

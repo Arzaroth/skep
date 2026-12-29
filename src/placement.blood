@@ -1,0 +1,65 @@
+namespace skep.hub
+
+@derive(std.Json, Eq)
+pub struct Placement {
+    enabled: bool = false,
+    balance: bool = false,
+    workers: std.Vec<str> = std.Vec.new(),
+    projects: std.Vec<str> = std.Vec.new(),
+    tasks: std.Vec<str> = std.Vec.new(),
+}
+
+pub fn plain_task(words: std.Vec<str>) -> bool {
+    if words.is_empty() || words[0].starts_with("-") { return false }
+    for word in words {
+        if word == "" || word == "-" || word == "." || word == ".." { return false }
+        for at in 0..word.len {
+            let byte = std.text.byte(word, at)
+            if !std.text.is_ascii_alnum(byte) && byte != '.' && byte != '-' && byte != '_' && byte != ':' { return false }
+        }
+    }
+    true
+}
+
+pub fn Placement.allows(rule: Placement, order: skep.orders.Order) -> bool {
+    rule.enabled && rule.projects.contains(order.snapshot.project) &&
+        plain_task(order.command) && rule.tasks.contains(std.text.join(order.command, " ")) &&
+        order.platform is .Some(_) && order.ram.count > 0 && order.vram.count == 0 &&
+        order.disk.count == 0 && !order.alone && !order.detach && order.bring.is_empty()
+}
+
+fn Hub.placement(hub: Hub, machine: str) -> Placement needs { std.sys.Fs } fails { skep.store.BadFile } {
+    skep.auth.placements(hub.folder)?.lookup(machine) ?? Placement {}
+}
+
+@derive(std.Json)
+struct ChangePlacement { machine: str, revision: u64, before: Placement, after: Placement }
+
+fn Hub.change_placement(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, skep.enter.LibcThreads } fails { skep.listen.Unread, skep.store.BadFile } {
+    if ask.header("x-skep-action") != .Some("placement") { return refused(403, "confirm the change from the page") }
+    let body = c.text(65536)?
+    let change = std.json.decode<ChangePlacement>(body) catch { std.json.Bad { .. } => return refused(400, "cannot read job placement settings") }
+    let machines = skep.auth.machines(hub.folder)?
+    let reporters = skep.auth.reporters(hub.folder)?
+    if !machines.contains(change.machine) || reporters.contains(change.machine) { return refused(403, "choose a trusted sender") }
+    let rule = change.after
+    if std.json.encode(rule).len > 16384 { return refused(400, "the placement settings are too long") }
+    if rule.enabled && (rule.projects.is_empty() || rule.tasks.is_empty() || rule.workers.is_empty()) {
+        return refused(400, "choose at least one project, task and worker")
+    }
+    for project in rule.projects {
+        if !skep.project.is_project(project) { return refused(400, "use exact Git origins like host/owner/repo") }
+    }
+    for task in rule.tasks {
+        if !plain_task(std.text.split(task, " ")) { return refused(400, "use plain task words without paths, quotes or shell syntax") }
+    }
+    let seen = std.Set.new<str>()
+    for name in rule.workers {
+        if name == change.machine || !machines.contains(name) || reporters.contains(name) || !seen.insert(name.clone()) {
+            return refused(400, "choose distinct trusted workers other than the sender")
+        }
+    }
+    let saved = skep.auth.save_placement(hub.folder, change.machine, change.revision, change.before, rule)?
+    if !saved { return refused(409, "job placement or machine registrations changed, reopen settings") }
+    json(200, Done {})
+}

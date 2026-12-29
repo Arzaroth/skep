@@ -45,3 +45,11 @@ test "a project must be one that can be sent" {
         skep.checks.a_project_must_be_one_that_can_be_sent(tmp)?
     }
 }
+
+test "automatic placement stops falling back at upload" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("skep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        skep.checks.automatic_placement_stops_falling_back_at_upload(tmp)?
+    }
+}
