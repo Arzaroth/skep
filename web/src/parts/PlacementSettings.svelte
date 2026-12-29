@@ -7,6 +7,7 @@
 
   let dialog: HTMLDialogElement;
   let sender = $state("");
+  let revision = $state<number>();
   let before = $state.raw<Placement>();
   let enabled = $state(false);
   let mode = $state<"order" | "balance">("order");
@@ -22,6 +23,7 @@
   export function open(machine: Machine) {
     if (pending || !machine.placement) return;
     sender = machine.name;
+    revision = machine.placement_revision;
     before = machine.placement;
     enabled = before.enabled;
     mode = before.balance ? "balance" : "order";
@@ -37,7 +39,7 @@
     pending = true;
     problem = "";
     try {
-      await ask("/api/placement", { machine: sender, before, after }, { "X-Skep-Action": "placement" });
+      await ask("/api/placement", { machine: sender, revision, before, after }, { "X-Skep-Action": "placement" });
       await hub.refresh();
       dialog.close();
     } catch (error) {

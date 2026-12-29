@@ -33,7 +33,7 @@ fn Hub.placement(hub: Hub, machine: str) -> Placement needs { std.sys.Fs } fails
 }
 
 @derive(std.Json)
-struct ChangePlacement { machine: str, before: Placement, after: Placement }
+struct ChangePlacement { machine: str, revision: u64, before: Placement, after: Placement }
 
 fn Hub.change_placement(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, skep.enter.LibcThreads } fails { skep.listen.Unread, skep.store.BadFile } {
     if ask.header("x-skep-action") != .Some("placement") { return refused(403, "confirm the change from the page") }
@@ -59,7 +59,7 @@ fn Hub.change_placement(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Conne
             return refused(400, "choose distinct trusted workers other than the sender")
         }
     }
-    let saved = skep.auth.save_placement(hub.folder, change.machine, change.before, rule)?
-    if !saved { return refused(409, "job placement changed, reopen settings") }
+    let saved = skep.auth.save_placement(hub.folder, change.machine, change.revision, change.before, rule)?
+    if !saved { return refused(409, "job placement or machine registrations changed, reopen settings") }
     json(200, Done {})
 }

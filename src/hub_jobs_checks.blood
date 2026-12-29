@@ -60,7 +60,7 @@ pub fn a_job_goes_from_one_machine_to_another(tmp: std.r#test.TempDir) needs { s
         skep.auth.remove_machine(folder, "tower") ?? ()
         let replacement = skep.auth.add_machine(folder, "tower", false) ?? ""
         assert replacement != "" && call(port, "GET /api/jobs/placement", bearer(me)).body == std.json.encode(skep.hub.Placement {})
-        assert skep.auth.save_placement(folder, "me", skep.hub.Placement {}, saved) ?? false
+        assert skep.auth.save_placement(folder, "me", 1, skep.hub.Placement {}, saved) ?? false
         skep.auth.remove_machine(folder, "me") ?? ()
         let sender = skep.auth.add_machine(folder, "me", false) ?? ""
         assert sender != "" && call(port, "GET /api/jobs/placement", bearer(sender)).body == std.json.encode(skep.hub.Placement {})
@@ -235,7 +235,7 @@ fn placement_rules(port: u16, tower: str, leaf: str, me: str) needs { std.sys.Ne
     let session = logged_in(port)
     let owner = "${session}X-Skep-Action: placement\r\n"
     let policy = r#"{"enabled":true,"balance":false,"workers":["tower"],"projects":["example.com/me/app"],"tasks":["true"]}"#
-    let change = "{\"machine\":\"me\",\"before\":{},\"after\":${policy}}"
+    let change = "{\"machine\":\"me\",\"revision\":0,\"before\":{},\"after\":${policy}}"
     let platform = r#""platform":{"os":"linux","arch":"x86_64"},"#
     let order = "{${platform}${ORDER[1..ORDER.len]}"
     let worker = "{${platform}${WORKER[1..WORKER.len]}"

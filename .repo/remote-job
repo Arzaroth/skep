@@ -69,8 +69,9 @@ if [[ "$hub" == "$skep" ]]; then
   expect 0 as sender run --ram 256M -- pwd </dev/null
   [[ $(<"$work/out") == "$work/app" ]] || fail "ordinary runs must default to local"
   printf '{"password":"%s"}' "$credential" | curl -fsS -c "$work/session" -d @- "$url/api/login" >/dev/null
+  revision=$(curl -fsS -b "$work/session" "$url/api/state" | python3 -c 'import json,sys; print(json.load(sys.stdin)["machines"][0]["placement_revision"])')
   curl -fsS -b "$work/session" -H 'X-Skep-Action: placement' "$url/api/placement" \
-    -d '{"machine":"sender","before":{},"after":{"enabled":true,"workers":["worker"],"projects":["example.com/me/app"],"tasks":["pwd"]}}' >/dev/null
+    -d '{"machine":"sender","revision":'"$revision"',"before":{},"after":{"enabled":true,"workers":["worker"],"projects":["example.com/me/app"],"tasks":["pwd"]}}' >/dev/null
   expect 0 as sender run --ram 256M --local -- pwd </dev/null
   [[ $(<"$work/out") == "$work/app" ]] || fail "local override moved"
   expect 0 as sender run --ram 256M -- pwd <kept

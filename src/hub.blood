@@ -375,13 +375,14 @@ fn Hub.log_in(hub: Hub, mut c: skep.listen.Connection) -> skep.listen.Answer nee
 }
 
 @derive(std.Json)
-struct Machine { name: str, seen: Option<u64>, report: Option<skep.report.Report>, peak: Option<skep.history.Sample>, sharing: Option<Sharing>, placement: Option<Placement>, allowed: std.Vec<str> }
+struct Machine { name: str, seen: Option<u64>, report: Option<skep.report.Report>, peak: Option<skep.history.Sample>, sharing: Option<Sharing>, placement_revision: u64, placement: Option<Placement>, allowed: std.Vec<str> }
 
 @derive(std.Json)
 struct State { now: u64, machines: std.Vec<Machine>, attention: std.Vec<skep.attention.Alert> }
 
 fn Hub.state(hub: Hub, now: u64) -> State needs { std.sys.Fs, std.sys.Stdio } fails { skep.store.BadFile } {
     let start = std.u64.saturating_sub(now, HOUR)
+    let placement_revision = skep.auth.placement_revision(hub.folder)?
     let last_hour = skep.history.since("${hub.folder}/history", start, now)?
     let seen = hub.known_machines()?
     let reporters = skep.auth.reporters(hub.folder)?
@@ -393,6 +394,7 @@ fn Hub.state(hub: Hub, now: u64) -> State needs { std.sys.Fs, std.sys.Stdio } fa
         let sharing: Option<Sharing> = if reporters.contains(name) { .None } else { .Some(rules.lookup(name) ?? unrestricted()) }
         machines.push(Machine {
             sharing: sharing.clone(),
+            placement_revision,
             placement: if sharing is .Some(_) { .Some(placements.lookup(name) ?? Placement {}) } else { .None },
             allowed: if sharing is .Some(_) && one is .Some(last) && last.report.takes is .Some(takes) { takes.projects.clone() } else { std.Vec.new() },
             name: name.clone(),
