@@ -2,7 +2,7 @@ namespace skep.hub_jobs
 
 const MOST_LOG: u64 = 268435456;
 const MOST_FILE: u64 = 4294967296;
-const MOST_ORDER: u64 = 262144;
+pub const MOST_ORDER: u64 = 262144;
 const WAIT: u64 = 20;
 const LOOK_AGAIN: u64 = 5;
 const UNHEARD: u64 = 10;
@@ -117,11 +117,10 @@ fn bytes(body: std.bytes.Bytes) -> skep.listen.Answer { skep.listen.Answer { sta
 
 pub fn is_about_jobs(path: str) -> bool { path == "/api/work" || path == "/api/jobs" || path.starts_with("/api/jobs/") }
 
-pub fn Jobs.answer(jobs: Jobs, machine: str, ask: skep.listen.Ask, mut c: skep.listen.Connection, seen: std.Map<str, skep.attention.Seen>) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
+pub fn Jobs.answer(jobs: Jobs, machine: str, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
     let words = std.text.split(ask.path, "/")
     let (id, part) = if words.len() == 5 { (words[3].clone(), words[4].clone()) } else { ("", "") }
     match "${ask.method} ${if id == "" { ask.path } else { part }}" {
-        "POST /api/jobs" => jobs.open(machine, mut c, seen)?,
         "GET /api/work" => jobs.work(machine),
         "POST code" => jobs.take_code(machine, id, mut c)?,
         "GET code" => jobs.give_code(machine, id)?,
@@ -138,8 +137,7 @@ pub fn Jobs.answer(jobs: Jobs, machine: str, ask: skep.listen.Ask, mut c: skep.l
 @derive(std.Json)
 struct Opened { id: str, machine: str, known: Option<std.Vec<str>>, detach: bool, checked_platform: bool }
 
-fn Jobs.open(jobs: Jobs, machine: str, mut c: skep.listen.Connection, seen: std.Map<str, skep.attention.Seen>) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
-    let text = c.text(MOST_ORDER)?
+pub fn Jobs.open(jobs: Jobs, machine: str, text: str, seen: std.Map<str, skep.attention.Seen>) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { skep.store.BadFile, skep.run.Refused } {
     let order = std.json.decode<skep.orders.Order>(text) catch { std.json.Bad { .. } => return skep.hub.refused(400, "this is not a job") }
     if order.detach && !order.bring.is_empty() { return skep.hub.refused(400, "cannot bring files back from a detached job") }
     let on = choose(order, seen, skep.settings.now()) catch { skep.run.Refused { why } => return skep.hub.refused(409, why) }
