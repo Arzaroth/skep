@@ -5,10 +5,14 @@
 - Compare `~/dotfiles` commits and working trees in Tools → Dotfiles. Fetch and
   fast-forward one machine or all eligible machines after confirmation.
 
+## 0.8.0 - 2026-12-29
+
 - Filter incoming projects or disable sending and receiving jobs from Jobs → Workers.
   The hub respects each worker’s local permissions.
 - Show each machine’s OS and architecture. Remote runs match both by default.
   Override either with `--os` or `--arch`, or use `--platform any` for portable jobs.
+  Update the hub and workers before senders. A matching job needs a platform
+  report from the worker and confirmation from the hub before upload.
 
 ## 0.7.0 - 2026-12-28
 
