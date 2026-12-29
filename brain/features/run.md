@@ -3,6 +3,11 @@
 `skep run` waits until a command [fits](fits.md), then becomes that command. It
 keeps its process number, output and exit code.
 
+[Automatic placement](remote.md#automatic-placement) can send approved CPU
+tasks to another machine before local admission. It starts off. Use `--local`
+to keep a particular run here. A remote run follows the worker’s output and
+returns its exit code.
+
 ## Waiting
 
 Jobs start in the order they arrived, as long as they fit:
@@ -23,6 +28,7 @@ Jobs start in the order they arrived, as long as they fit:
 | `--vram` | on one GPU. The job gets the one with the most room, through `CUDA_VISIBLE_DEVICES` |
 | `--disk`, `--path` | counts in full on the disk of that folder until the job ends, above the [reserve](fits.md) of that disk |
 | `--cpus` | the job is pinned to that many threads, apart from other jobs that ask. Tools that count processors see only those |
+| `--local` | skip automatic placement, incompatible with `--on` |
 | `--on` | [send a job](remote.md#which-machine) to a named worker or `any`, matching this OS and architecture unless overridden |
 | `--alone` | starts when nothing else runs, and nothing starts beside it |
 
