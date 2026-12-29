@@ -22,6 +22,7 @@ pub fn a_job_goes_from_one_machine_to_another(tmp: std.r#test.TempDir) needs { s
         assert call(port, "POST /api/report", bearer(tower), WORKER).status == "200" && call(port, "POST /api/jobs", bearer(leaf), ORDER).body == "{\"error\":\"leaf may only report to this hub\"}"
         for what in ["POST /api/work", "GET /api/jobs/a/log"] { assert call(port, what, bearer(leaf)).status == "403" }
         assert call(port, "POST /api/jobs", bearer(me), "[").status == "400" && call(port, "POST /api/jobs", bearer(me), " ".repeat(262145)).status == "413"
+        sharing_rules(port, tower, leaf, me)
         let id = new_job(port, me, false)
         let job = "/api/jobs/${id}"
         assert call(port, "GET /api/work", bearer(tower)).body == "null"
@@ -142,6 +143,14 @@ const FREE: str = "\"ram_free\":8589934592";
 const PROJECTS: str = "\"projects\":[\"*\"]";
 
 pub fn the_machine_with_the_most_room_is_chosen() {
+    let linux = r#","platform":{"os":"linux","arch":"x86_64"}"#
+    let arm = r#","platform":{"os":"linux","arch":"aarch64"}"#
+    let mac = r#","platform":{"os":"macos","arch":"aarch64"}"#
+    assert choice("any", linux, FREE, "${FREE}${linux}") == "small"
+    assert choice("small", linux, FREE, "${FREE}${arm}") == "small runs linux/aarch64 (needs linux/x86_64)"
+    assert choice("small", arm, FREE, "${FREE}${mac}") == "small runs macos/aarch64 (needs linux/aarch64)"
+    assert choice("small", mac, "-", "") == "small has not reported its platform (needs macos/aarch64)"
+    assert choice("small", TWO, FREE, "${FREE}${arm}") == "small"
     for (on, asked, known, changed, wanted) in [
         ("any", TWO, "-", "", "large"), ("small", TWO, "-", "", "small"), ("any", TWO, FREE, "\"ram_free\":32212254720,\"jobs\":[{\"state\":\"waiting\"}]", "large"),
         ("any", ",\"ram\":26843545600", FREE, "\"ram_free\":22548578304", "small"),
@@ -156,4 +165,38 @@ pub fn the_machine_with_the_most_room_is_chosen() {
         ("small", TWO, FREE, "\"require_ac\":true,\"power\":{\"source\":\"AC\"}", "small"),
         ("other", TWO, "-", "", "the hub knows no machine named other"),
     ] { assert choice(on, asked, known, changed) == wanted }
+}
+
+fn sharing_rules(port: u16, tower: str, leaf: str, me: str) needs { std.sys.Net } {
+    let path = "POST /api/sharing"
+    let session = logged_in(port)
+    let owner = "${session}X-Skep-Action: sharing\r\n"
+    let all = r#"{"disabled":false,"projects":null}"#
+    let off = r#"{"disabled":true,"projects":null}"#
+    let send = r#"{"disabled":false,"projects":[]}"#
+    let part = r#"{"disabled":false,"projects":["example.com/me/*"]}"#
+    let disable = "{\"machine\":\"tower\",\"before\":${all},\"after\":${off}}"
+    assert call(port, path, "", disable).status == "401"
+    assert call(port, path, session, disable).status == "403"
+    assert call(port, path, owner, "{}").status == "400"
+    assert call(port, path, owner, disable.replace("tower", "leaf")).status == "403"
+    assert call(port, path, owner, disable.replace("tower", "gone")).status == "404"
+    assert call(port, path, owner, disable.replace(off, part.replace("me/*", "../*"))).status == "400"
+    assert call(port, path, owner, disable).status == "200"
+    assert call(port, path, owner, disable).status == "409"
+    assert call(port, "POST /api/report", bearer(leaf), WORKER).status == "200"
+    assert call(port, "POST /api/report", bearer(tower), WORKER).status == "200"
+    assert call(port, "GET /api/state", session).body.contains("\"sharing\":${off}")
+    assert call(port, "POST /api/jobs", bearer(me), ORDER).status == "409"
+    assert call(port, "POST /api/jobs", bearer(tower), ORDER).status == "403"
+    let incoming = "{\"machine\":\"tower\",\"before\":${off},\"after\":${send}}"
+    assert call(port, path, owner, incoming).status == "200"
+    assert call(port, "POST /api/jobs", bearer(tower), ORDER).status == "409"
+    assert call(port, path, owner, "{\"machine\":\"tower\",\"before\":${send},\"after\":${part}}").status == "200"
+    assert call(port, "POST /api/jobs", bearer(me), ORDER.replace("/me/", "/other/")).status == "409"
+    assert call(port, "POST /api/report", bearer(tower), WORKER.replace(PROJECTS, "\"projects\":[\"example.com/me/app\"]")).status == "200"
+    assert call(port, "POST /api/jobs", bearer(me), ORDER.replace("/app", "/else")).status == "409"
+    let id = new_job(port, me, false)
+    assert call(port, path, owner, "{\"machine\":\"tower\",\"before\":${part},\"after\":${all}}").status == "200"
+    assert call(port, "POST /api/jobs/${id}/stop", bearer(me)).status == "200"
 }

@@ -55,6 +55,8 @@ echo new >sub/new
 echo no >ignored
 rm removed
 
+expect 125 job --os macos -- true
+grep -q "worker runs linux/.*needs macos/" "$work/err" || fail "a worker with the wrong system was chosen"
 expect 0 job -- sh -c 'pwd; cat new ../kept ../changed; ls ..; git rev-parse HEAD; git status --short; echo made >../ignored'
 [[ $(cat "$work/out") == "/work/app/sub
 new
@@ -68,7 +70,7 @@ $(git -C sub status --short)" ]] || fail "the project arrived differently: $(cat
 grep -q "sent to worker with 3 changed files" "$work/err" || fail "$(cat "$work/err")"
 
 rm sub/new && echo three >sub/newer
-expect 0 job -- sh -c 'cat ../ignored; git status --short'
+expect 0 job --platform any -- sh -c 'cat ../ignored; git status --short'
 [[ $(cat "$work/out") == "made
 $(git -C sub status --short)" ]] || fail "the second job started from: $(cat "$work/out")"
 

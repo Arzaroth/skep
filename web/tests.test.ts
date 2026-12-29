@@ -186,6 +186,13 @@ test("the jobs of a worktree are listed with their project", () => {
   assert.deepEqual(folders.map(fleet.projectOf), ["/r/skep", "/r/skep", "/r/other", "/r/skep", "/r/skep"]);
 });
 
+test("platforms distinguish operating systems, architectures and older reports", () => {
+  assert.equal(fleet.platformName(null), "Platform unknown");
+  assert.equal(fleet.platformName(built({})), "Platform unknown");
+  assert.equal(fleet.platformName(built({ platform: { os: "macos", arch: "aarch64" } })), "macOS · aarch64");
+  assert.equal(fleet.platformName(built({ platform: { os: "linux", arch: "x86_64" } })), "Linux · x86_64");
+});
+
 test("availability separates local machines, stale workers and partial reservations", () => {
   const takes = { projects: ["*"] };
   const reserved = { ram: GIB, until: 170, whole: false };

@@ -136,6 +136,12 @@ pub fn a_command_line_that_could_be_misread_is_refused(tmp: std.r#test.TempDir) 
     let sources = host(tmp)?
     assert skep_says(sources, "attach ../wrong").contains("invalid detached job ID")
     assert skep_says(sources, "cancel ${"z".repeat(32)}").contains("invalid detached job ID")
+    for flags in ["--arch x86_64", "--os linux", "--platform any", "--on any --platform linux", "--on any --arch nope", "--on any --os nope", "--on any --platform any --arch aarch64", "--on any --os macos --platform any"] {
+        assert skep_says(sources, "run --ram 1G ${flags} -- true").starts_with("usage: ")
+    }
+    for flags in ["", "--arch x86_64 --os linux", "--platform any", "--os macos", "--arch aarch64"] {
+        assert skep_says(sources, "run --ram 1G --on any ${flags} -- true".replace("  ", " ")).starts_with("125: ")
+    }
     for line in ["run --ram 1G --detach -- true", "run --ram 1G --on any --detach --bring x -- true", "run --ram 1G make", "run --ram 1G", "run --ram 1G --", "run -- make", "run --ram 1G make -- all", "run --ram lots -- make", "run --ram 1G --max-wait=90 -- make", "run --ram 1G --max-wait=1.5h -- make", "reserve", "fits --ram", "nope"] {
         assert skep_says(sources, line).starts_with("usage: ")
     }
