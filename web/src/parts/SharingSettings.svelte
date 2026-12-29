@@ -1,9 +1,10 @@
 <script lang="ts">
   import { ask, reason } from "../lib/api.ts";
+  import { sharingRule } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
   import type { Machine, Sharing } from "../lib/types.ts";
 
-  let { machine }: { machine: Machine } = $props();
+  let machine = $state.raw<Machine>();
   let dialog: HTMLDialogElement;
   let before = $state.raw<Sharing>();
   let disabled = $state(false);
@@ -11,11 +12,12 @@
   let list = $state("");
   let pending = $state(false);
   let problem = $state("");
-  const projects = $derived([...new Set(list.split("\n").map(line => line.trim()).filter(Boolean))]);
+  const after = $derived(before && sharingRule(before, disabled, mode, list));
 
-  function open() {
-    if (!machine.sharing) return;
-    before = machine.sharing;
+  export function open(target: Machine) {
+    if (!target.sharing || pending) return;
+    machine = target;
+    before = target.sharing;
     disabled = before.disabled;
     mode = before.projects === null ? "all" : before.projects.length ? "list" : "none";
     list = before.projects?.join("\n") ?? "";
@@ -24,8 +26,7 @@
   }
 
   async function save() {
-    if (pending || !before || (!disabled && mode === "list" && !projects.length)) return;
-    const after = { disabled, projects: disabled ? before.projects : mode === "all" ? null : mode === "none" ? [] : projects };
+    if (pending || !before || !machine || !after) return;
     pending = true;
     problem = "";
     try {
@@ -40,10 +41,9 @@
   }
 </script>
 
-<button onclick={open} aria-label={"Settings for " + machine.name}>Settings</button>
-<dialog bind:this={dialog} aria-label={"Job sharing for " + machine.name} oncancel={(event) => { if (pending) event.preventDefault(); }}>
+<dialog bind:this={dialog} aria-label={"Job sharing for " + machine?.name} oncancel={(event) => { if (pending) event.preventDefault(); }}>
   <form onsubmit={(e) => { e.preventDefault(); void save(); }}>
-    <h2>Job sharing · {machine.name}</h2>
+    <h2>Job sharing · {machine?.name}</h2>
     <label><input type="checkbox" bind:checked={disabled} disabled={pending} /> Disable job sharing</label>
     {#if disabled}
       <p>This machine can’t send or receive new jobs. Reports, local jobs and work already accepted continue. The hub remembers this setting until you change it.</p>
@@ -59,7 +59,7 @@
           </label>
         {/if}
       </fieldset>
-      {#if machine.report && !machine.report.error}
+      {#if machine?.report && !machine.report.error}
         <p>Last reported local permissions · <b>{machine.allowed?.join(", ") || "No projects"}</b></p>
       {/if}
       <p>The hub can only narrow the projects allowed by <code>[jobs].projects</code> on this machine. A paused worker stays paused.</p>
@@ -67,7 +67,7 @@
     {#if problem}<p class="error" role="alert">{problem}</p>{/if}
     <footer>
       <button type="button" disabled={pending} onclick={() => dialog.close()}>Cancel</button>
-      <button class="apply" type="submit" disabled={pending || (!disabled && mode === "list" && !projects.length)}>{pending ? "Saving…" : "Save"}</button>
+      <button class="apply" type="submit" disabled={pending || !after}>{pending ? "Saving…" : "Save"}</button>
     </footer>
   </form>
 </dialog>

@@ -17,6 +17,7 @@
     ready: "Ready", busy: "Busy", reserved: "Reserved", paused: "Paused", unavailable: "Unavailable", local: "Local only",
   } satisfies Record<Availability, string>;
   const keys = Object.keys(labels) as Availability[];
+  let editor: SharingSettings;
   let wanted = $state<Availability | "all">("all");
   const rows = $derived(machines.map((machine) => ({ machine, state: availability(machine, hub.now) })));
   const choices = $derived(keys.map((key) => [key, labels[key], rows.filter(({ state }) => state === key).length] as const));
@@ -67,7 +68,9 @@
                 <span class="none">Report only</span>
               {:else}
                 {#if machine.sharing?.disabled}<b>Sharing off</b>{/if}
-                {#if machine.sharing}<SharingSettings {machine} />{/if}
+                {#if machine.sharing}
+                  <button onclick={() => editor.open(machine)} aria-label={"Settings for " + machine.name}>Settings</button>
+                {/if}
                 {#if takes?.projects.length && enabled(machine.name) && report}
                   <ActionButton label={report.paused ? "Resume" : "Pause"}
                     target={{ machine: machine.name, kind: report.paused ? "resume" : "pause" }} />
@@ -83,3 +86,4 @@
   {/if}
   <p class="about none">Ready workers have RAM to spare and no running or waiting jobs. Each job still has to fit.</p>
 </section>
+<SharingSettings bind:this={editor} />
