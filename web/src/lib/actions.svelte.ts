@@ -1,7 +1,7 @@
 import { Asking, type Replies } from "./asking.svelte.ts";
 import { currentReport, places } from "./fleet.ts";
 import { hub } from "./hub.svelte.ts";
-import { canFastForward, tools, updatable, type Checkout, type Inspection } from "./inspect.ts";
+import { canFastForward, tools, preview, type Checkout, type Inspection } from "./inspect.ts";
 import type { CleanupTarget, Difference, Machine, Place, Reserved } from "./types.ts";
 
 type Part = Difference["parts"][number];
@@ -11,7 +11,7 @@ type Action =
   | { kind: "cancel" | "stop"; pid: number; started: string; program: string }
   | { kind: "load" | "unload"; model: string }
   | { kind: "clean"; what: string; targets: CleanupTarget[]; choice?: string; place?: Place }
-  | { kind: "update"; tool: string; version: string; stamp?: string }
+  | { kind: "update"; tool: string; version: string; stamp?: string; available?: string }
   | { kind: "sync"; setting: { baseline: string; agent: string; item: string; part: Part } };
 
 export type Request = Action & { machine: string };
@@ -20,7 +20,7 @@ export type Update = Extract<Request, { kind: "update" }>;
 
 export const dotfiles = $state({ revision: 0 });
 
-export const actions = $state<{ selected: Request | null; tasks: Operation[]; updates: Update[] }>({ selected: null, tasks: [], updates: [] });
+export const actions = $state<{ selected: Exclude<Request, Update> | null; tasks: Operation[]; updates: Update[] }>({ selected: null, tasks: [], updates: [] });
 
 const machines = $derived(new Map(hub.state?.machines.map((machine) => [machine.name, machine])));
 
@@ -83,7 +83,7 @@ export class Operation {
     if ("tool" in target) {
       const prefix = this.steps.length > 1 ? (this.index + 1) + " of " + this.steps.length + " · " : "";
       if (target.stamp) return target.tool + " " + target.version.slice(0, 10) + " · " + target.stamp;
-      return prefix + target.tool + " " + target.version;
+      return prefix + target.tool + " " + target.version + (target.available ? " → " + target.available : "");
     }
     if ("model" in target) return target.model;
     if ("setting" in target) return target.setting.agent + " · " + target.setting.part.name;
@@ -98,7 +98,7 @@ export class Operation {
       return other.kind === "clean" && other.targets.some((t) => t.path === chosen?.path && t.stamp === chosen.stamp);
     }
     if ("pid" in target) return "pid" in other && target.pid === other.pid && target.started === other.started;
-    if ("tool" in target) return "tool" in other && target.tool === other.tool && target.version === other.version && target.stamp === other.stamp;
+    if ("tool" in target) return "tool" in other && target.tool === other.tool && target.version === other.version && target.stamp === other.stamp && target.available === other.available;
     if ("model" in target) return "model" in other && target.model === other.model;
     if ("setting" in target) {
       if (!("setting" in other)) return false;
@@ -160,7 +160,10 @@ async function execute(task: Operation, payload: object) {
       break;
     }
     task.attempted++;
-    await task.request.send(index === 0 ? payload : target, 500, true);
+    const action = target.kind === "update" && target.tool !== "Dotfiles"
+      ? { ...target, kind: "upgrade" }
+      : index === 0 ? payload : target;
+    await task.request.send(action, 500, true);
     if (!actions.tasks.includes(task)) return;
     const reply = task.request.replies?.[machine];
     if (reply?.value !== true) {
@@ -184,8 +187,9 @@ export function updateTargets(machine: string, value: Inspection | null | undefi
   if (!enabled(machine) || running(machine)) return [];
   return tools.flatMap((tool) => {
     const version = value?.tools?.[tool];
-    if (!version || !/^\d/.test(version) || !updatable(value).includes(tool)) return [];
-    const target: Update = { machine, kind: "update", tool, version };
+    const { available, label } = preview(value, tool, hub.now);
+    if (!version || !available || label) return [];
+    const target: Update = { machine, kind: "update", tool, version, available };
     return current(target) || confirmedUpdate(target) ? [] : [target];
   });
 }

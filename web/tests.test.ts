@@ -1001,12 +1001,11 @@ test("older hubs can report matching setups without file inventories", async () 
   assert.equal(category("opencode.jsonc"), "Settings");
 });
 
-test("update controls need an explicit per-tool list and a live reply", async () => {
-  const { updatable } = await import("./src/lib/inspect.ts");
-  const reply = { tools: { skep: "1.2", Veil: "1.1" }, updates: true };
-  assert.deepEqual(updatable(reply), []);
-  assert.deepEqual(updatable({ ...reply, updatable: ["Veil"] }), ["Veil"]);
-  assert.deepEqual(updatable({ ...reply, updatable: ["Veil"], reported_at: 12 }), []);
+test("installed-only reports from older agents cannot confirm upgrades", async () => {
+  const { preview } = await import("./src/lib/inspect.ts");
+  const reply = { tools: { skep: "1.2.0", Veil: "1.1.0" }, updatable: ["Veil"] };
+  assert.equal(preview(reply, "Veil", 100).label, "Not checked");
+  assert.equal(preview({ ...reply, reported_at: 12 }, "Veil", 100).available, "");
 });
 
 test("a setup command carries only the chosen local permissions and a one-time code", async () => {
@@ -1067,8 +1066,9 @@ test("bulk updates run serially per machine, isolate failures and abandon queued
   hub.lost = null;
   hub.state = { now: 100, attention: [], machines: ["moor", "forge", "vale", "pine", "loft", "bay"].map((name) =>
     machine(name, { controls: name !== "bay" }, 99)) };
-  const stock = { tools: { skep: "1.1", TailGauge: "1.2", Veil: "Not installed", Extra: "3.4", Kiln: "1.3" },
-    updatable: ["skep", "TailGauge", "Veil", "Extra", "Kiln"] };
+  const tools = { skep: "1.1.0", TailGauge: "1.2.0", Veil: "Not installed", Extra: "3.4.0", Kiln: "1.3.0" };
+  const stock = { tools, releases: Object.fromEntries(Object.entries(tools).map(([name, current]) =>
+    [name, { current, latest: "4.0.0", status: "available", checked_at: 99 }])) };
   const list = (name: string) => updateTargets(name, stock);
   assert.deepEqual(list("bay"), []);
   assert.deepEqual(updateTargets("moor", { ...stock, reported_at: 20 }), []);
@@ -1085,7 +1085,7 @@ test("bulk updates run serially per machine, isolate failures and abandon queued
   assert.throws(() => next("/api/action"));
   next("/api/ask?id=m")(200, { machines: { moor: { value: true } } });
   await settled();
-  assert.equal(first.subject, "2 of 3 · Kiln 1.3");
+  assert.equal(first.subject, "2 of 3 · Kiln 1.3.0 → 4.0.0");
   next("/api/action")(409, { error: "Version changed" });
   await settled();
   assert.equal(first.problem, "Version changed");

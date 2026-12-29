@@ -24,7 +24,7 @@ export function position({ ahead, behind, upstream }: Checkout) {
 export interface Inspection {
   checkout?: Checkout;
   reported_at?: number;
-  updatable?: string[];
+  releases?: Record<string, ReleaseCheck>;
   installed?: boolean;
   service?: string | null;
   proxy?: { enabled: boolean; port: number | null; lan: boolean } | null;
@@ -41,8 +41,42 @@ export function validTime(at: unknown): at is number {
 
 export const tools = ["skep", "Remuda", "TokenGauge", "Kiln", "TailGauge", "Veil"];
 
-export function updatable(value: Inspection | null | undefined) {
-  return Array.isArray(value?.updatable) && !validTime(value.reported_at) ? value.updatable : [];
+interface ReleaseCheck {
+  checked_at: number;
+  current: string;
+  status: string;
+  latest: string;
+}
+
+const numeric = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
+
+function newer(latest: string, current: string) {
+  const installed = current.split(".").map(Number);
+  for (const [i, part] of latest.split(".").map(Number).entries()) {
+    if (part !== installed[i]) return part > installed[i]!;
+  }
+  return false;
+}
+
+export function preview(value: Inspection | null | undefined, tool: string, now: number) {
+  const current = value?.tools?.[tool];
+  const check = value?.releases?.[tool];
+  const blocked = (label: string) => ({ label, available: "", url: "" });
+  if (typeof current !== "string" || !numeric.test(current)) return blocked("");
+  if (!tools.includes(tool) || !check || (value?.reported_at ?? 0) !== 0) return blocked("Not checked");
+  if (check.current !== current || !validTime(check.checked_at) || check.checked_at > now || now - check.checked_at >= 900) return blocked("Stale check");
+  switch (check.status) {
+    case "failed": return blocked("Check failed");
+    case "unsupported": return blocked("Unsupported");
+    case "stale": return blocked("Stale check");
+  }
+  const latest = check.latest;
+  if (typeof latest !== "string" || !numeric.test(latest)) return blocked("Unknown");
+  if (!newer(latest, current)) return blocked(check.status === "current" ? "Current" : "Unknown");
+  if (check.status !== "available" && check.status !== "managed") return blocked("Unknown");
+  const repo = tool === "Remuda" ? "remuda" : tool;
+  const url = `https://github.com/Arzaroth/${repo}/releases/tag/v${latest}`;
+  return { label: check.status === "managed" ? "Managed separately" : "", available: latest, url };
 }
 
 export function proxyPage(address: string): string | null {
