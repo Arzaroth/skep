@@ -5,6 +5,9 @@ namespace skep.cli
 pub fn parse(args: std.Vec<str>) -> Action fails { cli.Usage } {
     let action = cli.parse_versioned<Action>("skep", "skep ${version()}", args)?
     if action is .Run(run) {
+        if run.platform is .Some(value) && value != "any" { fail cli.refuse("use --platform any for a portable job") }
+        if run.arch is .Some(value) && value != "x86_64" && value != "aarch64" { fail cli.refuse("choose --arch x86_64 or aarch64") }
+        if run.os is .Some(value) && value != "linux" && value != "macos" { fail cli.refuse("choose --os linux or macos") }
         let after = 0u64
         for index in 0..args.len() { if args[index] == "--" { after = args.len() - index - 1; break } }
         if run.command.len() == 0 || run.command.len() != after { fail cli.refuse("the command goes after `--`, like `skep run --ram 2G -- make`") }
@@ -191,7 +194,9 @@ fn detached(sources: skep.Sources, id: str, cancel: bool) -> Outcome needs { std
 fn run(asked: Run, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, skep.machine.Disks } fails { Failure } {
     let max_wait: Option<u64> = if asked.max_wait is .Some(time) { .Some(time.seconds) } else { .None }
     if asked.on is .Some(on) {
+        let here = skep.orders.here()
         let order = skep.orders.Order {
+            platform: if asked.platform is .Some(_) { .None } else { .Some(skep.orders.Platform { os: asked.os.clone() ?? here.os, arch: asked.arch.clone() ?? here.arch }) },
             on: on.clone(),
             command: asked.command.clone(),
             bring: asked.bring.clone(),

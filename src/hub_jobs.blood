@@ -136,7 +136,7 @@ pub fn Jobs.answer(jobs: Jobs, machine: str, ask: skep.listen.Ask, mut c: skep.l
 }
 
 @derive(std.Json)
-struct Opened { id: str, machine: str, known: Option<std.Vec<str>>, detach: bool }
+struct Opened { id: str, machine: str, known: Option<std.Vec<str>>, detach: bool, checked_platform: bool }
 
 fn Jobs.open(jobs: Jobs, machine: str, mut c: skep.listen.Connection, seen: std.Map<str, skep.attention.Seen>) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random } fails { skep.listen.Unread, skep.store.BadFile, skep.run.Refused } {
     let text = c.text(MOST_ORDER)?
@@ -155,7 +155,7 @@ fn Jobs.open(jobs: Jobs, machine: str, mut c: skep.listen.Connection, seen: std.
         jobs.sweep(mut state)
         state.kept.insert(id.clone(), Kept { order: order.clone(), sender: now, worker: now })
     })
-    skep.hub.json(200, Opened { id, machine: on, known, detach: order.detach })
+    skep.hub.json(200, Opened { id, machine: on, known, detach: order.detach, checked_platform: order.platform is .Some(_) })
 }
 
 /// The next job of this machine, now or as soon as there is one, or none after a while.
@@ -372,6 +372,7 @@ fn suits(order: skep.orders.Order, seen: skep.attention.Seen, now: u64) -> (bool
     let .Some(takes) = report.takes else { fail no("takes no jobs") }
     if std.u64.saturating_sub(now, seen.at) > FRESH { fail no("stopped reporting") }
     if report.error is .Some(error) { fail no("fails to read itself: ${error}") }
+    order.check_platform(report.platform)?
     if report.require_ac && !(report.power is .Some(power) && power.source == "AC") { fail no("requires AC power") }
     if report.paused { fail no("is paused") }
     if !skep.project.accepts(takes.projects, project) { fail no("does not take jobs of ${project}") }

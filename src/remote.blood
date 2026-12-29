@@ -3,7 +3,7 @@ namespace skep.remote
 const GIVE_UP_AFTER: u64 = 60;
 
 @derive(std.Json)
-struct Chosen { detach: bool = false, id: str, machine: str, known: Option<std.Vec<str>> = .None }
+struct Chosen { checked_platform: bool = false, detach: bool = false, id: str, machine: str, known: Option<std.Vec<str>> = .None }
 
 /// What a job on another machine is sent with. `spare` is a folder only this command uses.
 struct Sending { sources: skep.Sources, link: skep.agent.Link, folder: str, spare: str }
@@ -30,6 +30,10 @@ fn Sending.send(sending: Sending, order: skep.orders.Order) -> u8 needs { std.sy
     let answer = sending.call("/api/jobs", .Text { text: std.json.encode(order) })?
     let chosen = std.json.decode<Chosen>(std.text.from_utf8_lossy(answer.view_of())) catch { std.json.Bad { .. } => fail refused("${sending.link.url}: this is not the answer of a hub") }
     let job = "/api/jobs/${chosen.id}"
+    if order.platform is .Some(_) && !chosen.checked_platform {
+        sending.stop(job)
+        fail refused("update the hub to check worker platforms")
+    }
     if order.detach {
         sending.upload_detached(work, chosen, job) catch { error => { sending.stop(job); fail error } }
         return 0

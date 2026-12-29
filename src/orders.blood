@@ -6,6 +6,7 @@ pub struct Order {
     id: str = "",
     from: str = "",
     on: str = "",
+    platform: Option<Platform> = .None,
     snapshot: skep.project.Snapshot = skep.project.Snapshot {},
     command: std.Vec<str> = std.Vec.new(),
     bring: std.Vec<str> = std.Vec.new(),
@@ -57,4 +58,25 @@ pub fn next_frame(from: std.bytes.Bytes, mut at: u64) -> Option<Frame> {
     let kind = from.byte(at)
     at = end
     .Some(Frame { kind, bytes })
+}
+
+@derive(std.Json, Eq)
+pub struct Platform { os: str, arch: str }
+
+pub fn here() -> Platform {
+    let os = if std.os.target() is .MacOs { "macos" } else { "linux" }
+    let arch = match std.os.host_arch_raw() {
+        .Some(.Aarch64) => "aarch64",
+        .Some(.X86_64) => "x86_64",
+        _ => "unknown",
+    }
+    Platform { os, arch }
+}
+
+pub fn Order.check_platform(order: Order, actual: Option<Platform>) fails { skep.run.Refused } {
+    let .Some(wanted) = order.platform else { return }
+    let .Some(found) = actual else { fail skep.run.Refused { why: "has not reported its platform (needs ${wanted.os}/${wanted.arch})" } }
+    if found != wanted || found.arch == "unknown" {
+        fail skep.run.Refused { why: "runs ${found.os}/${found.arch} (needs ${wanted.os}/${wanted.arch})" }
+    }
 }

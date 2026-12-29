@@ -4,6 +4,7 @@ namespace skep.report
 @derive(std.Json)
 pub struct Report {
     version: str = "",
+    platform: Option<skep.orders.Platform> = .None,
     sent: u64 = 0,
     error: Option<str> = .None,
     threads: u64 = 0,
@@ -74,7 +75,7 @@ pub struct Ended {
 /// A machine that cannot be read says so, and gives no number at all.
 pub fn report(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) -> Report needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } {
     try { read(sources, tools)? } catch {
-        skep.store.BadFile.Unusable { path, why } => Report { version: skep.cli.version(), sent: skep.settings.now(), error: .Some("${path}: ${why}") },
+        skep.store.BadFile.Unusable { path, why } => Report { version: skep.cli.version(), platform: .Some(skep.orders.here()), sent: skep.settings.now(), error: .Some("${path}: ${why}") },
     }
 }
 
@@ -84,6 +85,7 @@ fn read(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) -> Repor
     let keep = settings.keep_free
     let report = Report {
         version: skep.cli.version(),
+        platform: .Some(skep.orders.here()),
         threads: skep.machine.threads(sources)?.len(),
         processor: skep.machine.threads_busy(sources)?,
         ram_total: memory.total,
