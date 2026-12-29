@@ -43,12 +43,21 @@ refuses links, hidden values, instructions, skills, hooks and arbitrary paths.
 
 - Instructions are compared line by line.
 - Settings are compared one by one. `projects`, `notice` and `tui` of a file are left out,
-  since they belong to one machine.
+  since they belong to one machine. Pi also leaves out the top-level
+  `lastChangelogVersion` and `radiusIntroShown` preferences.
+- When the same Codex hook groups for an event change order, the comparison
+  lists their new sequence by baseline position. Changed hook contents still
+  show individual field differences.
 - Skills, subagents, commands and hooks are compared file by file. One that links into
   `~/.agents` is compared by the link, so it does not count twice.
 - Claude Code includes workflows, skill configuration, local settings, Codex
   hooks, circuit-breaker.js and the skill lock. Only the names and digests of
   locked skill revisions are compared. Installation dates are ignored.
+- The [comparison rules](../decisions/DEC-20261229-6c1ac6-setup-comparisons.md)
+  exclude Claude’s generated `skills/synced/` directory, including old reports.
+  Other ignored directories such as an independent Impeccable install still count.
+  When a shared skill is missing or extra, Changes lists its matching aliases
+  together. Select an agent or All to inspect each link. Broken links stay visible.
 - The home folder reads as `~`, so two machines with different users can match.
 - A file that cannot be read is shown as such, and never as the same.
 
@@ -77,7 +86,7 @@ share = false
 ## Sources
 
 - [src/setups.blood](../../src/setups.blood) `agents`, `read`
-- [src/drift.blood](../../src/drift.blood) `compare`
+- [src/drift.blood](../../src/drift.blood) `compare`, [page grouping](../../web/src/lib/agents.ts), [page tests](../../web/tests.test.ts)
 - [src/secrets.blood](../../src/secrets.blood) `rules`
 - [src/agent.blood](../../src/agent.blood) `share_setup`
 - [src/hub.blood](../../src/hub.blood) `set_baseline`

@@ -143,18 +143,22 @@ on each request. A report-only token cannot take actions.
 - **Tools → Agents**. The baseline is the latest setup reported by one machine.
   Selecting it changes only the comparison. Open a difference to apply one
   supported preference to another machine. Inspect installed instructions, skills,
-  hooks and settings by agent. Git status uses the last fetched upstream.
+  hooks and settings by agent. Changes groups shared skill aliases. Choose an
+  agent to inspect its links and independent installs. Git status uses the last
+  fetched upstream.
 - **Tools → Dotfiles**. Compare `~/dotfiles` branches, commits, dirty state and
   ahead/behind counts against each machine’s last fetch. With actions enabled,
   confirm **Update machine** or **Update all** to fetch and fast-forward each
   eligible checkout from its own upstream. Dirty and diverged checkouts are
   skipped. [Update rules](brain/features/hub.md#dotfiles) cover unavailable machines.
-- **Tools → Versions**. Select an installed version of skep, Remuda, TokenGauge,
-  Kiln, TailGauge or Veil to confirm an update on that machine. The tool runs
-  its own updater. Updating Veil can restart the desktop shell. Restart running
-  skep services separately to use the new binary. Choose **Update machine** for
-  one row or **Update all** for the fleet. Review the list and keep the tab open
-  while Skep runs the updaters.
+- **Tools → Versions**. Each confirmed upgrade shows the installed version and
+  the available release. Hover, focus or tap the change to open release notes.
+  **Read again** forces fresh checks. Choose **Update** for one tool,
+  **Update machine** for a row or **Update all** for the fleet. Review each
+  transition and its side effects, then keep the tab open during updates.
+  Older agents and report-only machines show installed versions only.
+- **Tools → Router**. Hover, focus or tap a service warning to see its cause
+  and suggested remedy when known. Skep never runs diagnostic suggestions.
 
 Review the machine and change before confirming. Watch progress in the row or at the bottom of the page, even after switching views. The next report shows the
 result, usually within ten seconds or about a minute for tools and setups.

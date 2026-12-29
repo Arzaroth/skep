@@ -208,19 +208,35 @@ and on **Read again**. A silent machine or failed check is labelled. Router show
 Remuda service check separately from the proxy settings. Enter the origin of a machine's
 Remuda page to open its own proxy controls. No proxy key is sent to skep's hub.
 
-Versions compares skep, Remuda, TokenGauge, Kiln, TailGauge and Veil. On a
-machine with controls enabled, select an installed version and confirm the
-update. The agent checks the tool name and installed version, then runs the
-tool’s own `--update` with a 150 second timeout. The page reads versions again
-after confirmation. Veil may restart the desktop shell. Running skep processes
-keep their previous version until restarted. Report-only machines cannot update.
+Hover, focus or tap a service badge for [diagnostic details](../decisions/DEC-20261229-9f624c-router-diagnostics.md).
+The agent recognizes selected causes and remedies in Remuda’s `serve` check,
+including running and installed versions. Only the known categories and numeric
+versions travel. Unknown details remain unavailable. Suggestions are text only.
 
-**Update machine** runs the eligible tools for one row. **Update all** groups
-the same actions by machine. The confirmation lists the exact installed versions
-and skips machines that cannot take actions. The page starts up to four queues
-per batch. Each queue sends one request at a time, checks availability before
-continuing and stops on failure. Switching views keeps progress visible. Closing
-the tab or logging out drops unsent requests. A running updater can still finish.
+Versions compares installed skep, Remuda, TokenGauge, Kiln, TailGauge and Veil.
+Machines can match and still need upgrades. An arrow shows a newer release.
+Hover, focus or tap the change for its release link. **Read again** bypasses
+the [release cache](../decisions/DEC-20261229-5a1c2b-release-previews.md).
+Agents run each installed tool’s `--check-update` with six seconds per check
+and force a live check for TailGauge. They cache results by installed version
+in `$XDG_STATE_HOME/skep/releases.json` for 15 minutes, retrying failures after
+a minute. Older agents and hourly inventories supply installed versions only.
+Failed, unsupported, stale, unknown and separately managed results allow no action.
+
+With controls enabled, **Update** selects one tool, **Update machine** selects
+eligible upgrades in one row and **Update all** groups eligible rows. Review
+each transition. Veil restarts the shell, Kiln updates its installed widget,
+TailGauge refreshes installed frontends and Remuda syncs its services. Restart
+running skep and TokenGauge processes separately. The agent checks permissions,
+installed version and available release again before running the tool’s own
+`--update` with a 150 second timeout. These updaters select the latest release
+themselves. If the installed result differs from the preview, verification fails
+and that machine’s queue stops. The page reads versions after confirmed updates.
+
+The page starts up to four queues per batch. Each sends one request at a time,
+checks availability before continuing and stops on failure. Switching views keeps
+progress visible. Closing the tab or logging out drops unsent requests. A running
+updater can still finish.
 
 For system packages the agent checks pacman,
 dpkg-query, rpm and Homebrew in order. The first installed one supplies the list.
@@ -280,7 +296,7 @@ after 30 days.
 - [Dispatch tests](../../src/hub_jobs_checks.blood)
 
 - [Dotfiles](../../src/dotfiles.blood), [Git checks](../../src/dotfiles_checks.blood) and [page tests](../../web/tests.test.ts)
-- [src/inspect.blood](../../src/inspect.blood)
+- [src/inspect.blood](../../src/inspect.blood), [release checks](../../src/releases.blood), [action tests](../../src/asked_checks.blood)
 - [web/src/views/Inspection.svelte](../../web/src/views/Inspection.svelte)
 - [src/events.blood](../../src/events.blood)
 - [src/log.blood](../../src/log.blood)
