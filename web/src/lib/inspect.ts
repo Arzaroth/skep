@@ -1,4 +1,28 @@
+export interface Checkout {
+  branch: string;
+  head: string;
+  dirty: boolean;
+  upstream: string;
+  ahead: number | null;
+  behind: number | null;
+}
+
+export function canFastForward(repo: Checkout) {
+  return repo.dirty === false && !!repo.branch && repo.branch !== "(detached)" && !!repo.head && !!repo.upstream &&
+    repo.ahead != null && repo.behind != null && (!repo.ahead || !repo.behind);
+}
+
+export function position({ ahead, behind, upstream }: Checkout) {
+  if (!upstream) return "No upstream";
+  if (ahead == null || behind == null) return "Unknown";
+  if (ahead && behind) return `Diverged · ${ahead} ahead, ${behind} behind`;
+  if (ahead) return `${ahead} ahead`;
+  if (behind) return `${behind} behind`;
+  return "Up to date";
+}
+
 export interface Inspection {
+  checkout?: Checkout;
   reported_at?: number;
   updatable?: string[];
   installed?: boolean;

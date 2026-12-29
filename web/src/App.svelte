@@ -62,7 +62,7 @@
           <Search />
         {:else if route.view === "activity"}
           <Activity {machines} />
-        {:else if route.view === "router" || route.view === "maintenance"}
+        {:else if route.view === "router" || route.view === "maintenance" || route.view === "dotfiles"}
           <Inspection view={route.view} {machines} />
         {:else if route.view === "tokens"}
           <Tokens {machines} />

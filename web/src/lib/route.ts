@@ -8,6 +8,7 @@ export const PAGES = {
   models: "Models",
   router: "Router",
   maintenance: "Versions",
+  dotfiles: "Dotfiles",
   activity: "Activity",
   search: "Search",
 } as const;
@@ -18,7 +19,7 @@ export const SECTIONS: { name: string; pages: [Page, ...Page[]] }[] = [
   { name: "Jobs", pages: ["jobs"] },
   { name: "Storage", pages: ["storage"] },
   { name: "Usage", pages: ["quotas", "tokens"] },
-  { name: "Tools", pages: ["agents", "models", "router", "maintenance"] },
+  { name: "Tools", pages: ["agents", "models", "router", "maintenance", "dotfiles"] },
   { name: "Activity", pages: ["activity"] },
 ];
 
