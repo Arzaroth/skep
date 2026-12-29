@@ -53,11 +53,12 @@ export function sharingRule(before: Sharing, disabled: boolean, mode: "all" | "n
   return projects.length ? { disabled, projects } : null;
 }
 
-export function placementRule(enabled: boolean, balance: boolean, workers: string[], origins: string, tasks: string): Placement | null {
-  const lines = (text: string) => [...new Set(text.split("\n").map(line => line.trim()).filter(Boolean))];
+export function placementRule(before: Placement, enabled: boolean, balance: boolean, workers: string[], origins: string, tasks: string): Placement | null {
+  if (!enabled) return { ...before, enabled: false };
+  const lines = (text: string) => [...new Set(text.split("\n").map(line => line.trim().replace(/\s+/g, " ")).filter(Boolean))];
   const projects = lines(origins);
-  const exact = lines(tasks).map(task => task.replace(/\s+/g, " "));
-  if (enabled && (!workers.length || !projects.length || !exact.length)) return null;
+  const exact = lines(tasks);
+  if (!workers.length || !projects.length || !exact.length) return null;
   return { enabled, balance, workers, projects, tasks: exact };
 }
 

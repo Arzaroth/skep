@@ -17,7 +17,7 @@
   let problem = $state("");
   const machines = $derived(hub.state?.machines ?? []);
   const candidates = $derived(machines.filter(m => m.sharing && m.name !== sender));
-  const after = $derived(placementRule(enabled, mode === "balance", workers, projects, tasks));
+  const after = $derived(before && placementRule(before, enabled, mode === "balance", workers, projects, tasks));
 
   export function open(machine: Machine) {
     if (pending || !machine.placement) return;
