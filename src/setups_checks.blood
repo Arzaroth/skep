@@ -72,7 +72,9 @@ fn installed_changes(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std
     assert changed.contains(".matcher") && !changed.contains("group order") && changed.contains("model: other")
     let old = before.clone()
     let claude = old.remove("Claude Code") ?? std.Map.new<str, skep.setups.Item>()
-    claude.insert("skills/synced", skep.setups.Item {})
+    let sync = skep.setups.Item {}
+    sync.parts.insert(".last-complete-round", "old")
+    claude.insert("skills/synced", sync)
     old.insert("Claude Code", claude)
     let pi = old.remove("Pi") ?? std.Map.new<str, skep.setups.Item>()
     let prefs = pi.remove("settings.json") ?? skep.setups.Item {}
@@ -85,6 +87,10 @@ fn installed_changes(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std
     let compared = kept.compared()
     assert compared.machines.lookup("old") is .Some(one) && one.differences.is_empty()
     assert !std.json.encode(compared).contains("synced") && std.json.encode(compared).contains("\"shared\":true")
+    let real = set_up(tmp, "regular")?
+    write(tmp, "home/regular/.claude/skills/synced", "installed")?
+    kept.machines.insert("regular", skep.drift.Read { at: 2, setup: skep.setups.read(real)? })
+    assert std.json.encode(kept.compared()).contains("skills/synced")
 }
 
 pub fn two_machines_set_up_alike_do_not_differ(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.setups.Unreadable } {
