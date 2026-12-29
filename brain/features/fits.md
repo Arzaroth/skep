@@ -15,6 +15,8 @@ A resource it does not ask for never blocks it, even when that one is full.
 
 For [remote jobs](remote.md#which-machine), the hub checks project permissions
 and the requested platform before comparing resources.
+[Automatic placement](remote.md#automatic-placement) requires room now on
+an idle worker, and skips even partial reservations.
 
 On Jobs, the free RAM of a worker takes account of active reservations and RAM
 promised to running jobs. A ready worker may still lack the room a particular job needs.

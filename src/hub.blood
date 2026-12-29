@@ -167,9 +167,14 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
         return match hub.trusted(ask)? {
             .Err(refused) => refused.clone(),
             .Ok(machine) => {
-                if ask.method == "POST" && ask.path == "/api/jobs" {
+                if ask.method == "GET" && ask.path == "/api/jobs/placement" {
+                    if hub.sharing()?.lookup(machine) is .Some(rule) && rule.disabled { return json(200, Placement {}) }
+                    return json(200, hub.placement(machine)?)
+                }
+                let automatic = ask.path == "/api/jobs/automatic"
+                if ask.method == "POST" && (ask.path == "/api/jobs" || automatic) {
                     let text = c.text(skep.hub_jobs.MOST_ORDER)?
-                    return hub.dispatch(machine, text)?
+                    return hub.dispatch(machine, text, automatic)?
                 }
                 hub.jobs.answer(machine, ask, mut c)?
             },
@@ -214,6 +219,7 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
             }
             json(200, invitation)
         },
+        "POST /api/placement" => hub.change_placement(ask, mut c)?,
         "POST /api/sharing" => hub.change_sharing(ask, mut c)?,
         "POST /api/action" => hub.act(ask, mut c)?,
         "POST /api/ask" => hub.ask_all(mut c)?,
@@ -371,23 +377,27 @@ fn Hub.log_in(hub: Hub, mut c: skep.listen.Connection) -> skep.listen.Answer nee
 }
 
 @derive(std.Json)
-struct Machine { name: str, seen: Option<u64>, report: Option<skep.report.Report>, peak: Option<skep.history.Sample>, sharing: Option<Sharing>, allowed: std.Vec<str> }
+struct Machine { name: str, seen: Option<u64>, report: Option<skep.report.Report>, peak: Option<skep.history.Sample>, sharing: Option<Sharing>, placement_revision: u64, placement: Option<Placement>, allowed: std.Vec<str> }
 
 @derive(std.Json)
 struct State { now: u64, machines: std.Vec<Machine>, attention: std.Vec<skep.attention.Alert> }
 
 fn Hub.state(hub: Hub, now: u64) -> State needs { std.sys.Fs, std.sys.Stdio } fails { skep.store.BadFile } {
     let start = std.u64.saturating_sub(now, HOUR)
+    let placement_revision = skep.auth.placement_revision(hub.folder)?
     let last_hour = skep.history.since("${hub.folder}/history", start, now)?
     let seen = hub.known_machines()?
     let reporters = skep.auth.reporters(hub.folder)?
     let rules = hub.sharing()?
+    let placements = skep.auth.placements(hub.folder)?
     let machines = std.Vec.new<Machine>()
     for name in skep.auth.machines(hub.folder)? {
         let one = seen.lookup(name)
         let sharing: Option<Sharing> = if reporters.contains(name) { .None } else { .Some(rules.lookup(name) ?? unrestricted()) }
         machines.push(Machine {
             sharing: sharing.clone(),
+            placement_revision,
+            placement: if sharing is .Some(_) { .Some(placements.lookup(name) ?? Placement {}) } else { .None },
             allowed: if sharing is .Some(_) && one is .Some(last) && last.report.takes is .Some(takes) { takes.projects.clone() } else { std.Vec.new() },
             name: name.clone(),
             seen: if one is .Some(one) { .Some(one.at) } else { .None },
@@ -609,7 +619,7 @@ fn Hub.change_sharing(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connect
     json(200, Done {})
 }
 
-fn Hub.dispatch(hub: Hub, machine: str, text: str) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { skep.store.BadFile, skep.run.Refused } {
+fn Hub.dispatch(hub: Hub, machine: str, text: str, automatic: bool) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { skep.store.BadFile, skep.run.Refused } {
     let held = skep.store.lock(hub.folder)?
     defer std.sys.Fs.close(move held) ?? ()
     let rules = hub.sharing()?
@@ -617,5 +627,6 @@ fn Hub.dispatch(hub: Hub, machine: str, text: str) -> skep.listen.Answer needs {
     let reporters = skep.auth.reporters(hub.folder)?
     let seen = hub.known_machines()?
     for name in reporters.keys() { let _ = seen.remove(name) }
-    hub.jobs.open(machine, text, seen, rules)?
+    let placement: Option<Placement> = if automatic { .Some(hub.placement(machine)?) } else { .None }
+    hub.jobs.open(machine, text, seen, rules, placement)?
 }

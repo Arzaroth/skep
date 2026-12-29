@@ -11,6 +11,17 @@ watts when reported. AC requirements affect only incoming jobs. Controls
 remain available with a fresh report. Stale workers show the report age first. Neither wattage measures the entire computer. Linux uses
 [power supplies](../../src/power.blood) and omits combined figures for multiple batteries.
 
+## Job placement
+
+**Jobs → Workers → Placement** controls [automatic placement](remote.md#automatic-placement)
+from each trusted sender. The dashboard reads settings with the machine state.
+Saving requires a session, `X-Skep-Action: placement` and the previous settings
+at `POST /api/placement`. The hub stores rules with the machine registrations.
+Removing a sender or a preferred worker clears every rule that names it.
+The hub rejects saves from dialogs opened before a removal. Reopen the dialog to select a replacement. Disabling sharing suspends placement.
+A trusted machine can read its own rule at `GET /api/jobs/placement` and request
+placement with `POST /api/jobs/automatic`. Reports and activity omit task arguments.
+
 ## Machines
 
 `skep hub add <name>` prints a token once. On that machine, `skep join <url>` asks

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Choose workers for approved CPU tasks in Jobs → Workers → Placement. Rank them
+  or prefer the most free RAM. Ordinary runs stay local until enabled. Use
+  `--local` to skip automatic placement for one run.
+
 - Show confirmed tool upgrades, release links and per-machine transitions before
   updating. **Read again** refreshes release checks.
 - Explain Remuda service warnings in Router, including running and installed versions.

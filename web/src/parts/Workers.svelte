@@ -7,6 +7,7 @@
   import type { Machine } from "../lib/types.ts";
   import Ago from "./Ago.svelte";
   import Choice from "./Choice.svelte";
+  import PlacementSettings from "./PlacementSettings.svelte";
   import SharingSettings from "./SharingSettings.svelte";
   import Name from "./Name.svelte";
   import Reserved from "./Reserved.svelte";
@@ -17,6 +18,7 @@
     ready: "Ready", busy: "Busy", reserved: "Reserved", paused: "Paused", unavailable: "Unavailable", local: "Local only",
   } satisfies Record<Availability, string>;
   const keys = Object.keys(labels) as Availability[];
+  let placement: PlacementSettings;
   let editor: SharingSettings;
   let wanted = $state<Availability | "all">("all");
   const rows = $derived(machines.map((machine) => ({ machine, state: availability(machine, hub.now) })));
@@ -71,6 +73,12 @@
                 {#if machine.sharing}
                   <button onclick={() => editor.open(machine)} aria-label={"Settings for " + machine.name}>Settings</button>
                 {/if}
+                {#if machine.placement}
+                  <button onclick={() => placement.open(machine)} aria-label={"Placement from " + machine.name}>Placement</button>
+                  {#if machine.placement.enabled && !machine.sharing?.disabled}
+                    <div class="none">CPU → {machine.placement.balance ? "Most free RAM" : machine.placement.workers.join(" → ")}</div>
+                  {/if}
+                {/if}
                 {#if takes?.projects.length && enabled(machine.name) && report}
                   <ActionButton label={report.paused ? "Resume" : "Pause"}
                     target={{ machine: machine.name, kind: report.paused ? "resume" : "pause" }} />
@@ -87,3 +95,4 @@
   <p class="about none">Ready workers have RAM to spare and no running or waiting jobs. Each job still has to fit.</p>
 </section>
 <SharingSettings bind:this={editor} />
+<PlacementSettings bind:this={placement} />

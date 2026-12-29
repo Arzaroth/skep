@@ -5,6 +5,38 @@ the [hub](hub.md) as if it ran here: same project, same folder, its output as it
 and its exit code. `--on any` lets the hub choose. `--bring <path>` copies a file or
 folder back when the command ends, also when it failed. Input is not passed on.
 
+## Automatic placement
+
+Ordinary runs default to local. In **Jobs → Workers → Placement** on the
+**sending** machine, enable automatic CPU jobs. Add trusted workers and put
+them in order, or choose **Most free RAM** to balance among them. Add exact
+Git origins without credentials or a final `.git`, one per line. Case matters.
+Enter the complete words after `--` for each approved task. Every task applies
+to every listed project, including its subfolders and worktrees. Extra arguments
+do not match. The lists are saved on the hub. Never put secrets in them.
+
+Only approve noninteractive builds and tests that can run in the
+[worker sandbox](#what-a-job-can-reach). Verify the toolchain and dependencies
+on each worker with an explicit run first. Git history, new files and edits
+travel with the job. Ignored files, environment, input and access to local
+services do not travel. Output and the exit code come back. Generated files
+stay on the worker. Use `--local` for local artifacts or `--on` with `--bring`
+to request files. Both explicit placement options bypass the rule.
+
+A positive VRAM or disk request, `--path`, `--alone`, redirected input other
+than the null device, nested jobs and worker sandboxes stay local. Task words
+can use ASCII letters, digits and `._-:`. Paths, empty words, shell expressions
+and a single dash cannot match. A linked sender asks for its own rule with a
+two-second timeout before preparing a snapshot. An old or unreachable hub,
+a project that cannot be sent or a lack of ready workers leaves the job local.
+
+The hub rechecks the rule at admission, excludes the sender and applies the
+[ordinary restrictions](#which-machine). A worker must fit the job now and
+have no active reservation, queue entries or pending assignments. Its local
+queue still has the final say. Once code upload starts, any error is returned
+to the caller. There is no local retry, even after a lost response. Automatic
+jobs are offered only once to prevent duplicate execution.
+
 ## Which machine
 
 Both named workers and `--on any` default to the sender’s OS and CPU architecture.
@@ -107,7 +139,7 @@ use `--bring`. The hub must support detaching and keeps the job for at most
 
 ## When something goes away
 
-A machine that took a job and gives no sign of it for ten seconds is offered it again, since
+For explicit placement, a machine that took a job and gives no sign of it for ten seconds is offered it again, since
 its agent may have restarted in between.
 
 The hub drops an ordinary job a minute after its sender or its worker went silent, and the worker then
@@ -127,6 +159,9 @@ and the results stay on the hub only until the sender has them.
 Each needs the token of a machine, and a job is open to its two machines only.
 
 ## Sources
+
+- [Automatic placement](../decisions/DEC-20261229-d15972-automatic-placement.md)
+- [src/placement.blood](../../src/placement.blood) `Placement`, [src/remote.blood](../../src/remote.blood) `automatic`
 
 - [Worker platforms and sharing](../decisions/DEC-20261229-724a89-worker-platforms.md)
 - [src/orders.blood](../../src/orders.blood) `Platform`, [src/hub.blood](../../src/hub.blood) `dispatch`

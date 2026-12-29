@@ -11,10 +11,15 @@ fn refused(why: str) -> skep.run.Refused { skep.run.Refused { why: why.clone() }
 
 fn unusable(error: std.sys.IoError) -> skep.run.Refused { skep.run.Refused { why: "${error}" } }
 
-/// The project as it is in this folder, committed beside its branches and without touching its index.
-pub fn snapshot(sources: skep.Sources, folder: str, spare: str) -> Work needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+pub fn origin(sources: skep.Sources, folder: str) -> (str, str) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
     let root = ask(sources, folder, ["rev-parse", "--show-toplevel"]) catch { skep.run.Refused { why } => fail refused("only a git project can be sent: ${why}") }
     let url = ask(sources, root, ["remote", "get-url", "origin"]) catch { _ => fail refused("this project has no `origin`, which is what names it on other machines") }
+    (root, url)
+}
+
+/// The project as it is in this folder, committed beside its branches and without touching its index.
+pub fn snapshot(sources: skep.Sources, folder: str, spare: str) -> Work needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+    let (root, url) = origin(sources, folder)?
     let head = ask(sources, root, ["rev-parse", "--verify", "HEAD^{commit}"])?
     if ask(sources, root, ["rev-parse", "--is-shallow-repository"])? == "true" { fail refused("this clone is shallow, run `git fetch --unshallow` first") }
     let index = ask(sources, root, ["rev-parse", "--git-path", "index"])?
