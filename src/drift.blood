@@ -34,7 +34,7 @@ pub fn compare(wanted: std.Map<str, std.Map<str, skep.setups.Item>>, found: std.
         for item in names(there, here) {
             let .Some(old) = there.get_view(item) else { differences.push(Difference { agent: agent.clone(), item: item.clone(), what: .Extra }); continue }
             let .Some(new) = here.get_view(item) else { differences.push(Difference { agent: agent.clone(), item: item.clone(), what: .Missing }); continue }
-            if difference(old, new) is .Some((what, parts, lines)) {
+            if difference(old, new, agent == "Codex" && item == "hooks.json") is .Some((what, parts, lines)) {
                 differences.push(Difference { agent: agent.clone(), item: item.clone(), what, parts: parts.clone(), lines: lines.clone() })
             }
         }
@@ -42,7 +42,71 @@ pub fn compare(wanted: std.Map<str, std.Map<str, skep.setups.Item>>, found: std.
     differences
 }
 
-fn difference(wanted: skep.setups.Item, found: skep.setups.Item) -> Option<(What, std.Vec<Part>, std.Vec<str>)> {
+struct Groups { fields: std.Map<str, std.Map<str, str>> = std.Map.new() }
+
+fn hook_field(name: str) -> Option<(str, str, str)> {
+    let .Some(event) = skep.project.halves(name, "[") else { return .None }
+    if !event.before.starts_with("hooks.") { return .None }
+    let .Some(group) = skep.project.halves(event.after, "].") else { return .None }
+    let index = std.num.parse_u64(group.before) catch { _ => return .None }
+    if group.before != "${index}" { return .None }
+    .Some((event.before.clone(), group.before.clone(), group.after.clone()))
+}
+
+fn hooks_by_event(parts: std.Map<str, str>) -> std.Map<str, Groups> {
+    let events = std.Map.new<str, Groups>()
+    for name in names(parts, parts) {
+        let .Some((event, index, field)) = hook_field(name) else { continue }
+        let groups = events.remove(event) ?? Groups {}
+        let fields = groups.fields.remove(index) ?? std.Map.new<str, str>()
+        fields.insert(field.clone(), parts.lookup(name) ?? "")
+        groups.fields.insert(index.clone(), fields)
+        events.insert(event.clone(), groups)
+    }
+    events
+}
+
+fn Groups.order(groups: Groups, reference: Groups) -> Option<str> {
+    let count = reference.fields.len()
+    if count < 2 || count != groups.fields.len() || count > 128 { return .None }
+    let used = std.Set.new<u64>()
+    let order = std.Vec.new<str>()
+    for here in 0..count {
+        let .Some(fields) = groups.fields.get_view("${here}") else { return .None }
+        for there in 0..count {
+            if used.contains(there) { continue }
+            let .Some(other) = reference.fields.get_view("${there}") else { return .None }
+            if fields == other {
+                let _ = used.insert(there)
+                order.push("${there + 1}")
+                break
+            }
+        }
+        if order.len() != here + 1 { return .None }
+    }
+    .Some(std.text.join(order, " → "))
+}
+
+fn summarize_hooks(wanted: skep.setups.Item, found: skep.setups.Item, mut parts: std.Vec<Part>) {
+    let before = hooks_by_event(wanted.parts)
+    let after = hooks_by_event(found.parts)
+    for event in before.keys() {
+        let .Some(old) = before.get_view(event) else { continue }
+        let .Some(new) = after.get_view(event) else { continue }
+        let .Some(order) = new.order(old) else { continue }
+        let original = old.order(old)
+        if original == .Some(order.clone()) { continue }
+        let kept = std.Vec.new<Part>()
+        for part in parts {
+            if hook_field(part.name) is .Some((key, _, _)) && key == event { continue }
+            kept.push(part.clone())
+        }
+        kept.push(Part { name: "${event} group order", wanted: original, found: .Some(order) })
+        parts = move kept
+    }
+}
+
+fn difference(wanted: skep.setups.Item, found: skep.setups.Item, hooks: bool) -> Option<(What, std.Vec<Part>, std.Vec<str>)> {
     if found.error is .Some(why) { return .Some((.Unreadable, std.Vec.new(), [why.clone()])) }
     if wanted.error is .Some(why) { return .Some((.Unreadable, std.Vec.new(), [why.clone()])) }
     if wanted.text is .Some(old) && found.text is .Some(new) {
@@ -56,6 +120,7 @@ fn difference(wanted: skep.setups.Item, found: skep.setups.Item) -> Option<(What
         let part = Part { name: name.clone(), wanted: wanted.parts.lookup(name), found: found.parts.lookup(name) }
         if part.wanted != part.found { parts.push(part) }
     }
+    if hooks && !parts.is_empty() { summarize_hooks(wanted, found, mut parts) }
     if parts.is_empty() && wanted.text == found.text { return .None }
     .Some((.Differs, parts, std.Vec.new()))
 }
@@ -140,7 +205,7 @@ pub struct Read {
 }
 
 @derive(std.Json)
-pub struct File { agent: str, item: str, unreadable: bool }
+pub struct File { agent: str, item: str, unreadable: bool, shared: bool = false }
 
 @derive(std.Json)
 pub struct Inventory { files: std.Vec<File> = std.Vec.new(), repositories: std.Map<str, std.Map<str, str>> = std.Map.new() }
@@ -151,7 +216,8 @@ fn inventory(read: Read) -> Inventory {
         let .Some(items) = read.setup.get_view(agent) else { continue }
         for item in names(items, items) {
             let .Some(one) = items.get_view(item) else { continue }
-            result.files.push(File { agent: agent.clone(), item: item.clone(), unreadable: one.error is .Some(_) })
+            let shared = item.starts_with("skills/") && one.parts.lookup("links to") == .Some("~/.agents/${item}")
+            result.files.push(File { agent: agent.clone(), item: item.clone(), unreadable: one.error is .Some(_), shared })
         }
     }
     for name in ["cc-plans", "skills"] {
@@ -175,15 +241,33 @@ pub fn Kept.keep_only(mut kept: Kept, known: std.Vec<str>) {
     if kept.baseline is .Some(name) { if !known.contains(name) { kept.baseline = .None } }
 }
 
+fn Read.comparable(move read: Read) -> Read {
+    if read.setup.remove("Claude Code") is .Some(items) {
+        if items.get_view("skills/synced") is .Some(sync) && !sync.parts.contains("links to") && sync.error is .None {
+            let _ = items.remove("skills/synced")
+        }
+        if !items.is_empty() { read.setup.insert("Claude Code", items) }
+    }
+    if read.setup.remove("Pi") is .Some(items) {
+        if items.remove("settings.json") is .Some(settings) {
+            settings.without_pi_state()
+            items.insert("settings.json", settings)
+        }
+        read.setup.insert("Pi", items)
+    }
+    read
+}
+
 pub fn Kept.compared(kept: Kept) -> Compared {
     let compared = Compared { baseline: kept.baseline.clone(), baseline_at: .None, baseline_agents: std.Vec.new(), machines: std.Map.new() }
-    let wanted: Option<Read> = if kept.baseline is .Some(name) { kept.machines.lookup(name) } else { .None }
+    let wanted: Option<Read> = if kept.baseline is .Some(name) { kept.machines.lookup(name).map({ move read => Read.comparable(move read) }) } else { .None }
     if wanted is .Some(read) {
         compared.baseline_at = .Some(read.at)
         compared.baseline_agents = names(read.setup, read.setup)
     }
     for name in names(kept.machines, kept.machines) {
         let .Some(read) = kept.machines.lookup(name) else { continue }
+        let read = Read.comparable(move read)
         compared.inventory.insert(name.clone(), inventory(read))
         if kept.baseline == .Some(name.clone()) { continue }
         let differences = if wanted is .Some(base) { compare(base.setup, read.setup) } else { std.Vec.new<Difference>() }

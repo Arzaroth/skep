@@ -22,8 +22,9 @@
   const agents = $derived([...new Set(machine?.list.map((f) => f.agent))]);
   const active = $derived(agents.includes(agent) ? agent : "");
   const section = $derived(filter || (machine?.changes.length ? "Changes" : "All"));
-  const shown = $derived(machine?.list.filter((file) => (!active || active === file.agent) &&
-    (section === "All" || (section === "Changes" ? file.change || file.unreadable : category(file.item) === section))) ?? []);
+  const shown = $derived(section === "Changes" && !active ? machine?.changes ?? [] :
+    machine?.list.filter((file) => (!active || active === file.agent) &&
+      (section === "All" || (section === "Changes" ? file.change || file.unreadable : category(file.item) === section))) ?? []);
   const kinds: Record<string, string> = { "+ ": "ins", "- ": "del" };
   const display = (value: string | null) => value === null ? "Not set" : value.startsWith("content #") ? "Different" : value;
   const labels = { missing: "Missing", extra: "Only here", unreadable: "Unreadable", differs: "Changed" };
@@ -144,6 +145,7 @@
           {:else if diff}<span class="warn">{labels[diff.what]}</span>
           {:else}<span class="good">{base === machine.name ? "Installed" : "Matches"}</span>{/if}
         </header>
+        {#if file.aliases?.length}<p class="none">Also linked by {file.aliases.join(", ")}.</p>{/if}
         {#if diff?.parts.length}
           <div class="fields captions"><span>Setting or file</span><span>{machine.name}</span><span>{base} (baseline)</span></div>
           {#each diff.parts as part}

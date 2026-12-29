@@ -109,7 +109,7 @@ export interface Difference {
   parts: { name: string; found: string | null; wanted: string | null }[];
   lines: string[];
 }
-export interface SetupFile { agent: string; item: string; unreadable: boolean }
+export interface SetupFile { agent: string; item: string; unreadable: boolean; shared?: boolean }
 export interface SetupInventory { files: SetupFile[]; repositories: Record<string, Record<string, string>> }
 export interface Setups {
   inventory?: Record<string, SetupInventory>;
