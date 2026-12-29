@@ -1161,3 +1161,38 @@ test("the setup command verifies the release, pairs privately and enables a user
     assert.match(run("y", checksum).stderr, /already exists/);
   }
 });
+
+test("switching the newest machine keeps matching fleet and hub readings across resets", async () => {
+  const { historyOf } = await import("./src/lib/limits.ts");
+  const account = "Codex", window = "Weekly", profile = "same";
+  const gauge = (name: string, read_at: number) => ({
+    name, read_at, error: null, value: { profiles: { Codex: profile }, rows: [{ label: account, overview: [{ label: window, fraction: .5 }] }] },
+  }) as never;
+  const full = { profile, account, window, machine: "desk", points: every([[1, .91], [2, .99], [4, .15]]) };
+  const trail = { profile, window, points: every([[3, .1], [4, .2], [8, .2], [9, .5]]) };
+  const usage = {
+    now: 9 * HOUR,
+    limits: [full, { ...full, machine: "away", points: every([[9, .5]]) },
+      { ...full, profile: "other", points: every([[2, .42]]) }, { ...full, profile: undefined, points: every([[2, .6]]) }],
+    machines: { away: { read_at: 20, error: null, value: { rows: [], trails: [trail, trail,
+      { ...trail, profile: "other", points: every([[4, .9]]) }, { ...trail, window: "Session", points: every([[4, .8]]) }] } } },
+  };
+  for (const latest of ["away", "desk"]) {
+    const row = quotas([gauge("desk", 20), gauge("away", latest === "away" ? 21 : 19)])[0]!;
+    assert.equal(row.machine, latest);
+    assert.deepEqual(historyOf(usage, row, window), every([[1, .91], [2, .99], [3, .1], [4, .2], [5, .2], [6, .2], [7, .2], [8, .2], [9, .5]]));
+  }
+  assert.deepEqual(historyOf(usage, { label: account, machine: "desk" }, window), every([[2, .6]]));
+  assert.deepEqual(historyOf(usage, { label: account, machine: "away" }, window), []);
+  assert.deepEqual(historyOf(null, { label: account, machine: "desk", profile }, window), []);
+});
+
+test("separate trails and changing readings leave genuine gaps", async () => {
+  const { historyOf } = await import("./src/lib/limits.ts");
+  const row = { label: "Claude", machine: "away", profile: "work" };
+  const trail = (points: ReturnType<typeof every>) => ({ profile: "work", window: "Session", points });
+  const trails = [trail(every([[1, .2]])), trail(every([[5, .2], [9, .5], [10, 1]]))];
+  const usage = { now: 9 * HOUR, limits: [], machines: { desk: { read_at: 4, error: null, value: { rows: [], trails } } } };
+  const points = historyOf(usage, row, "Session");
+  assert.deepEqual(sampled(points, 0, 9 * HOUR, 9), [.2, .2, .2, null, .2, .2, .2, null, .5]);
+});

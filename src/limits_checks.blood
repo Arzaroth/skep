@@ -6,6 +6,7 @@ fn weekly(at: u64, used: str) -> std.Vec<skep.limits.Limit> fails { std.json.Bad
 }
 
 pub fn a_limit_is_kept_when_it_changes_and_once_an_hour(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { std.json.Bad, std.sys.IoError, skep.store.BadFile } {
+    fleet_trails(tmp)?
     let folder = "${tmp.path()}/limits"
     let last = std.Vec.new<skep.limits.Limit>()
     for (at, used) in [(10u64, "0.5"), (70u64, "0.5"), (130u64, "0.51"), (3700u64, "0.51"), (3730u64, "0.51"), (3800u64, "0.1")] {
@@ -15,4 +16,43 @@ pub fn a_limit_is_kept_when_it_changes_and_once_an_hour(tmp: std.r#test.TempDir)
     skep.limits.add(folder, skep.limits.Limit { at: 40, machine: "gone", account: "Claude", window: "Weekly", used: 0.4 })?
     let courses = skep.limits.since(folder, 0, 3799, ["tower"])?
     assert std.json.encode(courses) == "[{\"machine\":\"tower\",\"account\":\"Claude\",\"window\":\"Weekly\",\"points\":[{\"at\":10,\"used\":0.5},{\"at\":130,\"used\":0.51},{\"at\":3730,\"used\":0.51}]}]"
+}
+
+fn fleet_trails(tmp: std.r#test.TempDir) needs { std.sys.Fs } fails { std.json.Bad, std.sys.IoError, skep.store.BadFile } {
+    let dir = "${tmp.path()}/gauge"
+    let row = r#"{"rows":[{"id":"claude","label":"Claude","window_labels":["Session","Weekly"],"updated_iso":"today","overview":[{"label":"Weekly","fraction":0.55}]}]}"#
+    let snapshot = r#"{"payloads":[{"provider":"claude","active":false,"accountDigest":"wrong","usage":{"updatedAt":"today"}},{"provider":"claude","active":true,"credential":"private","accountDigest":"secret","usage":{"updatedAt":"today","extraRateWindows":[{"title":"Extra","id":"extra"}]}}]}"#
+    let history = r#"{"trails":[{"provider":"claude","accountDigest":"wrong","window":"secondary","samples":[[5000,90]]},{"provider":"claude","accountDigest":"secret","window":"secondary","samples":[[1000,1],[2000,2],[800001999,40],[800002000,101],[900000000,99]]},{"provider":"claude","accountDigest":"secret","window":"extra","samples":[[800002000,15]]}],"closed":[{"provider":"claude","accountDigest":"secret","window":"primary","samples":[[800003000,7]]}]}"#
+    std.sys.Fs.make_dir_all(dir)?
+    std.sys.write_text("${dir}/tokengauge-usage.json", snapshot)?
+    std.sys.write_text("${dir}/tokengauge-window-fleet.json", history)?
+    let original = skep.readings.Tool { read_at: 800010, value: std.json.Value.parse(row)? }
+    let quotas = original.clone()
+    let usage = skep.readings.Tool { value: std.json.Value.parse("{}")? }
+    skep.trails.attach(dir, row, mut quotas, mut usage)
+    let limits = skep.limits.of("one", quotas)
+    assert limits.len() == 1 && limits[0].profile.len == 64
+    let sent = std.json.encode(usage.value)
+    for private in ["secret", "private", "wrong", "0.9", "1.01"] { assert !sent.contains(private) && !std.json.encode(quotas.value).contains(private) }
+    assert sent.contains(limits[0].profile) && skep.attention.items(usage.value, "trails").len() == 3
+    assert sent.contains(r#""window":"Weekly","points":[{"at":2,"used":0.02},{"at":800001,"used":0.4}]"#)
+    assert sent.contains(r#""window":"Extra""#) && sent.contains(r#""window":"Session""#)
+    let folder = "${dir}/limits"
+    let last = std.Vec.new<skep.limits.Limit>()
+    for limit in skep.limits.changed(mut last, limits) { skep.limits.add(folder, limit)? }
+    std.sys.write_text("${dir}/tokengauge-usage.json", snapshot.replace("secret", "another"))?
+    quotas = original.clone()
+    usage = skep.readings.Tool { value: std.json.Value.parse("{}")? }
+    skep.trails.attach(dir, row, mut quotas, mut usage)
+    assert std.json.encode(usage.value) == "{}"
+    for limit in skep.limits.changed(mut last, skep.limits.of("one", quotas)) { skep.limits.add(folder, limit)? }
+    assert skep.limits.since(folder, 0, 800010, ["one"])?.len() == 2
+    std.sys.write_text("${dir}/tokengauge-window-fleet.json", "{")?
+    std.sys.write_text("${dir}/tokengauge-window-history.json", history)?
+    std.sys.write_text("${dir}/tokengauge-usage.json", snapshot)?
+    quotas = original.clone()
+    skep.trails.attach(dir, row.replace("today", "yesterday"), mut quotas, mut usage)
+    assert quotas.value.get_view("profiles").is_none() && std.json.encode(usage.value) == "{}"
+    skep.trails.attach(dir, row, mut quotas, mut usage)
+    assert std.json.encode(usage.value) == sent
 }
