@@ -56,7 +56,7 @@ refuses links, hidden values, instructions, skills, hooks and arbitrary paths.
 - The [comparison rules](../decisions/DEC-20261229-6c1ac6-setup-comparisons.md)
   exclude Claude’s generated `skills/synced/` directory. Older reports are
   filtered by their sync marker. A regular file or a skill with a top-level
-  `SKILL.md` named synced remains visible.
+  `SKILL.md` named synced remains visible even if a sync marker remains.
   Other ignored directories such as an independent Impeccable install still count.
   When a shared skill is missing or extra, Changes lists its matching aliases
   together. Select an agent or All to inspect each link. Broken links stay visible.

@@ -230,7 +230,8 @@ TailGauge and TokenGauge refresh installed frontends and Remuda syncs its
 services. TokenGauge may restart its daemon. Restart running skep services
 separately. Each queued upgrade carries the check time. The page and hub reject
 expired checks. The agent requires the same fresh, saved preview, checks
-permissions and rechecks both versions. For skep it downloads the exact approved
+permissions and rechecks both versions. Only one upgrade can run per agent state
+folder at a time. For skep it downloads the exact approved
 version and verifies the checksum. Other tools select their latest release with
 `--update` under a 150 second timeout. If the result differs, verification fails
 and that machine’s queue stops. The page reads versions after confirmed updates.

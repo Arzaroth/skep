@@ -8,11 +8,11 @@
 
 **When** 2026-12-29
 
-**What** Use fixed per-tool check commands on live inspections. Reuse successful results for 15 minutes by installed version and failures for one minute. Allow manual refresh. Limit each check to six seconds. Offer only validated, newer releases. Bind each upgrade to the saved preview by tool, versions and check time. Reject expired steps before dispatch and on the agent. Verify both releases, pin the Skep download and check the installed result.
+**What** Use fixed per-tool check commands on live inspections. Reuse successful results for 15 minutes by installed version and failures for one minute. Allow manual refresh. Limit each check to six seconds. Offer only validated, newer releases. Bind each upgrade to the saved preview by tool, versions and check time. Reject expired steps before dispatch and on the agent. Serialize upgrades with a nonblocking lock in the agent state folder, verify both releases, download the pinned Skep release to an exclusively created file and check the installed result.
 
 **Why** Equal installed versions can both be old. A tool can also be current or externally managed. Opening Versions repeatedly should avoid needless network traffic, and a cached answer alone cannot authorize an installation.
 
-**Where** `src/releases.blood#check`, `src/update.blood#number`, `src/inspect.blood#versions`, `src/asked.blood#reply`, `src/actions.blood#perform`, `src/hub.blood#act`, `brain/impact.json`, `web/src/lib/inspect.ts#preview`, `web/src/lib/actions.svelte.ts#updateTargets`, `web/src/parts/Details.svelte`, `web/src/parts/ActionButton.svelte`, `web/src/parts/ActionDialog.svelte`, `web/src/parts/UpdateTools.svelte`, `web/src/views/Inspection.svelte`
+**Where** `src/releases.blood#check`, `src/update.blood#number`, `src/update.blood#update`, `src/inspect.blood#versions`, `src/asked.blood#reply`, `src/actions.blood#perform`, `src/hub.blood#act`, `brain/impact.json`, `web/src/lib/inspect.ts#preview`, `web/src/lib/actions.svelte.ts#updateTargets`, `web/src/parts/Details.svelte`, `web/src/parts/ActionButton.svelte`, `web/src/parts/ActionDialog.svelte`, `web/src/parts/UpdateTools.svelte`, `web/src/views/Inspection.svelte`
 
 **Tests** `src/asked_checks.blood#previews`, `web/tests.test.ts`
 
