@@ -386,7 +386,7 @@ fn Hub.state(hub: Hub, now: u64) -> State needs { std.sys.Fs, std.sys.Stdio } fa
     let seen = hub.known_machines()?
     let reporters = skep.auth.reporters(hub.folder)?
     let rules = hub.sharing()?
-    let placements = hub.placements()?
+    let placements = skep.auth.placements(hub.folder)?
     let machines = std.Vec.new<Machine>()
     for name in skep.auth.machines(hub.folder)? {
         let one = seen.lookup(name)

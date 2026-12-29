@@ -18,6 +18,7 @@ struct Secrets {
     password: Option<str> = .None,
     machines: std.Map<str, str> = std.Map.new(),
     only_report: std.Vec<str> = std.Vec.new(),
+    @std.Json(omit_empty) placements: std.Map<str, skep.hub.Placement> = std.Map.new(),
     sessions: std.Map<str, u64> = std.Map.new(),
     @std.Json(omit_empty) invitations: std.Map<str, Pending> = std.Map.new(),
 }
@@ -120,12 +121,33 @@ pub fn remove_machine(folder: str, name: str) needs { std.sys.Fs, skep.enter.Lib
     let was_known = change<bool>(folder, { mut secrets =>
         let was_known = secrets.machines.contains(name)
         let _ = secrets.machines.remove(name)
+        for sender in secrets.placements.keys() {
+            if sender == name || (secrets.placements.lookup(sender) is .Some(rule) && rule.workers.contains(name)) {
+                let _ = secrets.placements.remove(sender)
+            }
+        }
         let others = std.Vec.new<str>()
         for one in secrets.only_report { if one != name { others.push(one.clone()) } }
         secrets.only_report = others
         was_known
     })?
     if !was_known { fail refused("${name} is not known") }
+}
+
+pub fn placements(folder: str) -> std.Map<str, skep.hub.Placement> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    read(folder)?.placements
+}
+
+pub fn save_placement(folder: str, machine: str, before: skep.hub.Placement, after: skep.hub.Placement) -> bool needs { std.sys.Fs, skep.enter.LibcThreads } fails { skep.store.BadFile } {
+    change<bool>(folder, { mut secrets =>
+        if !secrets.machines.contains(machine) || secrets.only_report.contains(machine) { return false }
+        if (secrets.placements.lookup(machine) ?? skep.hub.Placement {}) != before { return false }
+        for name in after.workers {
+            if !secrets.machines.contains(name) || secrets.only_report.contains(name) { return false }
+        }
+        secrets.placements.insert(machine.clone(), after.clone())
+        true
+    })?
 }
 
 pub fn machines(folder: str) -> std.Vec<str> needs { std.sys.Fs } fails { skep.store.BadFile } {

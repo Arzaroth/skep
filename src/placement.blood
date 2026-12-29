@@ -28,18 +28,14 @@ pub fn Placement.allows(rule: Placement, order: skep.orders.Order) -> bool {
         order.disk.count == 0 && !order.alone && !order.detach && order.bring.is_empty()
 }
 
-fn Hub.placements(hub: Hub) -> std.Map<str, Placement> needs { std.sys.Fs } fails { skep.store.BadFile } {
-    skep.store.read<std.Map<str, Placement>>(hub.folder, "placement", std.Map.new())?
-}
-
 fn Hub.placement(hub: Hub, machine: str) -> Placement needs { std.sys.Fs } fails { skep.store.BadFile } {
-    hub.placements()?.lookup(machine) ?? Placement {}
+    skep.auth.placements(hub.folder)?.lookup(machine) ?? Placement {}
 }
 
 @derive(std.Json)
 struct ChangePlacement { machine: str, before: Placement, after: Placement }
 
-fn Hub.change_placement(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock } fails { skep.listen.Unread, skep.store.BadFile } {
+fn Hub.change_placement(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> skep.listen.Answer needs { std.sys.Fs, std.sys.Net, std.sys.Clock, skep.enter.LibcThreads } fails { skep.listen.Unread, skep.store.BadFile } {
     if ask.header("x-skep-action") != .Some("placement") { return refused(403, "confirm the change from the page") }
     let body = c.text(65536)?
     let change = std.json.decode<ChangePlacement>(body) catch { std.json.Bad { .. } => return refused(400, "cannot read job placement settings") }
@@ -59,17 +55,11 @@ fn Hub.change_placement(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Conne
     }
     let seen = std.Set.new<str>()
     for name in rule.workers {
-        let missing = !machines.contains(name) || reporters.contains(name)
-        if name == change.machine || (missing && (rule.enabled || !change.before.workers.contains(name))) || !seen.insert(name.clone()) {
+        if name == change.machine || !machines.contains(name) || reporters.contains(name) || !seen.insert(name.clone()) {
             return refused(400, "choose distinct trusted workers other than the sender")
         }
     }
-    let saved = skep.store.update<std.Map<str, Placement>, bool>(hub.folder, "placement", std.Map.new(), { mut rules =>
-        if (rules.lookup(change.machine) ?? Placement {}) != change.before { false } else {
-            rules.insert(change.machine.clone(), change.after.clone())
-            true
-        }
-    })?
+    let saved = skep.auth.save_placement(hub.folder, change.machine, change.before, rule)?
     if !saved { return refused(409, "job placement changed, reopen settings") }
     json(200, Done {})
 }
