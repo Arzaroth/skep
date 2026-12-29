@@ -243,7 +243,7 @@ pub fn Kept.keep_only(mut kept: Kept, known: std.Vec<str>) {
 
 fn Read.comparable(move read: Read) -> Read {
     if read.setup.remove("Claude Code") is .Some(items) {
-        if items.get_view("skills/synced") is .Some(sync) && sync.error is .None &&
+        if items.get_view("skills/synced") is .Some(sync) && sync.error is .None && !sync.parts.contains("SKILL.md") &&
             (sync.parts.contains(".last-complete-round") || sync.parts.is_empty()) {
             let _ = items.remove("skills/synced")
         }
