@@ -90,6 +90,10 @@ pub fn maintenance(sources: skep.Sources) -> Maintenance needs { std.sys.Process
             tools.insert(name.clone(), found)
         }
     }
+    packages(sources, move tools, move updatable)
+}
+
+fn packages(sources: skep.Sources, move tools: std.Map<str, str>, move updatable: std.Vec<str>) -> Maintenance needs { std.sys.Process } {
     let managers: std.Vec<(str, std.Vec<str>)> = [
         ("pacman", ["-Q"]),
         ("dpkg-query", ["-W", "-f=$${db:Status-Status} $${binary:Package} $${Version}\\n"]),

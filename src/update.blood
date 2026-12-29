@@ -20,7 +20,7 @@ pub fn newer(sources: skep.Sources) -> Option<str> needs { std.sys.Process } fai
     .None
 }
 
-fn number(version: str) -> Option<std.Vec<u64>> {
+pub fn number(version: str) -> Option<std.Vec<u64>> {
     let parts = std.Vec.new<u64>()
     for part in std.text.split(version, ".") { parts.push(std.num.parse_u64(part) catch { _ => return .None }) }
     if parts.len() == 3 { .Some(parts) } else { .None }
