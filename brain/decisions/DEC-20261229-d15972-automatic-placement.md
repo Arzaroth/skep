@@ -8,7 +8,7 @@
 
 **When** 2026-12-29
 
-**What** The dashboard owner may allow ordinary CPU runs to move from one trusted sender to selected workers. Match exact Git projects and complete task words on the sender and again on the hub. Pick the first ready worker or the ready worker with the most free RAM. Remove affected rules atomically with machine registrations. Keep explicit choices independent. Only offer an automatic job once. Allow local fallback before starting the upload.
+**What** The dashboard owner may allow ordinary CPU runs to move from one trusted sender to selected workers. Match exact Git projects and complete task words on the sender and again on the hub. Pick the first ready worker or the ready worker with the most free RAM. Remove affected rules atomically with machine registrations and reject edits opened before a removal. Keep explicit choices independent. Only offer an automatic job once. Allow local fallback before starting the upload.
 
 **Why** A worker can take a project without being suitable for every task in it. The remote sandbox has separate files, no stdin and limited access to tools, services and the network. A lost upload response can mean a job already started.
 

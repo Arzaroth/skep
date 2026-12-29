@@ -18,7 +18,7 @@ from each trusted sender. The dashboard reads settings with the machine state.
 Saving requires a session, `X-Skep-Action: placement` and the previous settings
 at `POST /api/placement`. The hub stores rules with the machine registrations.
 Removing a sender or a preferred worker clears every rule that names it.
-Reusing a name requires a new placement decision. Disabling sharing suspends placement.
+The hub rejects saves from dialogs opened before a removal. Reopen the dialog to select a replacement. Disabling sharing suspends placement.
 A trusted machine can read its own rule at `GET /api/jobs/placement` and request
 placement with `POST /api/jobs/automatic`. Reports and activity omit task arguments.
 
