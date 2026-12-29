@@ -68,6 +68,8 @@ pub struct Run {
     max_wait: Option<Time>,
     @cli.Command(help: "Run on another machine, by name, or on `any` that has room", conflicts: "path")
     on: Option<str>,
+    @cli.Command(help: "Keep this job on this machine even with automatic placement", conflicts: "on")
+    local: bool,
     @cli.Command(help: "Worker architecture (x86_64 or aarch64), defaults to this machine", require: "on", conflicts: "platform")
     arch: Option<str>,
     @cli.Command(help: "Worker system (linux or macos), defaults to this machine", require: "on", conflicts: "platform")

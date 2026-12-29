@@ -21,6 +21,35 @@ pub fn send(sources: skep.Sources, folder: str, order: skep.orders.Order) -> u8 
     sending.send(order)?
 }
 
+pub fn has_input() -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    if std.sys.Stdio.is_tty(0) { return false }
+    let input = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str("/dev/stdin")) catch { _ => return true }
+    let empty = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str("/dev/null")) catch { _ => return true }
+    input.file_id() is .None || input.file_id() != empty.file_id()
+}
+
+pub fn automatic(sources: skep.Sources, folder: str, order: skep.orders.Order) -> Option<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { skep.run.Refused } {
+    if order.ram.count == 0 || order.vram.count != 0 || order.disk.count != 0 || order.alone || !skep.hub.plain_task(order.command) { return .None }
+    let link = skep.agent.link(sources) catch { _ => return .None }
+    let answer = skep.agent.call(sources, link, "/api/jobs/placement", .Nothing, .None, .Seconds { most: 2 }) catch { _ => return .None }
+    let rule = std.json.decode<skep.hub.Placement>(std.text.from_utf8_lossy(answer.view_of())) catch { _ => return .None }
+    if !rule.enabled || !rule.tasks.contains(std.text.join(order.command, " ")) { return .None }
+    let (_, url) = skep.project.origin(sources, folder) catch { _ => return .None }
+    let project = skep.project.identity(url) catch { _ => return .None }
+    if !rule.projects.contains(project) { return .None }
+    let sending = prepare(sources, folder, link) catch { _ => return .None }
+    defer std.sys.Fs.remove_tree(sending.spare) ?? ()
+    let (work, chosen) = sending.open(order, .Some(rule.clone())) catch { _ => {
+        skep.run.say("automatic placement unavailable, keeping this job local")
+        return .None
+    } }
+    let job = "/api/jobs/${chosen.id}"
+    defer sending.stop(job)
+    if !chosen.checked_platform || !rule.workers.contains(chosen.machine) { return .None }
+    sending.pack(work, chosen) catch { _ => return .None }
+    .Some(sending.run_packed(order, work, chosen, job)?)
+}
+
 fn prepare(sources: skep.Sources, folder: str, link: skep.agent.Link) -> Sending needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
     let state = sources.state_folder() catch { skep.store.BadFile.Unusable { path, why } => fail refused("${path}: ${why}") }
     let spare = "${state}/sending/${std.sys.Process.pid()}"
@@ -29,10 +58,15 @@ fn prepare(sources: skep.Sources, folder: str, link: skep.agent.Link) -> Sending
     Sending { sources: sources.clone(), link: link.clone(), folder: folder.clone(), spare: spare.clone() }
 }
 
-fn Sending.open(sending: Sending, order: skep.orders.Order) -> (skep.project.Work, Chosen) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+fn Sending.open(sending: Sending, order: skep.orders.Order, placement: Option<skep.hub.Placement> = .None) -> (skep.project.Work, Chosen) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
     let work = skep.project.snapshot(sending.sources, sending.folder, "${sending.spare}/index")?
     let order = skep.orders.Order { snapshot: work.snapshot.clone(), ..order.clone() }
-    let answer = sending.call("/api/jobs", .Text { text: std.json.encode(order) })?
+    let path = "/api/jobs"
+    if placement is .Some(rule) {
+        if !rule.allows(order) { fail refused("this job stays local") }
+        path = "/api/jobs/automatic"
+    }
+    let answer = sending.call(path, .Text { text: std.json.encode(order) })?
     let chosen = std.json.decode<Chosen>(std.text.from_utf8_lossy(answer.view_of())) catch { std.json.Bad { .. } => fail refused("${sending.link.url}: this is not the answer of a hub") }
     (work, chosen)
 }
@@ -49,6 +83,11 @@ fn Sending.send(sending: Sending, order: skep.orders.Order) -> u8 needs { std.sy
         return 0
     }
     defer sending.stop(job)
+    sending.pack(work, chosen)?
+    sending.run_packed(order, work, chosen, job)?
+}
+
+fn Sending.run_packed(sending: Sending, order: skep.orders.Order, work: skep.project.Work, chosen: Chosen, job: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { skep.run.Refused } {
     sending.upload(work, chosen, job)?
     let end = sending.follow(chosen.machine, job, "")?
     if end.files { sending.bring(job, order.bring)? }
@@ -68,6 +107,7 @@ fn check(id: str) fails { skep.run.Refused } {
 fn Sending.upload_detached(sending: Sending, work: skep.project.Work, chosen: Chosen, job: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { skep.run.Refused } {
     if !chosen.detach { fail refused("this hub does not support detached jobs") }
     check(chosen.id)?
+    sending.pack(work, chosen)?
     sending.upload(work, chosen, job)?
     std.sys.Stdio.write_out("${chosen.id}\n") catch { error => fail unusable(error) }
 }
@@ -87,9 +127,12 @@ pub fn detached(sources: skep.Sources, id: str, cancel: bool) -> u8 needs { std.
     end.code
 }
 
+fn Sending.pack(sending: Sending, work: skep.project.Work, chosen: Chosen) needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused } {
+    skep.project.pack(sending.sources, work, chosen.known ?? std.Vec.new<str>(), "${sending.spare}/code")?
+}
+
 fn Sending.upload(sending: Sending, work: skep.project.Work, chosen: Chosen, job: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { skep.run.Refused } {
     let file = "${sending.spare}/code"
-    skep.project.pack(sending.sources, work, chosen.known ?? std.Vec.new<str>(), file)?
     let _ = sending.call("${job}/code", .File { path: file }, .None, .WhileItMoves)?
     let changed = if work.changed == 0 { "" } else if work.changed == 1 { " with 1 changed file" } else { " with ${work.changed} changed files" }
     skep.run.say("sent to ${chosen.machine}${changed}")

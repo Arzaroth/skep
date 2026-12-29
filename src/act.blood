@@ -215,6 +215,11 @@ fn run(asked: Run, sources: skep.Sources) -> Outcome needs { std.sys.Fs, std.sys
         let code = skep.remote.send(sources, ".", order) catch { skep.run.Refused { why } => fail Failure { text: why, code: 125 } }
         return .Reply { text: "", code }
     }
+    if !asked.local && asked.path is .None && asked.sandbox is .None && std.sys.Env.var("SKEP_JOB") is .None && !skep.remote.has_input() {
+        let order = remote_order(asked, "any", max_wait)
+        let placed = skep.remote.automatic(sources, ".", order) catch { skep.run.Refused { why } => fail Failure { text: why, code: 125 } }
+        if placed is .Some(code) { return .Reply { text: "", code } }
+    }
     let request = skep.run.Request {
         ram: asked.ram.bytes,
         vram: asked.vram.bytes,
