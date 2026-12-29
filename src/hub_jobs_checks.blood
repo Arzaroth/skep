@@ -193,9 +193,11 @@ fn sharing_rules(port: u16, tower: str, leaf: str, me: str) needs { std.sys.Net 
     assert call(port, path, owner, incoming).status == "200"
     assert call(port, "POST /api/jobs", bearer(tower), ORDER).status == "409"
     assert call(port, path, owner, "{\"machine\":\"tower\",\"before\":${send},\"after\":${part}}").status == "200"
-    assert call(port, "POST /api/jobs", bearer(me), ORDER.replace("/me/", "/other/")).status == "409"
+    assert call(port, "GET /api/state", session).body.contains("\"takes\":{\"projects\":[\"example.com/me/*\"]")
+    assert call(port, "POST /api/jobs", bearer(me), ORDER.replace("/me/", "/other/")).body.contains("on this hub")
     assert call(port, "POST /api/report", bearer(tower), WORKER.replace(PROJECTS, "\"projects\":[\"example.com/me/app\"]")).status == "200"
     assert call(port, "POST /api/jobs", bearer(me), ORDER.replace("/app", "/else")).status == "409"
+    assert call(port, "GET /api/state", session).body.contains("\"takes\":{\"projects\":[\"example.com/me/app\"]")
     let id = new_job(port, me, false)
     assert call(port, path, owner, "{\"machine\":\"tower\",\"before\":${part},\"after\":${all}}").status == "200"
     assert call(port, "POST /api/jobs/${id}/stop", bearer(me)).status == "200"

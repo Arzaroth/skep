@@ -186,6 +186,15 @@ test("the jobs of a worktree are listed with their project", () => {
   assert.deepEqual(folders.map(fleet.projectOf), ["/r/skep", "/r/skep", "/r/other", "/r/skep", "/r/skep"]);
 });
 
+test("sharing preserves filters when disabled and distinguishes all, none and selected", () => {
+  const prior = { disabled: false, projects: ["host/team/*"] };
+  assert.deepEqual(fleet.sharingRule(prior, true, "none", ""), { ...prior, disabled: true });
+  assert.deepEqual(fleet.sharingRule(prior, false, "all", ""), { disabled: false, projects: null });
+  assert.deepEqual(fleet.sharingRule(prior, false, "none", ""), { disabled: false, projects: [] });
+  assert.deepEqual(fleet.sharingRule(prior, false, "list", "  host/team/*\n\nhost/team/* "), prior);
+  assert.equal(fleet.sharingRule(prior, false, "list", "  "), null);
+});
+
 test("platforms distinguish operating systems, architectures and older reports", () => {
   assert.equal(fleet.platformName(null), "Platform unknown");
   assert.equal(fleet.platformName(built({})), "Platform unknown");
