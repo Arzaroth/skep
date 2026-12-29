@@ -144,7 +144,7 @@ fn is_commit(text: str) -> bool {
 }
 
 /// Git on this folder, whatever repository the one who started skep was in.
-fn git(sources: skep.Sources, folder: str, words: [str], with: std.Vec<str> = std.Vec.new()) -> std.sys.Command {
+pub fn git(sources: skep.Sources, folder: str, words: [str], with: std.Vec<str> = std.Vec.new()) -> std.sys.Command {
     let command = std.sys.command("env")
     for name in sources.variables {
         if name.starts_with("GIT_") {

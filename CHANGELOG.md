@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compare `~/dotfiles` commits and working trees in Tools → Dotfiles. Fetch and
+  fast-forward one machine or all eligible machines after confirmation.
+
 ## 0.8.0 - 2026-12-29
 
 - Filter incoming projects or disable sending and receiving jobs from Jobs → Workers.

@@ -1,7 +1,7 @@
 import { Asking, type Replies } from "./asking.svelte.ts";
 import { currentReport, places } from "./fleet.ts";
 import { hub } from "./hub.svelte.ts";
-import { tools, updatable, type Inspection } from "./inspect.ts";
+import { canFastForward, tools, updatable, type Checkout, type Inspection } from "./inspect.ts";
 import type { CleanupTarget, Difference, Machine, Place, Reserved } from "./types.ts";
 
 type Part = Difference["parts"][number];
@@ -11,12 +11,14 @@ type Action =
   | { kind: "cancel" | "stop"; pid: number; started: string; program: string }
   | { kind: "load" | "unload"; model: string }
   | { kind: "clean"; what: string; targets: CleanupTarget[]; choice?: string; place?: Place }
-  | { kind: "update"; tool: string; version: string }
+  | { kind: "update"; tool: string; version: string; stamp?: string }
   | { kind: "sync"; setting: { baseline: string; agent: string; item: string; part: Part } };
 
 export type Request = Action & { machine: string };
 
 export type Update = Extract<Request, { kind: "update" }>;
+
+export const dotfiles = $state({ revision: 0 });
 
 export const actions = $state<{ selected: Request | null; tasks: Operation[]; updates: Update[] }>({ selected: null, tasks: [], updates: [] });
 
@@ -80,6 +82,7 @@ export class Operation {
     if ("pid" in target) return target.program + " (PID " + target.pid + ")";
     if ("tool" in target) {
       const prefix = this.steps.length > 1 ? (this.index + 1) + " of " + this.steps.length + " · " : "";
+      if (target.stamp) return target.tool + " " + target.version.slice(0, 10) + " · " + target.stamp;
       return prefix + target.tool + " " + target.version;
     }
     if ("model" in target) return target.model;
@@ -95,7 +98,7 @@ export class Operation {
       return other.kind === "clean" && other.targets.some((t) => t.path === chosen?.path && t.stamp === chosen.stamp);
     }
     if ("pid" in target) return "pid" in other && target.pid === other.pid && target.started === other.started;
-    if ("tool" in target) return "tool" in other && target.tool === other.tool && target.version === other.version;
+    if ("tool" in target) return "tool" in other && target.tool === other.tool && target.version === other.version && target.stamp === other.stamp;
     if ("model" in target) return "model" in other && target.model === other.model;
     if ("setting" in target) {
       if (!("setting" in other)) return false;
@@ -165,9 +168,16 @@ async function execute(task: Operation, payload: object) {
       break;
     }
     task.confirmed++;
-    if (target.kind === "update") actions.updates.push(target);
+    if (target.kind === "update" && target.tool !== "Dotfiles") actions.updates.push(target);
   }
   task.finished = hub.now;
+  if (task.target.kind === "update" && task.target.tool === "Dotfiles") dotfiles.revision++;
+}
+
+export function dotfilesTargets(machine: string, value: Checkout | null | undefined): Update[] {
+  if (!enabled(machine) || running(machine) || !value || !canFastForward(value)) return [];
+  const target: Update = { machine, kind: "update", tool: "Dotfiles", version: value.head, stamp: value.branch + " " + value.upstream };
+  return current(target) ? [] : [target];
 }
 
 export function updateTargets(machine: string, value: Inspection | null | undefined): Update[] {

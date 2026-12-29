@@ -91,6 +91,7 @@ Usage and Tools hold several pages, shown as tabs. Each view has its own address
 | `/quotas` | each quota with its forecast, and how full it was over the last 8 days |
 | `/models` | the local models of all machines |
 | `/router` | Remuda service health, active logins and proxy settings |
+| `/dotfiles` | branch, commit, local changes and upstream position of each machine’s `~/dotfiles` |
 | `/maintenance` | shown as **Versions**: version differences and searchable installed packages on each machine |
 | `/activity` | ended jobs, resolved alerts, setup and version changes, hub starts and recent logs |
 | `/search` | what was said to the agents of every machine that [shares it](search.md) |
@@ -178,6 +179,28 @@ skep journal. Each agent filters secrets and email addresses. Machines that only
 are excluded. The hub holds replies in memory for up to five minutes. Logging out clears
 the page, including replies still on the way.
 
+## Dotfiles
+
+**Tools → Dotfiles** asks each agent for its local Git status when opened and on
+**Read again**. It shows the branch, short commit ID (hover for the full ID),
+working tree and ahead/behind counts against the last fetched upstream. Dirty
+includes staged, unstaged and untracked files. Filenames, file contents, remote
+URLs and command output stay on the machine. A missing checkout, unreadable
+status or unavailable machine appears in its own row. Report-only machines
+cannot answer this question.
+
+With [actions enabled](#actions), **Update machine** or **Update all** lists the
+eligible machines, commits and branches for confirmation. Each machine follows
+its own configured remote branch. A clean checkout matching the last fetch may
+still have changes to fetch. Dirty or diverged checkouts, detached
+heads and branches without a known upstream cannot update. The agent checks the branch, upstream,
+commit and working tree again before and after fetching. Only a fast-forward is
+allowed. It leaves local commits intact and refuses to overwrite ignored files.
+No installation script runs. Keep the tab open for queued machines. The page
+reads status again after the batch, including failures.
+
+See the [dotfiles decision](../decisions/DEC-20261229-b3bcb6-dotfiles.md).
+
 ## Router and Versions
 
 Both pages [ask the machines](../decisions/DEC-20261226-11675a-operations.md) on opening
@@ -256,6 +279,7 @@ after 30 days.
 - [Sharing settings](../../web/src/parts/SharingSettings.svelte) and [Workers](../../web/src/parts/Workers.svelte)
 - [Dispatch tests](../../src/hub_jobs_checks.blood)
 
+- [Dotfiles](../../src/dotfiles.blood), [Git checks](../../src/dotfiles_checks.blood) and [page tests](../../web/tests.test.ts)
 - [src/inspect.blood](../../src/inspect.blood)
 - [web/src/views/Inspection.svelte](../../web/src/views/Inspection.svelte)
 - [src/events.blood](../../src/events.blood)

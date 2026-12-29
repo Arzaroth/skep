@@ -1,0 +1,67 @@
+namespace skep.checks
+
+pub fn dotfiles_only_fast_forward(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.store.BadFile, skep.run.Refused, std.json.Bad, std.Malformed } {
+    let sources = host(tmp)?
+    let folder = "home/dotfiles"
+    let update = skep.actions.Action { machine: "tower", kind: "update", tool: "Dotfiles", stamp: "main origin/main" }
+    assert denied(sources, update)
+    write(tmp, "config.toml", "[hub]\nallow_actions = true\n")?
+    assert denied(sources, update)
+    std.sys.Fs.make_dir_all("${tmp.path()}/home/dotfiles")?
+    git(tmp, "home", "init -q")?
+    assert denied(sources, update)
+    write(tmp, "home/origin/item", "original")?
+    git(tmp, "home/origin", "init -q")?
+    git(tmp, "home/origin", "add item")?
+    git(tmp, "home/origin", "commit -qm initial")?
+    git(tmp, "home", "clone -q origin dotfiles")?
+    let first = skep.dotfiles.read(sources)?
+    assert !first.dirty && first.branch == "main" && first.upstream == "origin/main" && first.ahead == .Some(0) && first.behind == .Some(0)
+    update.version = first.head.clone()
+    skep.actions.apply(sources, update)?
+    write(tmp, "home/origin/item", "second")?
+    git(tmp, "home/origin", "commit -qam second")?
+    write(tmp, "home/dotfiles/private", "kept")?
+    let report = skep.inspect.inspect(sources, "dotfiles")?.encode()
+    assert report.contains("\"dirty\":true") && !report.contains("private") && denied(sources, update)
+    std.sys.Fs.remove("${tmp.path()}/home/dotfiles/private")?
+    write(tmp, "home/dotfiles/item", "local")?
+    assert skep.dotfiles.read(sources)?.dirty && denied(sources, update)
+    git(tmp, folder, "add item")?
+    assert denied(sources, update)
+    git(tmp, folder, "restore --staged --worktree item")?
+    git(tmp, folder, "switch -qc other --track origin/main")?
+    assert denied(sources, update)
+    git(tmp, folder, "switch -q main")?
+    assert skep.dotfiles.read(sources)?.behind == .Some(0)
+    git(tmp, folder, "config branch.main.mergeOptions --squash")?
+    skep.actions.apply(sources, update)?
+    let advanced = skep.dotfiles.read(sources)?
+    assert !advanced.dirty && advanced.head != first.head && advanced.behind == .Some(0)
+    assert std.sys.Fs.read_text("${tmp.path()}/home/dotfiles/item")? == "second" && denied(sources, update)
+    update.version = skep.dotfiles.read(sources)?.head.clone()
+    git(tmp, folder, "remote set-url origin ../missing")?
+    assert denied(sources, update)
+    git(tmp, folder, "remote set-url origin ${tmp.path()}/home/origin")?
+    write(tmp, "home/dotfiles/.git/info/exclude", "ignored\n")?
+    write(tmp, "home/dotfiles/ignored", "local")?
+    write(tmp, "home/origin/ignored", "upstream")?
+    git(tmp, "home/origin", "add ignored")?
+    git(tmp, "home/origin", "commit -qm collision")?
+    assert denied(sources, update)
+    assert std.sys.Fs.read_text("${tmp.path()}/home/dotfiles/ignored")? == "local"
+    std.sys.Fs.remove("${tmp.path()}/home/dotfiles/ignored")?
+    skep.actions.apply(sources, update)?
+    git(tmp, folder, "commit -qm local --allow-empty")?
+    git(tmp, "home/origin", "commit -qm remote --allow-empty")?
+    update.version = skep.dotfiles.read(sources)?.head.clone()
+    assert denied(sources, update)
+    let diverged = skep.dotfiles.read(sources)?
+    assert diverged.head == update.version && diverged.ahead == .Some(1) && diverged.behind == .Some(1)
+    assert denied(sources, update)
+    git(tmp, folder, "branch --unset-upstream")?
+    update.stamp = "main "
+    assert denied(sources, update)
+    git(tmp, folder, "switch -q --detach")?
+    assert skep.dotfiles.read(sources)?.branch == "(detached)"
+}
