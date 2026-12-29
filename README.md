@@ -144,6 +144,11 @@ on each request. A report-only token cannot take actions.
   Selecting it changes only the comparison. Open a difference to apply one
   supported preference to another machine. Inspect installed instructions, skills,
   hooks and settings by agent. Git status uses the last fetched upstream.
+- **Tools → Dotfiles**. Compare `~/dotfiles` branches, commits, dirty state and
+  ahead/behind counts against each machine’s last fetch. With actions enabled,
+  confirm **Update machine** or **Update all** to fetch and fast-forward each
+  eligible checkout from its own upstream. Dirty and diverged checkouts are
+  skipped. [Update rules](brain/features/hub.md#dotfiles) cover unavailable machines.
 - **Tools → Versions**. Select an installed version of skep, Remuda, TokenGauge,
   Kiln, TailGauge or Veil to confirm an update on that machine. The tool runs
   its own updater. Updating Veil can restart the desktop shell. Restart running
