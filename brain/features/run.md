@@ -10,6 +10,9 @@ returns its exit code.
 
 ## Waiting
 
+While holding the queue lock, skep removes stale entries and applies the
+requested change. The result owns its data so it can outlive the locked queue.
+
 Jobs start in the order they arrived, as long as they fit:
 
 - A running job counts at the size it asked for, less the RAM and GPU memory it
