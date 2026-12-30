@@ -39,22 +39,49 @@ def download(version):
     return program
 
 
+def pin(root, name):
+    tool = tomllib.loads((root / ".mise.toml").read_text())["tools"].get(name)
+    version = tool["version"] if isinstance(tool, dict) else tool
+    if version is not None and not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise ValueError(f"Expected a numeric {name} pin in {root}/.mise.toml")
+    return version
+
+
+def locate(program, name, version):
+    tool = f"{name}@{version}"
+    subprocess.run(["mise", "install", tool], check=True)
+    return subprocess.check_output(["mise", "which", program, "--tool", tool], text=True).strip()
+
+
 def install(root=Path(".")):
-    version = tomllib.loads((root / ".mise.toml").read_text())["tools"]["github:anomalyco/blood"]
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-        raise ValueError(f"Expected a numeric Blood pin in {root}/.mise.toml")
+    version = pin(root, "github:anomalyco/blood")
+    if version is None:
+        raise ValueError(f"Expected a Blood pin in {root}/.mise.toml")
     if os.getenv("GITHUB_ACTIONS") == "true":
         return download(version)
-    tool = f"github:anomalyco/blood@{version}"
-    subprocess.run(["mise", "install", tool], check=True)
-    return subprocess.check_output(["mise", "which", "blood", "--tool", tool], text=True).strip()
+    return locate("blood", "github:anomalyco/blood", version)
+
+
+def environment(root):
+    # CI has no mise here and links with the LLD of the runner.
+    if os.getenv("GITHUB_ACTIONS") == "true":
+        return None
+    # Revisions older than the LLD pin borrow the one of this checkout.
+    version = pin(root, "conda:lld") or pin(Path("."), "conda:lld")
+    linker = Path(locate("ld.lld", "conda:lld", version))
+    # An option on a tool makes the shims of mise refuse a folder they do not trust.
+    return os.environ | {
+        "PATH": f"{linker.parent}{os.pathsep}{os.environ['PATH']}",
+        "MISE_TRUSTED_CONFIG_PATHS": str(root),
+    }
 
 
 def prepare(root):
     blood = install(root)
+    env = environment(root)
 
     def run(*command):
-        subprocess.run(command, cwd=root, check=True)
+        subprocess.run(command, cwd=root, env=env, check=True)
 
     run(".repo/sqlite")
     run(".repo/page")
