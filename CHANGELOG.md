@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-30
+
 - Keep quota graphs stable when the newest report switches machines. Combine
   TokenGauge fleet history with hub readings for the same verified account.
 
