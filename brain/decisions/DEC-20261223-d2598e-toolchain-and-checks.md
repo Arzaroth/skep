@@ -8,9 +8,9 @@
 
 **When** 2026-12-23
 
-**What** Pin Node and Blood in mise. The shared scripts use the Python of the machine, because the scanner job installs its tools without the project ones and fails on a pinned Python. `blood check` has to pass, while `blood lint` only advises. Hold line coverage at 98%. Report incomplete scans as warnings with the path and allow each scanner rule ten seconds per file. Compare the tests of the built program between both ends of a PR. Tell OCR to read `.blood` files, which it skips otherwise.
+**What** Pin Node, Blood and, on Linux, LLD in mise. Clang comes from the system. The Linux release job names LLD in `install_args`, the Mac jobs do not. The shared scripts use the Python of the machine, because the scanner job installs its tools without the project ones and fails on a pinned Python. `blood check` has to pass, while `blood lint` only advises. Hold line coverage at 98%. Report incomplete scans as warnings with the path and allow each scanner rule ten seconds per file. Compare the tests of the built program between both ends of a PR. Tell OCR to read `.blood` files, which it skips otherwise.
 
-**Why** The same versions locally and in CI make a failure reproducible. The licence matches the other small tools of the maintainer.
+**Why** The same versions locally and in CI make a failure reproducible. Blood links with the first `ld.lld` on the PATH. On 2026-12-30 mise got an LLD that no project had pinned, and its shim made every Blood build here fail. Releases linked with the LLD of the Ubuntu runner, 18.1.3 for 0.9.0. Do not pin `conda:clang`: with LLD it fails on Ubuntu with `cannot open /lib64/libm.so.6`. The licence matches the other small tools of the maintainer.
 
 **Where** `.mise.toml`, `.gitignore`, `LICENSE`, `icon.svg`, `.agents/skills/*`, `.claude/skills/brain/SKILL.md`, `.github/workflows/*`, `mise-tasks/*`, `.repo/*`, `.opencodereview/rule.json`
 

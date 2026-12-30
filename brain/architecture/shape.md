@@ -24,6 +24,7 @@ the `.blood` files in `src/`, and runs on Linux and [on a Mac](../features/mac.m
 [Releases](../decisions/DEC-20261225-5410f5-distribution.md) hold a program for each.
 The [compiler pin](../../.mise.toml) and the [locked packages](../../package.lock)
 share a Blood release. PR comparisons build each revision with its own compiler.
+On Linux the same file [pins the linker](../decisions/DEC-20261223-d2598e-toolchain-and-checks.md).
 
 The [store](../../src/store.blood) reads an owned value under the file lock,
 passes it to the update function and replaces the JSON file only on success.
