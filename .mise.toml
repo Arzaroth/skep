@@ -1,3 +1,4 @@
 [tools]
+"conda:lld" = { version = "22.1.8", os = ["linux"] }
 "github:anomalyco/blood" = "0.0.28"
 node = "26.14.0"
