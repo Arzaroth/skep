@@ -92,10 +92,10 @@ const ASK_AGAIN: u64 = 3600;
 const RETRY: u64 = 600;
 
 /// The accounts, limits and local models of this machine. Only the fields known here are kept.
-pub fn all(sources: skep.Sources, mut downloaded: Downloaded) -> std.Map<str, Tool> needs { std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
+pub fn all(sources: skep.Sources, mut downloaded: Downloaded) -> std.Map<str, Tool> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
     let (remuda, (tokengauge, usage), listed) = all {
         read<Logins>(ask(sources.remuda, ["list", "--json"])),
-        gauges(sources.tokengauge),
+        gauges(sources),
         ask(sources.kiln, ["list", "--json"]),
     }
     let kiln = with_downloaded(sources.kiln, listed, mut downloaded)
@@ -165,9 +165,16 @@ fn Downloaded.renew(mut downloaded: Downloaded, program: str, known: Models) nee
     }
 }
 
-fn gauges(program: str) -> (Tool, Tool) needs { std.sys.Process, std.sys.Clock } {
-    let answer = ask(program, ["--json"])
-    (read<Quotas>(answer), read<Usage>(answer))
+fn gauges(sources: skep.Sources) -> (Tool, Tool) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let answer = ask(sources.tokengauge, ["--json"])
+    let quotas = read<Quotas>(answer)
+    let usage = read<Usage>(answer)
+    if answer is .Ok(.Some(text)) {
+        if sources.state is .Some(state) {
+            skep.trails.attach("${state}/tokengauge", text, mut quotas, mut usage)
+        }
+    }
+    (quotas, usage)
 }
 
 fn read<S: std.Json>(answer: std.Result<Option<str>, str>) -> Tool needs { std.sys.Clock } {

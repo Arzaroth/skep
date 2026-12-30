@@ -460,7 +460,7 @@ fn says(wanted: str) -> bool needs { std.sys.Clock, std.sys.Stdio.CaptureControl
     false
 }
 
-const GAUGES: str = r#"echo '{"rows": [{"label": "Codex", "provider": "Codex", "overview": [{"label": "Weekly", "fraction": 1.0, "value": "100%", "reset": "2d"}, {"label": "Session", "fraction": 0.5, "value": "50%", "reset": "1h"}],
+const GAUGES: str = r#"echo '{"rows": [{"id":"codex","updated_iso":"now","window_labels":["Session","Weekly"],"label": "Codex", "provider": "Codex", "overview": [{"label": "Weekly", "fraction": 1.0, "value": "100%", "reset": "2d"}, {"label": "Session", "fraction": 0.5, "value": "50%", "reset": "1h"}],
 "cost": {"today_usd": 2, "monthly_models": null, "weekly_history": [{"date": "2026-01-02", "tokens": 9, "usd": 2.5, "by_model": [{"model": "gpt", "tokens": 9, "usd": 2.5}], "by_device": [{"label": "tower", "deviceId": "secret-id", "tokens": 9, "usd": 2.5}]}]},
 "history": {"series": [{"id": "90d", "total_usd": "$2", "points": [{"key": "2026-01-02", "fraction": 1.0, "usd": "$2", "tokens": "9"}]}]}}], "errors": [{"provider": "x", "display": "not signed in", "raw": "secret-id"}]}'"#;
 
@@ -470,6 +470,8 @@ pub fn a_machine_reports_until_the_hub_refuses_it(tmp: std.r#test.TempDir) needs
     let now = skep.settings.now()
     script(tmp, "bin/remuda", "echo '{\"store\":\"/x\",\"credentials\":[{\"provider\":\"claude\",\"name\":\"work\",\"email\":\"me@example.com\",\"accountId\":\"secret-id\",\"active\":true}]}'")?
     script(tmp, "bin/tokengauge", GAUGES)?
+    write(tmp, "state/tokengauge/tokengauge-usage.json", r#"{"payloads":[{"provider":"codex","active":true,"accountDigest":"secret-id","usage":{"updatedAt":"now"}}]}"#)?
+    write(tmp, "state/tokengauge/tokengauge-window-fleet.json", "{\"trails\":[{\"provider\":\"codex\",\"accountDigest\":\"secret-id\",\"window\":\"secondary\",\"samples\":[[${now * 1000},75]]}]}")?
     script(tmp, "bin/kiln", "echo no docker >&2; exit 3")?
     queued(tmp, "[{\"pid\":${std.sys.Process.pid()},\"started\":7,\"ram\":99999999999,\"vram\":0,\"running\":false,\"since\":${now - 7200},\"program\":\"cargo\",\"folder\":\"/repo\"}]")?
     write(tmp, "state/skep/sizes.json", "[{\"program\":\"make\",\"project\":\"/repo\",\"command\":7,\"runs\":[{\"asked\":5,\"peak\":5,\"seconds\":3,\"ended\":${now - 60},\"killed\":true}]}]")?
@@ -500,7 +502,9 @@ pub fn a_machine_reports_until_the_hub_refuses_it(tmp: std.r#test.TempDir) needs
             assert titles_in(state) == "Kiln fails on tower, Codex has no quota left, make was killed on tower, cargo has waited 2h on tower"
             let usage = call(port, "GET /api/usage", cookie).body
             for part in ["\"by_model\":[{\"model\":\"gpt\"", "\"by_device\":[{\"label\":\"tower\"", "\"points\":[{\"key\":\"2026-01-02\",\"fraction\":1.0,\"usd\":\"$$2\""] { assert usage.contains(part) }
-            assert std.text.split(usage, "\"window\":").len() == 3 && std.text.split(usage, "\"window\":\"Weekly\"")[1].contains("\"used\":1.0}")
+            assert state.contains(r#""profiles":{"Codex":""#) && !state.contains(r#""trails":"#)
+            assert usage.contains(r#""trails":[{"profile":""#) && usage.contains(r#""used":0.75}"#)
+            assert std.text.split(usage, "\"window\":").len() == 4 && usage.contains(r#""used":1.0}"#)
             for private in ["secret-id", "me@example.com"] { assert !state.contains(private) && !usage.contains(private) }
 
             script(tmp, "bin/remuda", "[ $$1 = log ] && echo '[{\"at\":7000,\"provider\":\"claude\",\"name\":\"work\",\"by\":\"cli\",\"ok\":true,\"message\":\"switched to work me@example.com\"}]' || echo oops") ?? ()

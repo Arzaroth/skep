@@ -1,0 +1,123 @@
+namespace skep.trails
+
+const DAYS: u64 = 8
+const MAX_POINTS: u64 = 20000
+
+@derive(std.Json)
+struct Trail { profile: str, window: str, points: std.Vec<skep.limits.Reading> }
+
+fn document(path: str) -> std.json.Value needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) ?? return .Null
+    std.json.Value.parse(text) ?? .Null
+}
+
+fn identify(provider: str, digest: str) -> str {
+    let hash = std.crypto.Sha256.new()
+    hash.update("skep/quota/${provider}/${digest}")
+    std.enc.hex_str(hash.finish())
+}
+
+fn labels(row: std.json.Value, usage: std.json.Value) -> std.Map<str, str> {
+    let names = std.Map.new<str, str>()
+    let slots = ["primary", "secondary", "tertiary"]
+    let shown = skep.attention.items(row, "window_labels")
+    for index in 0..std.num.min(shown.len(), slots.len()) {
+        if shown[index].as_str() is .Some(label) { names.insert(slots[index].clone(), label.clone()) }
+    }
+    for extra in skep.attention.items(usage, "extraRateWindows") {
+        let title = skep.attention.text(extra, "title")
+        let id = skep.attention.text(extra, "id")
+        names.insert(if id == "" { title.clone() } else { id.clone() }, title.clone())
+    }
+    names
+}
+
+pub fn samples(trail: std.json.Value, now: u64, mut left: u64) -> std.Vec<skep.limits.Reading> {
+    let points = std.Vec.new<skep.limits.Reading>()
+    let before: Option<skep.limits.Reading> = .None
+    let start = std.u64.saturating_sub(now, DAYS * 86400)
+    for pair in skep.attention.items(trail, "samples") {
+        if left == 0 { break }
+        let .Some(time) = pair.at_view(0) else { continue }
+        let .Some(percent) = pair.at_view(1) else { continue }
+        let .Some(ms) = time.as_u64() else { continue }
+        let .Some(value) = percent.as_f64() else { continue }
+        let at = ms / 1000
+        if at > now || value < 0.0 || value > 100.0 { continue }
+        let point = skep.limits.Reading { at, used: value / 100.0 }
+        if at < start { before = .Some(point); continue }
+        if points.is_empty() && left > 1 {
+            if before is .Some(boundary) {
+                points.push(boundary.clone())
+                left -= 1
+            }
+        }
+        points.push(point)
+        left -= 1
+    }
+    points
+}
+
+fn add<T: std.Json>(mut tool: skep.readings.Tool, name: str, data: T) {
+    let .Object { keys, values } = tool.value else { return }
+    let value = std.json.Value.parse(std.json.encode(data)) ?? return
+    let names = keys.clone()
+    let fields = values.clone()
+    names.push(name.clone())
+    fields.push(value)
+    tool.value = .Object { keys: names, values: fields }
+}
+
+pub fn attach(folder: str, text: str, mut quotas: skep.readings.Tool, mut usage: skep.readings.Tool) needs { std.sys.Fs } {
+    let snapshot = document("${folder}/tokengauge-usage.json")
+    let payloads = skep.attention.items(snapshot, "payloads")
+    if payloads.is_empty() { return }
+    let rows = std.json.Value.parse(text) ?? return
+    let profiles = std.Map.new<str, str>()
+    let trails = std.Vec.new<Trail>()
+    let windows = std.Map.new<str, std.Map<str, str>>()
+    let listed = skep.attention.items(rows, "rows")
+    let seen = std.Set.new<str>()
+    let duplicates = std.Set.new<str>()
+    for row in listed {
+        let label = skep.attention.text(row, "label")
+        if !seen.insert(label.clone()) { let _ = duplicates.insert(label.clone()) }
+    }
+    for row in listed {
+        let label = skep.attention.text(row, "label")
+        if duplicates.contains(label) { continue }
+        let provider = skep.attention.text(row, "id")
+        let updated = skep.attention.text(row, "updated_iso")
+        if provider == "" || updated == "" { continue }
+        for payload in payloads {
+            if skep.attention.text(payload, "provider") != provider { continue }
+            let .Some(active) = payload.get_view("active") else { continue }
+            if active.as_bool() != .Some(true) { continue }
+            let .Some(current) = payload.get_view("usage") else { continue }
+            if skep.attention.text(current, "updatedAt") != updated { continue }
+            let digest = skep.attention.text(payload, "accountDigest")
+            if digest == "" { continue }
+            let profile = identify(provider, digest)
+            profiles.insert(label.clone(), profile.clone())
+            windows.insert(profile.clone(), labels(row, current))
+            break
+        }
+    }
+    if profiles.len() == 0 { return }
+    add(mut quotas, "profiles", profiles)
+    let history = document("${folder}/tokengauge-window-fleet.json")
+    if !(history.get_view("trails") is .Some(.List { .. })) {
+        history = document("${folder}/tokengauge-window-history.json")
+    }
+    let left = MAX_POINTS
+    for section in ["trails", "closed"] {
+        for trail in skep.attention.items(history, section) {
+            let profile = identify(skep.attention.text(trail, "provider"), skep.attention.text(trail, "accountDigest"))
+            let .Some(names) = windows.lookup(profile) else { continue }
+            let .Some(window) = names.lookup(skep.attention.text(trail, "window")) else { continue }
+            let points = samples(trail, quotas.read_at, mut left)
+            if !points.is_empty() { trails.push(Trail { profile: profile.clone(), window: window.clone(), points }) }
+        }
+    }
+    if !trails.is_empty() { add(mut usage, "trails", trails) }
+}
