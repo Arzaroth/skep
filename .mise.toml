@@ -2,3 +2,7 @@
 "conda:lld" = { version = "22.1.8", os = ["linux"] }
 "github:anomalyco/blood" = "0.0.28"
 node = "26.14.0"
+
+[env]
+# Clang looks beside itself before the PATH, which finds the LLD of Ubuntu.
+COMPILER_PATH = { value = "{% if tools['conda:lld'] is defined %}{{ tools['conda:lld'].path }}/bin{% endif %}", tools = true }

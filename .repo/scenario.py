@@ -71,7 +71,7 @@ def environment(root):
     linker = Path(locate("ld.lld", "conda:lld", version))
     # An option on a tool makes the shims of mise refuse a folder they do not trust.
     return os.environ | {
-        "PATH": f"{linker.parent}{os.pathsep}{os.environ['PATH']}",
+        "COMPILER_PATH": str(linker.parent),
         "MISE_TRUSTED_CONFIG_PATHS": str(root),
     }
 
