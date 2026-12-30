@@ -27,6 +27,12 @@ if grep -E 'INTERP|NEEDED' <<<"$headers"; then
   echo "blood: the program is not static" >&2
   exit 1
 fi
+pinned=$(sed -n 's/^"conda:lld" = .*version = "\([^"]*\)".*/\1/p' .mise.toml)
+linker=$(readelf -p .comment "$work/skep" | grep -o 'Linker: .*' || true)
+if [[ -z $pinned || $linker != "Linker: LLD $pinned "* ]]; then
+  echo "blood: linked with '$linker' and not with the pinned LLD '$pinned'" >&2
+  exit 1
+fi
 
 blood build skep.tried.main --dev -o "$work/tried"
 "$work/tried" "$work/skep"

@@ -4,6 +4,7 @@
 
 - Build skep with Blood 0.0.28 and its matching regex and TOML packages.
   PR comparisons now use each revision's pinned compiler.
+- Link on Linux with LLD 22.1.8, installed by mise, instead of the LLD of the machine.
 
 ## 0.9.0 - 2026-12-30
 
