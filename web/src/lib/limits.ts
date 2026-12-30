@@ -1,10 +1,56 @@
-import type { Course, QuotaWindow } from "./types.ts";
+import type { Course, QuotaWindow, Usage } from "./types.ts";
 
-const SILENT_AFTER = 2 * 3600;
+const HOUR = 3600;
+const SILENT_AFTER = 2 * HOUR;
+const HISTORY_SPAN = 8 * 24 * HOUR;
 
 export function courseOf(courses: Course[], account: string, window: string, machine?: string): Course["points"] {
   const found = courses.filter((course) => course.account === account && course.window === window && (!machine || course.machine === machine));
   return found.sort((a, b) => b.points.length - a.points.length)[0]?.points ?? [];
+}
+
+export function historyOf(usage: Usage | null, row: { label: string; machine: string; profile?: string }, window: string): Course["points"] {
+  if (!usage) return [];
+  const { profile, label, machine } = row;
+  if (!profile) return courseOf(usage.limits.filter((c) => !c.profile), label, window, machine);
+
+  const readings = new Map<number, number>();
+  for (const course of usage.limits) {
+    if (course.account !== label || course.window !== window || course.profile !== profile) continue;
+    for (const { at, used } of course.points) readings.set(at, used);
+  }
+  const flatUntil = new Map<string, number>();
+  for (const { value } of Object.values(usage.machines)) {
+    if (!Array.isArray(value?.trails)) continue;
+    for (const trail of value.trails) {
+      if (trail?.profile !== profile || trail.window !== window || !Array.isArray(trail.points)) continue;
+      let previous: Course["points"][number] | undefined;
+      for (const point of trail.points) {
+        if (!point || !Number.isSafeInteger(point.at) || point.at < 0 || point.at > usage.now || !Number.isFinite(point.used) || point.used < 0 || point.used > 1) continue;
+        const { at, used } = point;
+        if (previous?.used === used) {
+          const key = `${previous.at}:${used}`;
+          flatUntil.set(key, Math.max(at, flatUntil.get(key) ?? 0));
+        }
+        readings.set(at, used);
+        previous = point;
+      }
+    }
+  }
+  const points: Course["points"] = [];
+  let until = 0;
+  for (const [at, used] of Array.from(readings).sort(([a], [b]) => a - b)) {
+    const previous = points.at(-1);
+    if (previous?.used === used && at <= until) {
+      const start = Math.max(previous.at, usage.now - HISTORY_SPAN);
+      for (let t = start + HOUR; t < at; t += HOUR) points.push({ at: t, used });
+    } else {
+      until = 0;
+    }
+    points.push({ at, used });
+    until = Math.max(until, flatUntil.get(`${at}:${used}`) ?? 0);
+  }
+  return points;
 }
 
 export function sampled(points: Course["points"], start: number, end: number, count: number): (number | null)[] {
