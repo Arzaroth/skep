@@ -8,7 +8,7 @@
 
   const labels = {
     reserve: "Reserve", release: "Release reservation", pause: "Pause worker", resume: "Resume worker",
-    clean: "Delete permanently", update: "Update tool",
+    clean: "Delete permanently",
     cancel: "Cancel job", stop: "Stop job", load: "Load model", unload: "Unload model", sync: "Apply setting",
   };
   const action = $derived(actions.selected);
@@ -91,11 +91,6 @@
       {:else if "model" in target}
         <p>{target.model}</p>
         <p>{target.kind === "unload" ? "Ask Kiln to release the model’s memory. Active clients may be interrupted." : "Ask Kiln to load this model into memory."}</p>
-      {:else if target.kind === "update"}
-        <p>Run <b>{target.tool}</b>’s updater to install its latest release. This machine reports version {target.version}.</p>
-        {#if target.tool === "Veil"}<p>Veil will restart the desktop shell.</p>
-        {:else if target.tool === "skep"}<p>Running agents and hubs keep their current version until restarted.</p>
-        {:else if target.tool === "Kiln"}<p>Kiln also updates its installed widget.</p>{/if}
       {:else if target.kind === "sync"}
         {const setting = $derived(target.setting)}
         <p>In {setting.agent}’s {setting.item}, change <b>{settingLabel(setting.part.name)}</b> from <b>{setting.part.found}</b> to <b>{setting.part.wanted}</b> to match {setting.baseline}.</p>

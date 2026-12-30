@@ -13,7 +13,7 @@ pub struct LogFor { most: Option<u64> = .None }
 
 /// What the hub wants to know of a machine. A newer hub can ask what this version does not know.
 @derive(std.Json)
-pub struct Question { action: Option<skep.actions.Action> = .None, id: str = "", search: Option<SearchFor> = .None, log: Option<LogFor> = .None, inspect: Option<str> = .None }
+pub struct Question { action: Option<skep.actions.Action> = .None, id: str = "", search: Option<SearchFor> = .None, log: Option<LogFor> = .None, inspect: Option<str> = .None, refresh: bool = false }
 
 pub fn Question.is_empty(question: Question) -> bool {
     if question.action is .Some(_) { return true }
@@ -85,10 +85,10 @@ fn answer(sources: skep.Sources, link: skep.agent.Link, question: Question) need
 pub fn reply(sources: skep.Sources, question: Question) -> Reply needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, skep.enter.LibcThreads, skep.sql.Sqlite } {
     try {
         if question.action is .Some(action) {
-            skep.actions.apply(sources, action)?
+            skep.actions.perform(sources, action)?
             return Reply { value: std.json.Value.Bool { value: true } }
         }
-        if question.inspect is .Some(what) { return Reply { value: skep.inspect.inspect(sources, what)? } }
+        if question.inspect is .Some(what) { return Reply { value: skep.inspect.inspect(sources, what, question.refresh)? } }
         if question.log is .Some(asked) {
             let most = std.num.max(std.num.min(asked.most ?? MOST_LINES, 2 * MOST_LINES), 1)
             return Reply { value: std.json.Value.parse(std.json.encode(skep.log.log(sources, most)))? }

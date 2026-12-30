@@ -20,17 +20,19 @@ pub fn newer(sources: skep.Sources) -> Option<str> needs { std.sys.Process } fai
     .None
 }
 
-fn number(version: str) -> Option<std.Vec<u64>> {
+pub fn number(version: str) -> Option<std.Vec<u64>> {
     let parts = std.Vec.new<u64>()
     for part in std.text.split(version, ".") { parts.push(std.num.parse_u64(part) catch { _ => return .None }) }
     if parts.len() == 3 { .Some(parts) } else { .None }
 }
 
 /// Replaces this program, once what came matches the checksum that was published with it.
-pub fn update(sources: skep.Sources, version: str) needs { std.sys.Fs, std.sys.Process, skep.enter.LibcThreads } fails { skep.run.Refused } {
+pub fn update(sources: skep.Sources, version: str, seconds: str = "300") needs { std.sys.Fs, std.sys.Process, skep.enter.LibcThreads } fails { skep.run.Refused } {
     let program = std.sys.Fs.resolve(sources.program) catch { std.sys.IoError { kind, path } => fail no("${path}: ${kind}") }
-    let next = "${program}.next"
-    replace(sources, version, program, next) catch {
+    let next = "${program}.next.${std.sys.Process.pid()}"
+    let stage = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(next), .CreateNew, 384u32) catch { _ => fail no("cannot create a private download file") }
+    std.sys.Fs.close(move stage) ?? ()
+    replace(sources, version, program, next, seconds) catch {
         skep.run.Refused { why } => {
             std.sys.Fs.remove(next) ?? ()
             fail no(why)
@@ -38,7 +40,7 @@ pub fn update(sources: skep.Sources, version: str) needs { std.sys.Fs, std.sys.P
     }
 }
 
-fn replace(sources: skep.Sources, version: str, program: str, next: str) needs { std.sys.Fs, std.sys.Process, skep.enter.LibcThreads } fails { skep.run.Refused } {
+fn replace(sources: skep.Sources, version: str, program: str, next: str, seconds: str) needs { std.sys.Fs, std.sys.Process, skep.enter.LibcThreads } fails { skep.run.Refused } {
     let .Some(cpu) = std.os.host_arch_raw() else { fail no("there is no skep for this processor") }
     let asset = "skep-${if std.os.target() is .MacOs { "macos" } else { "linux" }}-${if cpu == .Aarch64 { "aarch64" } else { "x86_64" }}"
     let sums = fetch(sources, ["-fsSL", "--max-time", "20", "${FILES}/v${version}/SHA256SUMS"])?
@@ -47,7 +49,7 @@ fn replace(sources: skep.Sources, version: str, program: str, next: str) needs {
         if skep.project.halves(line, "  ") is .Some(two) { if two.after == asset && wanted is .None { wanted = .Some(two.before.clone()) } }
     }
     let .Some(wanted) = wanted else { fail no("version ${version} has no ${asset}") }
-    let _ = fetch(sources, ["-fsSL", "--max-time", "300", "${FILES}/v${version}/${asset}", "-o", next.clone()])?
+    let _ = fetch(sources, ["-fsSL", "--max-time", seconds.clone(), "${FILES}/v${version}/${asset}", "-o", next.clone()])?
     try {
         let bytes = std.bytes.Bytes.new()
         std.sys.Fs.read_into(next, mut bytes)?

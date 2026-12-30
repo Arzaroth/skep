@@ -9,6 +9,12 @@
   or prefer the most free RAM. Ordinary runs stay local until enabled. Use
   `--local` to skip automatic placement for one run.
 
+- Show confirmed tool upgrades, release links and per-machine transitions before
+  updating. **Read again** refreshes release checks.
+- Explain Remuda service warnings in Router, including running and installed versions.
+- Omit Claude sync state and Pi display preferences from agent comparisons.
+  Group shared skill aliases and summarize reordered Codex hook groups.
+
 - Compare `~/dotfiles` commits and working trees in Tools → Dotfiles. Fetch and
   fast-forward one machine or all eligible machines after confirmation.
 

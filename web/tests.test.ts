@@ -978,9 +978,9 @@ test("a pending tool update is tied to the exact version and blocks another upda
   hub.now = 100;
   hub.lost = null;
   hub.state = { now: 100, attention: [], machines: [machine("moor", { controls: true }, 99)] };
-  const target = { machine: "moor", kind: "update" as const, tool: "TailGauge", version: "1.0" };
+  const target = { machine: "moor", kind: "update" as const, tool: "TailGauge", version: "1.0.0", available: "1.1.0", checked_at: 99 };
   const pending = submit(target);
-  assert.equal(pending?.subject, "TailGauge 1.0");
+  assert.equal(pending?.subject, "TailGauge 1.0.0 → 1.1.0");
   assert.equal(current(target), pending);
   assert.equal(current({ ...target, version: "2.0" }), undefined);
   assert.equal(submit({ ...target, tool: "Veil" }), undefined);
@@ -1015,12 +1015,67 @@ test("older hubs can report matching setups without file inventories", async () 
   assert.equal(category("opencode.jsonc"), "Settings");
 });
 
-test("update controls need an explicit per-tool list and a live reply", async () => {
-  const { updatable } = await import("./src/lib/inspect.ts");
-  const reply = { tools: { skep: "1.2", Veil: "1.1" }, updates: true };
-  assert.deepEqual(updatable(reply), []);
-  assert.deepEqual(updatable({ ...reply, updatable: ["Veil"] }), ["Veil"]);
-  assert.deepEqual(updatable({ ...reply, updatable: ["Veil"], reported_at: 12 }), []);
+test("matching installations can both be behind, four upgrades across fifteen tools", async () => {
+  const { hub } = await open();
+  const { updateTargets, forgetActions } = await import("./src/lib/actions.svelte.ts");
+  const { preview } = await import("./src/lib/inspect.ts");
+  const names = ["sun", "dragon", "third"];
+  hub.now = 2000;
+  hub.lost = null;
+  hub.state = { now: hub.now, attention: [], machines: names.map((name) => machine(name, { controls: true }, 1999)) };
+  const latest = { skep: "0.8.0", Remuda: "0.58.0", TokenGauge: "0.72.0", Kiln: "1.11.0", TailGauge: "1.2.0" };
+  const plan = names.flatMap((name, i) => {
+    const tools = { ...latest, ...(i < 2 ? { Kiln: "1.10.1" } : { Remuda: "0.50.2", TokenGauge: "0.68.0" }) };
+    const releases = Object.fromEntries(Object.entries(latest).map(([key, target]) => {
+      const current = tools[key as keyof typeof tools];
+      return [key, { checked_at: 1999, status: current === target ? "current" : "available", latest: target, current }];
+    }));
+    return updateTargets(name, { tools, releases });
+  });
+  assert.deepEqual(plan.map(({ machine, tool, version, available }) => [machine, tool, version, available]), [
+    ["sun", "Kiln", "1.10.1", "1.11.0"], ["dragon", "Kiln", "1.10.1", "1.11.0"],
+    ["third", "Remuda", "0.50.2", "0.58.0"], ["third", "TokenGauge", "0.68.0", "0.72.0"],
+  ]);
+  const check = { current: "1.10.1", latest: "1.11.0", checked_at: 1999, status: "available" };
+  const report = (change = {}) => ({ tools: { Kiln: "1.10.1" }, releases: { Kiln: { ...check, ...change } } });
+  assert.equal(preview(report(), "Kiln", 2000).url, "https://github.com/Arzaroth/Kiln/releases/tag/v1.11.0");
+  for (const change of [{ checked_at: 1100 }, { checked_at: 2001 }, { current: "1.10.0" }, { latest: "1.9.9" },
+      { latest: "1.10.1" }, { latest: "1.11.0?x" }, ...["failed", "current", "unknown", "stale", "unsupported", "managed"].map(status => ({ status }))])
+    assert.deepEqual(updateTargets("sun", report(change)), []);
+  assert.deepEqual(updateTargets("sun", { ...report(), reported_at: 1000 }), []);
+  forgetActions();
+  hub.state = null;
+});
+
+test("doctor output cannot inject a diagnostic or an executable remedy", async () => {
+  const { serviceDetails } = await import("./src/lib/inspect.ts");
+  const diagnosis = { cause: "versions", running: "0.55.0", installed: "0.58.0", remedy: "restart" };
+  const warning = serviceDetails({ service: "warn", diagnosis });
+  assert.match(warning.cause, /0.55.0.*0.58.0/);
+  assert.match(warning.remedy, /Restart the Remuda service/);
+  const hostile = serviceDetails({ service: "private", diagnosis: { ...diagnosis, running: "<img>", remedy: "private" } });
+  assert.doesNotMatch(JSON.stringify(hostile), /img|private/);
+  assert.match(serviceDetails({ service: "warn" }).cause, /no further/);
+});
+
+test("only proven aliases of the same missing skill share one change", async () => {
+  const { overview } = await import("./src/lib/agents.ts");
+  const files = ["Shared", "Claude Code", "Codex", "OpenCode", "Pi", "Gemini"].map((agent, i) =>
+    ({ agent, item: "skills/voice", shared: i > 0 && i < 5, unreadable: agent === "Pi" }));
+  const [, other] = overview({ baseline: "a", baseline_at: 1, baseline_agents: [],
+    inventory: { a: { files, repositories: {} }, b: { files: [], repositories: {} } },
+    machines: { b: { at: 2, agents: [], differences: files.map((file) => ({ ...file, what: "missing", parts: [], lines: [] })) } } });
+  assert.equal(other!.list.length, 6);
+  assert.equal(other!.changes.length, 3);
+  assert.deepEqual(other!.changes.find((file) => file.agent === "Shared")!.aliases, ["Claude Code", "Codex", "OpenCode"]);
+  assert.ok(other!.changes.some((file) => file.unreadable));
+});
+
+test("installed-only reports from older agents cannot confirm upgrades", async () => {
+  const { preview } = await import("./src/lib/inspect.ts");
+  const reply = { tools: { skep: "1.2.0", Veil: "1.1.0" }, updatable: ["Veil"] };
+  assert.equal(preview(reply, "Veil", 100).label, "Not checked");
+  assert.equal(preview({ ...reply, reported_at: 12 }, "Veil", 100).available, "");
 });
 
 test("a setup command carries only the chosen local permissions and a one-time code", async () => {
@@ -1074,6 +1129,31 @@ test("dotfiles plans bind clean checkouts to their machine, branch, upstream and
   hub.state = null;
 });
 
+test("a second upgrade cannot leave the queue after its preview expires", async () => {
+  const { hub, next } = await open();
+  const { running, updateTargets, updateMany, forgetActions } = await import("./src/lib/actions.svelte.ts");
+  hub.now = 999;
+  hub.lost = null;
+  hub.state = { now: hub.now, attention: [], machines: [machine("moor", { controls: true }, 995)] };
+  const offer = { current: "1.0.0", latest: "1.1.0", status: "available", checked_at: 100 };
+  const stock = { tools: { skep: offer.current, Kiln: offer.current }, releases: { skep: offer, Kiln: offer } };
+  const steps = updateTargets("moor", stock);
+  assert.equal(steps.length, 2);
+  assert.equal(steps[1]!.checked_at, 100);
+  assert.ok(updateMany([steps]));
+  const task = running("moor")!;
+  next("/api/action")(200, { id: "step" });
+  await settled();
+  hub.now = 1000;
+  next("/api/ask?id=step")(200, { machines: { moor: { value: true } } });
+  await settled();
+  assert.match(task.problem, /expired/);
+  assert.equal(task.attempted, 1);
+  assert.throws(() => next("/api/action"));
+  forgetActions();
+  hub.state = null;
+});
+
 test("bulk updates run serially per machine, isolate failures and abandon queued work on logout", async () => {
   const { hub, next } = await open();
   const { running, updateTargets, updateMany, forgetActions, submit } = await import("./src/lib/actions.svelte.ts");
@@ -1081,8 +1161,9 @@ test("bulk updates run serially per machine, isolate failures and abandon queued
   hub.lost = null;
   hub.state = { now: 100, attention: [], machines: ["moor", "forge", "vale", "pine", "loft", "bay"].map((name) =>
     machine(name, { controls: name !== "bay" }, 99)) };
-  const stock = { tools: { skep: "1.1", TailGauge: "1.2", Veil: "Not installed", Extra: "3.4", Kiln: "1.3" },
-    updatable: ["skep", "TailGauge", "Veil", "Extra", "Kiln"] };
+  const tools = { skep: "1.1.0", TailGauge: "1.2.0", Veil: "Not installed", Extra: "3.4.0", Kiln: "1.3.0" };
+  const stock = { tools, releases: Object.fromEntries(Object.entries(tools).map(([name, current]) =>
+    [name, { current, latest: "4.0.0", status: "available", checked_at: 99 }])) };
   const list = (name: string) => updateTargets(name, stock);
   assert.deepEqual(list("bay"), []);
   assert.deepEqual(updateTargets("moor", { ...stock, reported_at: 20 }), []);
@@ -1099,7 +1180,7 @@ test("bulk updates run serially per machine, isolate failures and abandon queued
   assert.throws(() => next("/api/action"));
   next("/api/ask?id=m")(200, { machines: { moor: { value: true } } });
   await settled();
-  assert.equal(first.subject, "2 of 3 · Kiln 1.3");
+  assert.equal(first.subject, "2 of 3 · Kiln 1.3.0 → 4.0.0");
   next("/api/action")(409, { error: "Version changed" });
   await settled();
   assert.equal(first.problem, "Version changed");

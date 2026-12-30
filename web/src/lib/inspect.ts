@@ -24,9 +24,10 @@ export function position({ ahead, behind, upstream }: Checkout) {
 export interface Inspection {
   checkout?: Checkout;
   reported_at?: number;
-  updatable?: string[];
+  releases?: Record<string, ReleaseCheck>;
   installed?: boolean;
   service?: string | null;
+  diagnosis?: { cause: string; remedy: string; running?: string; installed?: string };
   proxy?: { enabled: boolean; port: number | null; lan: boolean } | null;
   tools?: Record<string, string>;
   manager?: string;
@@ -41,8 +42,71 @@ export function validTime(at: unknown): at is number {
 
 export const tools = ["skep", "Remuda", "TokenGauge", "Kiln", "TailGauge", "Veil"];
 
-export function updatable(value: Inspection | null | undefined) {
-  return Array.isArray(value?.updatable) && !validTime(value.reported_at) ? value.updatable : [];
+interface ReleaseCheck {
+  checked_at: number;
+  current: string;
+  status: string;
+  latest: string;
+}
+
+const numeric = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
+
+export function serviceDetails(value: Inspection) {
+  const detail = value.diagnosis;
+  const level = ["warn", "info", "bad"].find((name) => name === value.service) ?? "unknown";
+  let cause = level === "unknown" ? "The Remuda service check did not return a result." : "This agent reported no further service details.";
+  switch (detail?.cause) {
+    case "versions":
+      if (typeof detail.running === "string" && numeric.test(detail.running) && typeof detail.installed === "string" && numeric.test(detail.installed))
+        cause = `Running Remuda ${detail.running}. Installed version ${detail.installed}.`;
+      break;
+    case "unused": cause = "The service is stopped. Nothing configured needs it."; break;
+    case "stopped": cause = "The service is stopped. Features that depend on it are unavailable."; break;
+    case "terminal": cause = "Remuda is running outside its service and will stop at logout or when its terminal closes."; break;
+  }
+  let remedy = "Check Remuda doctor on this machine for details.";
+  switch (detail?.remedy) {
+    case "restart": remedy = "Restart the Remuda service to load the installed version."; break;
+    case "path": remedy = "Check which Remuda comes first on PATH and update the older installation."; break;
+    case "unmask": remedy = "Unmask the Remuda service before starting it."; break;
+    case "enable": remedy = "Enable and start the Remuda service."; break;
+  }
+  return { level, cause, remedy: detail?.cause === "unused" ? "" : remedy };
+}
+
+function newer(latest: string, current: string) {
+  const installed = current.split(".").map(Number);
+  for (const [i, part] of latest.split(".").map(Number).entries()) {
+    if (part !== installed[i]) return part > installed[i]!;
+  }
+  return false;
+}
+
+const RELEASE_TTL = 15 * 60;
+
+export function freshRelease(at: unknown, now: number) {
+  return validTime(at) && at <= now && now - at < RELEASE_TTL;
+}
+
+export function preview(value: Inspection | null | undefined, tool: string, now: number) {
+  const current = value?.tools?.[tool];
+  const check = value?.releases?.[tool];
+  const blocked = (label: string) => ({ label, available: "", url: "" });
+  if (typeof current !== "string" || !numeric.test(current)) return blocked("");
+  if (!tools.includes(tool) || !check || (value?.reported_at ?? 0) !== 0) return blocked("Not checked");
+  if (check.current !== current || !freshRelease(check.checked_at, now)) return blocked("Stale check");
+  switch (check.status) {
+    case "failed": return blocked("Check failed");
+    case "unsupported": return blocked("Unsupported");
+    case "stale": return blocked("Stale check");
+  }
+  const latest = check.latest;
+  if (typeof latest !== "string" || !numeric.test(latest)) return blocked("Unknown");
+  if (!newer(latest, current)) return blocked(check.status === "current" ? "Current" : "Unknown");
+  if (check.status !== "available" && check.status !== "managed") return blocked("Unknown");
+  const repo = tool === "Remuda" ? "remuda" : tool;
+  const url = `https://github.com/Arzaroth/${repo}/releases/tag/v${latest}`;
+  return { label: check.status === "managed" ? "Managed separately" : "", available: latest, url };
 }
 
 export function proxyPage(address: string): string | null {

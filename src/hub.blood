@@ -255,6 +255,8 @@ fn Hub.act(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> ske
     if reporters.contains(action.machine) { return refused(403, "this machine can only report") }
     let .Some(target) = hub.known_machines()?.lookup(action.machine) else { return refused(404, "no report from this machine") }
     if target.report.controls != .Some(true) || target.report.error is .Some(_) { return refused(403, "actions are unavailable on this machine") }
+    if action.kind == "update" && action.tool != "Dotfiles" { return refused(409, "reload Versions to confirm an upgrade") }
+    if action.kind == "upgrade" && !skep.releases.fresh(action.checked_at, skep.settings.now()) { return refused(409, "read Versions again to confirm this release") }
     if action.kind == "sync" {
         let .Some(change) = action.setting else { return refused(400, "choose a setting") }
         if !change.matches(action.machine, hub.setups()?.compared()) { return refused(409, "the comparison changed, check it again") }

@@ -206,12 +206,18 @@ fn Reader.settings(reader: Reader, path: str, key: Option<str>) -> Option<Item> 
     }
     let .Some(key) = key else {
         reader.rules.flatten("", value, false, mut item.parts)
+        if path == "${reader.home}/.pi/agent/settings.json" { item.without_pi_state() }
         return .Some(item)
     }
     let wanted = value.get(key) catch { _ => return .None }
     if wanted.is_null() { return .None }
     reader.rules.flatten(key, wanted, false, mut item.parts)
     .Some(item)
+}
+
+pub fn Item.without_pi_state(mut item: Item) {
+    let _ = item.parts.remove("lastChangelogVersion")
+    let _ = item.parts.remove("radiusIntroShown")
 }
 
 fn values(text: str, is_toml: bool) -> Option<std.json.Value> {
@@ -332,6 +338,8 @@ fn Reader.folder(reader: Reader, folder: str, kind: str, mut items: std.Map<str,
     for raw in found.invalid { keep(mut items, "${kind}/${std.text.from_utf8_lossy(raw)}", .Some(unread("its name is not text"))) }
     for entry in found.entries {
         if !is_written_by_hand(entry.name) || entry.name.starts_with(".") { continue }
+        if folder == "${reader.home}/.claude/skills" && entry.name == "synced" && entry.kind == .Dir &&
+            !(std.sys.Fs.exists("${folder}/synced/SKILL.md") ?? true) { continue }
         let item = try { Item { parts: reader.entry("${folder}/${entry.name}", entry.kind == .Symlink)? } } catch { Unreadable { why } => unread(why) }
         keep(mut items, "${kind}/${entry.name}", .Some(item))
     }

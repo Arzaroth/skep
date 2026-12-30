@@ -1,4 +1,4 @@
-import type { Difference, Setups } from "./types.ts";
+import type { Difference, SetupFile, Setups } from "./types.ts";
 
 export interface Cell {
   state: "same" | "differs" | "missing" | "extra" | "absent" | "unreadable";
@@ -47,7 +47,7 @@ export function files(setups: Setups, name: string) {
   const reference = setups.inventory?.[setups.baseline ?? ""]?.files;
   const installed = setups.inventory?.[name]?.files;
   const changed = setups.machines[name]?.differences ?? [];
-  const all = new Map<string, { agent: string; item: string; change?: Difference; unreadable: boolean }>();
+  const all = new Map<string, SetupFile & { change?: Difference; aliases?: string[] }>();
   const key = (agent: string, item: string) => JSON.stringify([agent, item]);
   for (const file of [...(reference ?? []), ...(installed ?? [])]) {
     const id = key(file.agent, file.item);
@@ -59,11 +59,24 @@ export function files(setups: Setups, name: string) {
     if (!matches.length) matches.push("");
     for (const path of matches) {
       const id = key(agent, path);
-      all.set(id, { agent, item: path, change, unreadable: change.what === "unreadable" || !!all.get(id)?.unreadable });
+      all.set(id, { ...all.get(id), agent, item: path, change, unreadable: change.what === "unreadable" || !!all.get(id)?.unreadable });
     }
   }
   return [...all.values()].sort((a, b) => Number(!!b.change) - Number(!!a.change) ||
     a.agent.localeCompare(b.agent) || a.item.localeCompare(b.item));
+}
+
+function groupAliases(list: ReturnType<typeof files>) {
+  const changes = list.filter((f) => f.change || f.unreadable);
+  const shared = new Map(changes.filter((f) => f.agent === "Shared" && !f.unreadable).map((f) => [f.item, f]));
+  return changes.filter((file) => {
+    const what = file.change?.what;
+    if (!file.shared || file.unreadable || (what !== "missing" && what !== "extra")) return true;
+    const source = shared.get(file.item);
+    if (!source || source.change?.what !== what) return true;
+    (source.aliases ??= []).push(file.agent);
+    return false;
+  });
 }
 
 export function overview(setups: Setups) {
@@ -72,7 +85,7 @@ export function overview(setups: Setups) {
   return names.map((name) => {
     const list = files(setups, name);
     const inventory = setups.inventory?.[name];
-    const changes = list.filter((f) => f.change || f.unreadable);
+    const changes = groupAliases(list);
     const source = inventory?.repositories ?? {};
     const skills = Object.entries(source.skills ?? {}).filter(([key]) => key.startsWith("skills/"));
     const issues = skills.filter(([, state]) => state !== "Matches");

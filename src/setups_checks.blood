@@ -40,7 +40,67 @@ pub fn a_setting_that_may_be_secret_is_only_compared() fails { regex.Refused, st
     assert !all.contains("hunter") && !all.contains("xxx") && !all.contains("/home/me")
 }
 
+fn installed_changes(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.setups.Unreadable } {
+    let source = set_up(tmp, "baseline")?
+    let other = set_up(tmp, "different")?
+    let first = "{\"matcher\":\"Read\",\"hooks\":[{\"type\":\"command\",\"command\":\"first\"}]}"
+    let next = "{\"matcher\":\"Write\",\"hooks\":[{\"type\":\"command\",\"command\":\"second\"}]}"
+    for (name, version, groups) in [("baseline", "1", "${first},${next}"), ("different", "2", "${next},${first}")] {
+        let home = "home/${name}"
+        write(tmp, "${home}/.claude/.gitignore", "skills/synced/\n/skills/impeccable/\n")?
+        write(tmp, "${home}/.claude/skills/synced/.last-complete-round", version)?
+        write(tmp, "${home}/.claude/skills/synced/${name}/copy/SKILL.md", version)?
+        write(tmp, "${home}/.claude/skills/impeccable/SKILL.md", version)?
+        write(tmp, "${home}/.codex/hooks.json", "{\"hooks\":{\"PreToolUse\":[${groups}]}}")?
+        write(tmp, "${home}/.pi/agent/settings.json", "{\"lastChangelogVersion\":\"${version}\",\"radiusIntroShown\":${version},\"model\":\"same\"}")?
+        write(tmp, "${home}/.config/opencode/AGENTS.md", "rules")?
+    }
+    as_link(tmp, "missing", "different/.config/opencode/skills/broken")?
+    write(tmp, "home/baseline/.codex/rules/main.rules", "rule")?
+    write(tmp, "home/baseline/.codex/config.toml", "model='one'")?
+    write(tmp, "home/different/.claude.json", "{\"mcpServers\":{}}")?
+    let before = skep.setups.read(source)?
+    let after = skep.setups.read(other)?
+    let text = std.json.encode(after)
+    assert !text.contains("synced") && !text.contains("radiusIntroShown") && !text.contains("lastChangelogVersion")
+    let changes = skep.drift.describe(skep.drift.compare(before, after), true)
+    assert !changes.contains("Pi") && !changes.contains(".matcher") && changes.contains("hooks.PreToolUse group order: 2 → 1 here, 1 → 2 there")
+    for item in ["skills/impeccable", "rules/main.rules", "config.toml", "mcpServers", "skills/broken"] { assert changes.contains(item) }
+    write(tmp, "home/different/.codex/hooks.json", "{\"hooks\":{\"PreToolUse\":[${next},${next}]}}")?
+    write(tmp, "home/different/.pi/agent/settings.json", "{\"model\":\"other\"}")?
+    let changed = skep.drift.describe(skep.drift.compare(before, skep.setups.read(other)?), true)
+    assert changed.contains(".matcher") && !changed.contains("group order") && changed.contains("model: other")
+    let old = before.clone()
+    let claude = old.remove("Claude Code") ?? std.Map.new<str, skep.setups.Item>()
+    let sync = skep.setups.Item {}
+    sync.parts.insert(".last-complete-round", "old")
+    claude.insert("skills/synced", sync)
+    old.insert("Claude Code", claude)
+    let pi = old.remove("Pi") ?? std.Map.new<str, skep.setups.Item>()
+    let prefs = pi.remove("settings.json") ?? skep.setups.Item {}
+    prefs.parts.insert("radiusIntroShown", "true")
+    pi.insert("settings.json", prefs)
+    old.insert("Pi", pi)
+    let kept = skep.drift.Kept { baseline: .Some("new") }
+    kept.machines.insert("new", skep.drift.Read { at: 1, setup: before })
+    kept.machines.insert("old", skep.drift.Read { at: 2, setup: old })
+    let compared = kept.compared()
+    assert compared.machines.lookup("old") is .Some(one) && one.differences.is_empty()
+    assert !std.json.encode(compared).contains("synced") && std.json.encode(compared).contains("\"shared\":true")
+    let real = set_up(tmp, "regular")?
+    write(tmp, "home/regular/.claude/skills/synced", "installed")?
+    kept.machines.insert("regular", skep.drift.Read { at: 2, setup: skep.setups.read(real)? })
+    assert std.json.encode(kept.compared()).contains("skills/synced")
+    let independent = set_up(tmp, "independent")?
+    write(tmp, "home/independent/.claude/skills/synced/.last-complete-round", "left over")?
+    write(tmp, "home/independent/.claude/skills/synced/SKILL.md", "installed")?
+    kept.machines.insert("independent", skep.drift.Read { at: 2, setup: skep.setups.read(independent)? })
+    let view = kept.compared()
+    assert std.json.encode(view.machines.lookup("independent")).contains("skills/synced")
+}
+
 pub fn two_machines_set_up_alike_do_not_differ(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, skep.setups.Unreadable } {
+    installed_changes(tmp)?
     let one = skep.setups.read(set_up(tmp, "one")?)?
     let all = std.json.encode(one)
     assert !all.contains("visits") && !all.contains("node_modules") && all.contains("Look in ~/repos")

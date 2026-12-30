@@ -7,15 +7,18 @@ struct Store { store: str }
 struct Proxy { enabled: bool = false, lan: bool = false, port: Option<u16> = .None }
 
 @derive(std.Json)
-struct Vital { id: str, level: str }
+struct Vital { id: str, level: str, detail: str = "", fix: Option<str> = .None }
 
 @derive(std.Json)
-struct Router { installed: bool, proxy: Option<Proxy> = .None, service: Option<str> = .None }
+struct Diagnosis { cause: str = "", remedy: str = "", running: str = "", installed: str = "" }
+
+@derive(std.Json)
+struct Router { installed: bool, proxy: Option<Proxy> = .None, service: Option<str> = .None, diagnosis: Diagnosis = Diagnosis {} }
 
 @derive(std.Json)
 pub struct Maintenance {
     reported_at: u64 = 0,
-    updatable: std.Vec<str> = std.Vec.new(),
+    releases: std.Map<str, skep.releases.Check> = std.Map.new(),
     tools: std.Map<str, str>,
     manager: str = "",
     count: u64 = 0,
@@ -23,11 +26,43 @@ pub struct Maintenance {
     error: Option<str> = .None,
 }
 
-fn service(sources: skep.Sources) -> Option<str> needs { std.sys.Process } {
-    let .Some(text) = skep.tools.ask(sources.remuda, ["doctor", "--json"]) ?? .None else { return .None }
-    let checks = std.json.decode<std.Vec<Vital>>(text) catch { _ => return .None }
-    for check in checks { if check.id == "serve" { return .Some(check.level.clone()) } }
-    .None
+fn diagnosis(check: Vital) -> Diagnosis {
+    let result = Diagnosis {}
+    let words = std.text.split_whitespace(check.detail)
+    if words.len() == 7 && words[2].ends_with(",") {
+        let version = words[2][0..words[2].len - 1]
+        if check.detail == "runs remuda ${version}, and this is ${words[6]}" && skep.releases.valid(version) && skep.releases.valid(words[6]) {
+            result.cause = "versions"
+            result.running = version.clone()
+            result.installed = words[6].clone()
+        }
+    }
+    if check.detail == "not running; nothing set up needs it" { result.cause = "unused" }
+    if check.detail.starts_with("not running, so ") { result.cause = "stopped" }
+    if check.detail.starts_with("running, but not as ") { result.cause = "terminal" }
+    let fix = check.fix ?? ""
+    result.remedy = if fix.starts_with("`systemctl --user restart ") || fix.starts_with("`launchctl kickstart -k ") { "restart" }
+        else if fix.starts_with("`remuda --update`") { "path" }
+        else if fix.starts_with("`systemctl --user unmask ") || fix.starts_with("`launchctl enable ") { "unmask" }
+        else if fix.starts_with("`systemctl --user enable ") || fix.starts_with("`launchctl ") || fix.starts_with("`remuda serve`") { "enable" }
+        else { "" }
+    result
+}
+
+fn service(sources: skep.Sources, mut router: Router) needs { std.sys.Process } {
+    let .Some(text) = skep.tools.ask(sources.remuda, ["doctor", "--json"]) ?? .None else { return () }
+    let checks = std.json.decode<std.Vec<Vital>>(text) catch { _ => return () }
+    for check in checks {
+        if check.id != "serve" { continue }
+        match check.level {
+            "ok" | "warn" | "info" | "bad" => {
+                router.service = .Some(check.level.clone())
+                if check.level != "ok" { router.diagnosis = diagnosis(check) }
+            },
+            _ => return (),
+        }
+        return ()
+    }
 }
 
 fn settings(folder: str) -> Proxy needs { std.sys.Fs } fails { skep.run.Refused } {
@@ -45,14 +80,16 @@ fn router(sources: skep.Sources) -> Router needs { std.sys.Fs, std.sys.Process }
     let bad = skep.run.Refused { why: "cannot locate the Remuda store" }
     let found = std.json.decode<Store>(text) catch { _ => fail bad }
     if !found.store.starts_with("/") { fail bad }
-    Router { installed: true, proxy: .Some(settings(found.store)?), service: service(sources) }
+    let result = Router { installed: true, proxy: .Some(settings(found.store)?) }
+    service(sources, mut result)
+    result
 }
 
 fn version(program: str) -> str needs { std.sys.Process } {
-    let answer = skep.tools.ask(program, ["--version"]) catch { _ => return "Unreadable" }
+    let answer = skep.tools.ask(program, ["--version"], 3000000000) catch { _ => return "Unreadable" }
     let .Some(text) = answer else { return "Not installed" }
     for word in std.text.split_whitespace(text) {
-        if std.text.is_ascii_digit(std.text.byte(word, 0)) { return word.clone() }
+        if std.text.is_ascii_digit(std.text.byte(word, 0)) { return if skep.releases.valid(word) { word.clone() } else { "Unknown" } }
     }
     "Unknown"
 }
@@ -69,27 +106,49 @@ fn program(sources: skep.Sources, tool: str) -> Option<str> {
     }
 }
 
-pub fn update(sources: skep.Sources, tool: str, expected: str) needs { std.sys.Process } fails { skep.run.Refused } {
+fn confirmed(sources: skep.Sources, tool: str, expected: str, target: str, at: u64) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    if !skep.releases.fresh(at, skep.settings.now()) { return false }
+    let folder = sources.state_folder() catch { _ => return false }
+    let saved = skep.store.read(folder, "releases", std.Map.new<str, skep.releases.Check>()) catch { _ => return false }
+    let .Some(offer) = saved.lookup(tool) else { return false }
+    offer.status == "available" && offer.checked_at == at && offer.current == expected && offer.latest == target
+}
+
+pub fn update(sources: skep.Sources, tool: str, expected: str, target: str, at: u64) needs { std.sys.Process, std.sys.Clock, std.sys.Fs, skep.enter.LibcThreads } fails { skep.run.Refused } {
     let .Some(path) = program(sources, tool) else { fail skep.run.Refused { why: "unknown tool" } }
     if tool == "skep" && !path.starts_with("/") { fail skep.run.Refused { why: "cannot find the installed skep" } }
-    if expected == "" || !std.text.is_ascii_digit(std.text.byte(expected, 0)) || version(path) != expected {
+    if !skep.releases.valid(expected) || version(path) != expected {
         fail skep.run.Refused { why: "the installed version changed or cannot be read, read Versions again" }
     }
-    let result = skep.tools.ask(path, ["--update"], 150000000000) catch { _ => fail skep.run.Refused { why: "the updater did not finish successfully, check Versions again" } }
-    if result is .None { fail skep.run.Refused { why: "cannot run the updater on this machine" } }
+    if !confirmed(sources, tool, expected, target, at) { fail skep.run.Refused { why: "the preview expired or changed, read Versions again" } }
+    let release = skep.releases.check(tool, path, expected)
+    if release.status != "available" || release.latest != target || version(path) != expected ||
+        !confirmed(sources, tool, expected, target, at) || !skep.releases.fresh(release.checked_at, skep.settings.now()) {
+        fail skep.run.Refused { why: "cannot confirm the requested upgrade, read Versions again" }
+    }
+    let failed = skep.run.Refused { why: "the updater did not finish successfully, check Versions again" }
+    if tool == "skep" {
+        skep.update.update(sources, release.latest, "110") catch { _ => fail failed }
+    } else {
+        let result = skep.tools.ask(path, ["--update"], 150000000000) catch { _ => fail failed }
+        if result is .None { fail failed }
+    }
+    if version(path) != target { fail skep.run.Refused { why: "cannot verify the installed release, read Versions again" } }
 }
 
 pub fn maintenance(sources: skep.Sources) -> Maintenance needs { std.sys.Process } {
     let tools = std.Map.new<str, str>()
-    let updatable = std.Vec.new<str>()
     for name in ["skep", "Remuda", "TokenGauge", "Kiln", "TailGauge", "Veil"] {
         if name == "skep" && !sources.program.starts_with("/") { tools.insert(name.clone(), skep.cli.version()); continue }
         if program(sources, name) is .Some(path) {
             let found = version(path)
-            if std.text.is_ascii_digit(std.text.byte(found, 0)) { updatable.push(name.clone()) }
             tools.insert(name.clone(), found)
         }
     }
+    packages(sources, move tools)
+}
+
+fn packages(sources: skep.Sources, move tools: std.Map<str, str>) -> Maintenance needs { std.sys.Process } {
     let managers: std.Vec<(str, std.Vec<str>)> = [
         ("pacman", ["-Q"]),
         ("dpkg-query", ["-W", "-f=$${db:Status-Status} $${binary:Package} $${Version}\\n"]),
@@ -97,32 +156,76 @@ pub fn maintenance(sources: skep.Sources) -> Maintenance needs { std.sys.Process
         ("brew", ["list", "--versions"]),
     ]
     for (manager, args) in managers {
-        let answer = skep.tools.ask("${sources.bin}${manager}", args) catch { _ => return Maintenance { tools, updatable, error: .Some("${manager} failed") } }
+        let answer = skep.tools.ask("${sources.bin}${manager}", args) catch { _ => return Maintenance { tools, error: .Some("${manager} failed") } }
         let .Some(text) = answer else { continue }
         let packages = std.Vec.new<str>()
         for row in std.text.lines(text) {
             let fields = std.text.split_whitespace(row)
             let start = if manager == "dpkg-query" { 1u64 } else { 0u64 }
             if start == 1 && (fields.len() == 0 || fields[0] != "installed") { continue }
-            if fields.len() < start + 2 { return Maintenance { tools, updatable, error: .Some("cannot read ${manager} output") } }
+            if fields.len() < start + 2 { return Maintenance { tools, error: .Some("cannot read ${manager} output") } }
             packages.push("${fields[start]} ${fields[start + 1]}")
         }
         packages.sort()
         let count = packages.len()
         packages.truncate(5000)
-        return Maintenance { tools, updatable, manager: manager.clone(), count, packages }
+        return Maintenance { tools, manager: manager.clone(), count, packages }
     }
-    Maintenance { tools, updatable, error: .Some("No supported package manager found") }
+    Maintenance { tools, error: .Some("No supported package manager found") }
+}
+
+pub fn versions(sources: skep.Sources, refresh: bool) -> Maintenance needs { std.sys.Process, std.sys.Clock, std.sys.Fs } {
+    let found = maintenance(sources)
+    let folder = sources.state_folder() ?? ""
+    let cached = if refresh || folder == "" { std.Map.new<str, skep.releases.Check>() }
+        else { skep.store.read(folder, "releases", std.Map.new<str, skep.releases.Check>()) ?? std.Map.new<str, skep.releases.Check>() }
+    let fetched = std.Vec.new<str>()
+    for tool in found.tools.keys() {
+        let .Some(current) = found.tools.lookup(tool) else { continue }
+        if !skep.releases.valid(current) { continue }
+        let .Some(path) = program(sources, tool) else { continue }
+        if tool == "skep" && !path.starts_with("/") { continue }
+        let now = skep.settings.now()
+        if cached.lookup(tool) is .Some(old) && skep.releases.reusable(old, current, now) {
+            found.releases.insert(tool.clone(), old.clone())
+        } else {
+            found.releases.insert(tool.clone(), skep.releases.check(tool, path, current))
+            fetched.push(tool.clone())
+        }
+    }
+    if !fetched.is_empty() {
+        found.releases = save(folder, found.releases, fetched) ?? std.Map.new<str, skep.releases.Check>()
+    }
+    found
+}
+
+pub fn save(folder: str, checks: std.Map<str, skep.releases.Check>, fetched: std.Vec<str>) -> std.Map<str, skep.releases.Check> needs { std.sys.Fs, std.sys.Clock } fails { skep.store.BadFile } {
+    if folder == "" { return std.Map.new<str, skep.releases.Check>() }
+    skep.store.update<std.Map<str, skep.releases.Check>, std.Map<str, skep.releases.Check>>(folder, "releases", std.Map.new(), { mut saved =>
+        let shown = std.Map.new<str, skep.releases.Check>()
+        let now = skep.settings.now()
+        for name in checks.keys() {
+            let .Some(check) = checks.lookup(name) else { continue }
+            if saved.lookup(name) is .Some(old) && (!fetched.contains(name) || (old.checked_at > check.checked_at && old.checked_at <= now)) {
+                if skep.releases.reusable(old, check.current, now) { shown.insert(name.clone(), old.clone()) }
+                continue
+            }
+            if !fetched.contains(name) { continue }
+            saved.insert(name.clone(), check.clone())
+            shown.insert(name.clone(), check.clone())
+        }
+        shown
+    })?
 }
 
 @derive(std.Json)
 struct Dotfiles { checkout: skep.dotfiles.Checkout }
 
-pub fn inspect(sources: skep.Sources, what: str) -> std.json.Value needs { std.sys.Fs, std.sys.Process } fails { skep.run.Refused, std.json.Bad } {
+pub fn inspect(sources: skep.Sources, what: str, refresh: bool = false) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { skep.run.Refused, std.json.Bad } {
     let text = match what {
         "dotfiles" => std.json.encode(Dotfiles { checkout: skep.dotfiles.read(sources)? }),
         "router" => std.json.encode(router(sources)?),
-        "maintenance" => std.json.encode(maintenance(sources)),
+        "maintenance" => std.json.encode(versions(sources, refresh)),
         _ => fail skep.run.Refused { why: "unknown inspection" },
     }
     std.json.Value.parse(text)?
