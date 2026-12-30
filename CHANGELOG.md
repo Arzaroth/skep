@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Build skep with Blood 0.0.28 and its matching regex and TOML packages.
+  PR comparisons now use each revision's pinned compiler.
+
 ## 0.9.0 - 2026-12-30
 
 - Keep quota graphs stable when the newest report switches machines. Combine

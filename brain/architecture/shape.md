@@ -22,6 +22,11 @@ One binary with three roles.
 The binary is [written in Blood](../decisions/DEC-20261226-00a772-blood-only.md), from
 the `.blood` files in `src/`, and runs on Linux and [on a Mac](../features/mac.md).
 [Releases](../decisions/DEC-20261225-5410f5-distribution.md) hold a program for each.
+The [compiler pin](../../.mise.toml) and the [locked packages](../../package.lock)
+share a Blood release. PR comparisons build each revision with its own compiler.
+
+The [store](../../src/store.blood) reads an owned value under the file lock,
+passes it to the update function and replaces the JSON file only on success.
 
 For [remote jobs](../features/remote.md#which-machine), the sender chooses a
 platform. The hub filters workers by platform and sharing rules. Each worker

@@ -1,6 +1,6 @@
 namespace skep.queue
 
-pub fn update<T>(sources: skep.Sources, change: |mut std.Vec<Entry>| -> T fails E) -> T needs { std.sys.Fs, std.sys.Process } fails { skep.store.BadFile, E } {
+pub fn update<T: std.Storable>(sources: skep.Sources, change: |mut std.Vec<Entry>| -> T fails E) -> T needs { std.sys.Fs, std.sys.Process } fails { skep.store.BadFile, E } {
     let folder = folder(sources)?
     skep.store.update(folder, "jobs", std.Vec.new<Entry>(), { mut jobs =>
         let on_mac: Option<std.Vec<skep.mac.Process>> = if sources.mac is .Some(tools) { .Some(skep.mac.processes(tools)?) } else { .None }

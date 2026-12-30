@@ -17,7 +17,7 @@ pub fn read<S: std.Json>(folder: str, name: str, move empty: S) -> S needs { std
 }
 
 /// The lock file is shared with the other versions of skep on this machine.
-pub fn update<S: std.Json, T>(folder: str, name: str, move empty: S, change: |mut S| -> T fails E) -> T needs { std.sys.Fs } fails { BadFile, E } {
+pub fn update<S: std.Json + std.Storable, T>(folder: str, name: str, move empty: S, change: |mut S| -> T fails E) -> T needs { std.sys.Fs } fails { BadFile, E } {
     let held = lock(folder)?
     defer std.sys.Fs.close(move held) ?? ()
     let state = read(folder, name, move empty)?
