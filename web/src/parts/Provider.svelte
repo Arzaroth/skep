@@ -1,7 +1,15 @@
 <script lang="ts">
   let { name }: { name: string } = $props();
-  const key = $derived(name.toLowerCase().trim().split(/[\s:/.-]/)[0] ?? "");
-  const brand = $derived(key === "anthropic" || key === "sonnet" || key === "opus" || key === "haiku" ? "claude" : key === "openai" || key === "gpt" || key === "chatgpt" ? "codex" : key === "xai" ? "grok" : key);
+  const aliases = new Map([
+    ["anthropic", "claude"], ["sonnet", "claude"], ["opus", "claude"], ["haiku", "claude"],
+    ["openai", "codex"], ["gpt", "codex"], ["chatgpt", "codex"], ["xai", "grok"],
+  ]);
+  const brand = $derived.by(() => {
+    const label = name.toLowerCase().trim();
+    if (/^github[ -]copilot\b/.test(label)) return "copilot";
+    const key = label.split(/[\s:/.-]/)[0] ?? "";
+    return aliases.get(key) ?? key;
+  });
 </script>
 
 {#if brand === "antigravity"}
