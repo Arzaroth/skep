@@ -79,7 +79,7 @@ export function files(setups: Setups, name: string) {
 }
 
 function groupAliases(list: ReturnType<typeof files>) {
-  const changes = list.filter((f) => f.change || f.unreadable);
+  const changes = list.filter((f) => f.change || f.unreadable).map((file) => ({ ...file }));
   const shared = new Map(changes.filter((f) => f.agent === "Shared" && !f.unreadable).map((f) => [f.item, f]));
   return changes.filter((file) => {
     const what = file.change?.what;

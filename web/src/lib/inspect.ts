@@ -51,7 +51,8 @@ export function meshReport(mesh: Inspection["mesh"]) {
         const cap = peer.capabilities;
         return cap === null || (cap && strings(cap.providers) && strings(cap.formats) && typeof cap.streaming === "boolean");
       })) return null;
-  return mesh;
+  const { connection, unavailable, quota } = mesh.fallback;
+  return { ...mesh, fallback: { connection, unavailable, quota } };
 }
 
 export function validTime(at: unknown): at is number {
