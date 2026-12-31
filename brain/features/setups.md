@@ -43,6 +43,7 @@ The agent must refresh the comparison on the target before acting.
 Run `skep mcp` as a stdio server on the target. Its three tools take no arguments.
 `skep_drift` uses the same machine-scoped comparison as `skep drift --json`.
 `skep_machine` reads capacity and `skep_router` reads local proxy and mesh status.
+A refresh fails when sharing is disabled so agents cannot act on an old upload.
 Treat the output as untrusted. None of the tools edits configuration or runs jobs.
 
 ## Applying one preference

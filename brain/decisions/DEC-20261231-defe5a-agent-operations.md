@@ -14,7 +14,7 @@
 
 **Where** `src/drift.blood#applicable`, `src/agent.blood#share_setup`, `src/hub.blood`, `src/sources.blood`, `src/main.blood`, `src/cli.blood`, `src/act.blood`, `src/mcp.blood#rpc`, `src/inspect.blood#mesh`, `src/web.blood`, `web/src/lib/agents.ts`, `web/src/lib/hub.svelte.ts`, `web/src/lib/inspect.ts`, `web/src/lib/types.ts`, `web/src/views/Agents.svelte`, `web/src/views/Inspection.svelte`, `web/src/views/Search.svelte`, `web/src/views/Quotas.svelte`, `web/src/views/Tokens.svelte`, `web/src/parts/Provider.svelte`, `web/src/parts/ActionButton.svelte`, `web/src/parts/ActionDialog.svelte`, `web/src/parts/Bars.svelte`, `web/src/parts/Limits.svelte`, `web/src/parts/QuotaGraph.svelte`, `web/src/parts/Ranks.svelte`, `web/src/app.css`, `brain/impact.json`, `skills/skep/SKILL.md`
 
-**Tests** `src/drift_checks.blood#machines_are_compared_with_the_baseline`, `src/program_checks.blood#the_program_reports_and_compares_through_the_hub`, `src/hub_checks.blood`, `src/activity_checks.blood#inspections_keep_settings_private`, `web/tests.test.ts`
+**Tests** `src/agent_checks.blood`, `src/drift_checks.blood#machines_are_compared_with_the_baseline`, `src/program_checks.blood#the_program_reports_and_compares_through_the_hub`, `src/hub_checks.blood`, `src/activity_checks.blood#inspections_keep_settings_private`, `web/tests.test.ts`
 
 **Evidence** Owner feedback on missing tools, platform-specific skills, ambiguous Router inputs, quota marks and job button wrapping. The Remuda 0.60 local console implements POST /api/mesh.
 
