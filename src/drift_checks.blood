@@ -61,7 +61,8 @@ pub fn machines_are_compared_with_the_baseline() {
     kept.machines.insert("tower", tower)
     let target = kept.compared().machines.values()
     assert target[0].differences.len() == 2 && target[0].differences[0].what == .Unreadable
-    assert kept.edit(skep.drift.Rule { platform: "macos", item: "skills/design" }, false)
+    assert !kept.edit(skep.drift.Rule { platform: "macos", item: "skills/design" }, false)
+    assert kept.edit(skep.drift.Rule { platform: "studio", item: "skills/design" }, false)
     assert kept.compared().machines.values()[0].differences.len() == 1
     kept.keep_only(["laptop"])
     assert kept.baseline is .None && kept.compared().machines.len() == 1

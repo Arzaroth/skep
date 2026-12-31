@@ -274,7 +274,7 @@ pub fn Kept.compared(kept: Kept) -> Compared {
     let rules = kept.rules.clone()
     if wanted is .Some(base) && base.repositories.lookup("environment") is .Some(env) && env.parts.lookup("platforms") is .Some(tags) {
         for tag in tags.split(",") {
-            if tag != "" { rules.push(Rule { platform: tag.clone(), item: "skills/$tag" }) }
+            if tag != "" { rules.push(Rule { platform: tag.clone(), item: "" }) }
         }
     }
     for name in names(kept.machines, kept.machines) {
@@ -343,7 +343,9 @@ fn skipped(env: std.Map<str, str>, rules: std.Vec<Rule>, name: str, agent: str, 
     if env.lookup(agent) == .Some("absent") { return true }
     for rule in rules {
         if rule.platform != "" {
-            let family = if rule.item == "skills/${rule.platform}" { item == rule.item || item.starts_with("${rule.item}-") } else { item.starts_with(rule.item) }
+            let family = if rule.item == "" {
+                item == "skills/${rule.platform}" || item.starts_with("skills/${rule.platform}-")
+            } else { item.starts_with(rule.item) }
             if family && env.lookup("platforms") is .Some(tags) && !tags.split(",").contains(rule.platform) { return true }
         } else if rule.machine == name && rule.agent == agent && (rule.item == "" || rule.item == item) &&
             (rule.fingerprint == "" || rule.fingerprint == fingerprint) { return true }
@@ -394,6 +396,11 @@ pub fn Kept.edit(mut kept: Kept, rule: Rule, remove: bool) -> bool {
     if !remove {
         if rule.platform != "" {
             if rule.agent != "" || rule.machine != "" || rule.fingerprint != "" || !rule.item.starts_with("skills/") || rule.item.len <= 7 { return false }
+            let reported = false
+            for machine in kept.machines.values() {
+                if machine.repositories.get_view("environment") is .Some(env) && env.parts.lookup("platforms") is .Some(tags) && tags.split(",").contains(rule.platform) { reported = true; break }
+            }
+            if !reported { return false }
         } else {
             let compared = kept.compared()
             let .Some(report) = compared.machines.get_view(rule.machine) else { return false }

@@ -34,6 +34,7 @@
   let platform = $state("");
   let prefix = $state("");
   let copied = $state("");
+  let copying = 0;
   const environment = $derived(compared?.inventory?.[machine?.name ?? ""]?.environment ?? {});
   const tags = $derived([...new Set(Object.values(compared?.inventory ?? {}).flatMap((one) => one.environment?.platforms?.split(",") ?? []))]);
   const changes = $derived(shown.filter((one) => one.change && !one.unreadable && one.change.what !== "unreadable"));
@@ -43,16 +44,19 @@
 
   async function copy(files: typeof changes) {
     if (!machine || !base) return;
-    const task = handoff(machine.name, base, files);
+    const target = machine.name;
+    const request = ++copying;
+    const task = handoff(target, base, files);
     try {
       await navigator.clipboard.writeText(task);
-      copied = "Copied task for " + machine.name;
+      if (request === copying && machine?.name === target) copied = "Copied task for " + target;
     } catch {
-      copied = task;
+      if (request === copying && machine?.name === target) copied = task;
     }
   }
 
   function select(name: string, group = "") {
+    copying++;
     copied = "";
     picked = name;
     filter = group;

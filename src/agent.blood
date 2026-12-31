@@ -59,7 +59,9 @@ pub fn share_setup(sources: skep.Sources, link: Link, mut sent: Sent) needs { st
 
 pub fn compared(sources: skep.Sources) -> skep.drift.Compared needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Unlinked } {
     let link = link(sources)?
-    share_setup(sources, link, mut Sent {})?
+    let fresh = Sent {}
+    share_setup(sources, link, mut fresh)?
+    if fresh.setup == "" { fail Unlinked { why: "setup sharing is disabled on this machine" } }
     let answer = call(sources, link, "/api/setup", .Nothing) catch { error => fail Unlinked { why: error.text() } }
     std.json.decode<skep.drift.Compared>(std.text.from_utf8_lossy(answer.view_of())) catch { std.json.Bad { .. } => fail Unlinked { why: "${link.url}: this is not the answer of a hub" } }
 }
