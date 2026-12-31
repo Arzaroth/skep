@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { compileModule } from "svelte/compiler";
 
-import { rows } from "./src/lib/agents.ts";
+import { handoff, rows } from "./src/lib/agents.ts";
 import { ceiling, ends, highest, trace } from "./src/lib/chart.ts";
 import { askedCells, cellSize, hexagon, KEY, parts, places, share, short, size, span } from "./src/lib/comb.ts";
 import * as fleet from "./src/lib/fleet.ts";
@@ -1308,4 +1308,12 @@ test("flat coverage belongs to the confirmed percentage at a shared timestamp", 
   const trails = [trail, { ...trail, points: every([[1, .4]]) }, { ...trail, points: every([[5, .4]]) }];
   const usage = { now: 9 * HOUR, limits: [], machines: { desk: { read_at: 4, error: null, value: { rows: [], trails } } } };
   assert.deepEqual(historyOf(usage, row, trail.window), every([[1, .4], [5, .4], [9, .2]]));
+});
+
+test("a handoff includes scope without copying reported instructions or settings", () => {
+  const change = { agent: "Codex", item: "config.toml", lines: ["sensitive"] };
+  const task = handoff("target", "base", [change]);
+  assert.match(task, /target.*base/);
+  assert.match(task, /Codex.*config.toml/);
+  assert.ok(!task.includes("sensitive"));
 });

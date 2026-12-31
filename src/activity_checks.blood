@@ -165,7 +165,11 @@ pub fn inspections_keep_settings_private(tmp: std.r#test.TempDir) needs { std.sy
     script(tmp, "bin/remuda", "case $$1 in list) echo '{\"store\":\"${tmp.path()}\"}' ;; doctor) echo '[{\"id\":\"serve\",\"level\":\"ok\",\"detail\":\"private\"}]' ;; --version) echo 'remuda 1.2.3' ;; esac")?
     assert std.json.encode(skep.asked.reply(sources, router)).contains("\"enabled\":false")
     write(tmp, ".proxy.json", "{\"enabled\":true,\"port\":4321,\"lan\":true,\"keys\":[\"private\"]}")?
+    write(tmp, "run/remuda/serve.json", "{\"port\":7429}")?
+    write(tmp, "run/remuda/serve.url", "http://127.0.0.1:7429/#local-only")?
+    script(tmp, "bin/curl", "grep -q '127.0.0.1:7429/api/mesh' || exit 1; echo '{\"incoming\":{\"private\":true},\"order\":[\"edge\",\"local\"],\"fallback\":{\"connection\":true,\"quota\":false,\"unavailable\":true},\"peers\":[{\"name\":\"edge\",\"url\":\"private\",\"ms\":5,\"capabilities\":{\"providers\":[\"codex\"],\"formats\":[],\"streaming\":true}}]}'")?
     let answer = std.json.encode(skep.asked.reply(sources, router))
+    assert answer.contains("\"grants\":1") && answer.contains("edge") && !answer.contains("local-only") && !answer.contains("private")
     for part in ["\"installed\":true", "\"enabled\":true", "\"lan\":true", "\"port\":4321", "\"service\":\"ok\""] { assert answer.contains(part) }
     assert !answer.contains("private")
     for (detail, remedy, expected) in [

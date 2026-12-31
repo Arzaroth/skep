@@ -31,6 +31,38 @@ pub fn machines_are_compared_with_the_baseline() {
     assert compared.baseline_at == .Some(1) && compared.machines.len() == 1
     let expected = "{\"at\":2,\"agents\":[\"Claude Code\"],\"differences\":[{\"agent\":\"Claude Code\",\"item\":\"CLAUDE.md\",\"what\":\"differs\",\"parts\":[],\"lines\":[\"- a\",\"+ b\"]}]}"
     assert std.json.encode(compared.machines.lookup("laptop")) == expected
+    let env = skep.setups.Item {}
+    env.parts.insert("Claude Code", "installed")
+    env.parts.insert("Shared", "installed")
+    env.parts.insert("platforms", "linux")
+    let laptop = skep.drift.Read { at: 3, setup: setup_of("b") }
+    laptop.repositories.insert("environment", env.clone())
+    kept.machines.insert("laptop", laptop.clone())
+    let .Some(diff) = kept.compared().machines.lookup("laptop") else { assert false; return () }
+    let rule = skep.drift.Rule { machine: "laptop", agent: "Claude Code", item: "CLAUDE.md", fingerprint: diff.differences[0].fingerprint.clone() }
+    assert rule.fingerprint != "" && kept.edit(rule, false)
+    assert !std.json.encode(kept.compared()).contains("differs")
+    laptop.setup = setup_of("c")
+    kept.machines.insert("laptop", laptop.clone())
+    assert std.json.encode(kept.compared()).contains("differs") && !kept.edit(rule, false)
+    assert kept.edit(rule, true)
+    env.parts.insert("Claude Code", "absent")
+    laptop.repositories.insert("environment", env.clone())
+    kept.machines.insert("laptop", laptop.clone())
+    assert !std.json.encode(kept.compared()).contains("differs")
+    let tools = std.Map.new<str, skep.setups.Item>()
+    tools.insert("skills/studio-export", skep.setups.Item {})
+    tools.insert("skills/design", skep.setups.Item {})
+    tools.insert("skills/broken", skep.setups.Item { error: .Some("unreadable") })
+    let tower = skep.drift.Read { at: 4, setup: setup_of("a") }
+    tower.setup.insert("Shared", tools)
+    env.parts.insert("platforms", "linux,studio")
+    tower.repositories.insert("environment", env.clone())
+    kept.machines.insert("tower", tower)
+    let target = kept.compared().machines.values()
+    assert target[0].differences.len() == 2 && target[0].differences[0].what == .Unreadable
+    assert kept.edit(skep.drift.Rule { platform: "macos", item: "skills/design" }, false)
+    assert kept.compared().machines.values()[0].differences.len() == 1
     kept.keep_only(["laptop"])
     assert kept.baseline is .None && kept.compared().machines.len() == 1
 }
