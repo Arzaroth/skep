@@ -204,6 +204,7 @@ pub fn the_program_searches_the_same_index(tmp: std.r#test.TempDir, program: str
 
 pub fn the_program_reports_and_compares_through_the_hub(tmp: std.r#test.TempDir, program: str) needs { std.sys.Host } fails { std.sys.IoError } {
     for machine in ["server", "tower", "laptop"] { furnish(tmp, machine)? }
+    for machine in ["tower", "laptop"] { script(tmp, "${machine}/bin/claude", "exit 1")? }
     write(tmp, "tower/home/.claude/CLAUDE.md", "Be brief.\nLook in ${tmp.path()}/tower/home/repos.\n")?
     write(tmp, "laptop/home/.claude/CLAUDE.md", "Be brief.\n")?
     for machine in ["tower", "laptop"] {
@@ -220,6 +221,9 @@ pub fn the_program_reports_and_compares_through_the_hub(tmp: std.r#test.TempDir,
     link(tmp, program, port, ["tower", "laptop"])?
     assert on(tmp, program, "server", "hub baseline tower")?.code == "0"
     assert on(tmp, program, "tower", "agent --once")?.code == "0"
+    let request = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":"
+    let rpc = on(tmp, program, "laptop", "mcp", "${request}\"initialize\"}\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n${request}\"tools/list\"}\n${request}\"tools/call\",\"params\":{\"name\":\"skep_drift\"}}\n${request}\"ping\"}\n${request}\"tools/call\",\"params\":{\"name\":\"other\"}}\n[\n")?
+    assert rpc.code == "0" && rpc.out.lines().len() == 6 && rpc.out.contains("protocolVersion") && rpc.out.contains("skep_machine") && rpc.out.contains("CLAUDE.md") && rpc.out.contains("-32602") && rpc.out.contains("-32700")
     let told = on(tmp, program, "laptop", "drift --lines")?.out
     assert told.starts_with("compared with tower, read ") && told.contains("  CLAUDE.md differs\n      - Look in ~/repos.")
     let state = call(port, "GET /api/state", logged_in(port)).body

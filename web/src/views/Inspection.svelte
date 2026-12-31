@@ -1,11 +1,12 @@
 <script lang="ts">
+  import Provider from "../parts/Provider.svelte";
   import { onMount, untrack } from "svelte";
   import { actions, dotfiles, dotfilesTargets, enabled as canAct, inspectedUpdates, running, updateTargets } from "../lib/actions.svelte.ts";
   import Details from "../parts/Details.svelte";
   import { Asking, type Replies } from "../lib/asking.svelte.ts";
   import { count, stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
-  import { canFastForward, hasInventory, position, proxyPage, tools, preview, serviceDetails, validTime, type Inspection } from "../lib/inspect.ts";
+  import { meshReport, canFastForward, hasInventory, position, proxyPage, tools, preview, serviceDetails, validTime, type Inspection } from "../lib/inspect.ts";
   import type { Machine } from "../lib/types.ts";
   import Ago from "../parts/Ago.svelte";
   import Head from "../parts/Head.svelte";
@@ -19,6 +20,23 @@
   const router = $derived(view === "router");
   const check = new Asking<Inspection>();
   let addresses = $state<Record<string, string>>({});
+  let editing = $state("");
+  let draft = $state("");
+  let storageError = $state<Record<string, boolean>>({});
+  function address(name: string) {
+    if (Object.hasOwn(addresses, name)) return addresses[name] ?? "";
+    try { return localStorage.getItem("skep:remuda:" + name) ?? ""; } catch { return ""; }
+  }
+  function remember(name: string) {
+    const origin = draft ? new URL(draft).origin : "";
+    addresses = { ...addresses, [name]: origin };
+    editing = "";
+    storageError[name] = false;
+    try {
+      if (origin) localStorage.setItem("skep:remuda:" + name, origin);
+      else localStorage.removeItem("skep:remuda:" + name);
+    } catch { storageError[name] = true; }
+  }
   let started = $state(0);
   let before = $state.raw<Replies<Inspection>>({});
   const replies = $derived({ ...(check.isAsking ? before : {}), ...Object.fromEntries(Object.entries(check.replies ?? {}).filter(([, reply]) => reply)) });
@@ -93,6 +111,9 @@
     {/if}
   {/snippet}
 </Head>
+{#if router}
+  <p class="about">See which logins are active and where each machine can send AI requests. A tool talks to its local Remuda proxy. A mesh can forward the request to a paired machine, using that machine’s login. Change routes and permissions in Remuda.</p>
+{/if}
 {#if check.problem}<p class="error" role="status">{check.problem}</p>{/if}
 {#if !machines.length}
   <Unread isLinked={false} />
@@ -184,27 +205,55 @@
   {/if}
   {#if router && installed.length}
     <section class="block">
-      <div class="over"><h2>Logins and proxy pages</h2></div>
-      <p class="none">The logins Remuda uses now. To open the proxy, routes and keys of a machine, enter the address of its Remuda page. The address stays in this page.</p>
+      <div class="over"><h2>Active logins and mesh routes</h2></div>
+      <p class="none">Routes are listed in priority order. A console address is optional. It saves a shortcut in this browser only. Adding one does not pair machines or change routing.</p>
       {#each rows as { name, value, accounts } (name)}
         {#if value?.installed}
-          {const url = $derived(proxyPage(addresses[name] ?? ""))}
+          {const url = $derived(proxyPage(address(name)))}
+          {const mesh = $derived(meshReport(value.mesh))}
           <div class="inspection">
             <Name {name} />
             <div>
               {#each accounts?.value?.credentials.filter((one) => one.active) ?? [] as login}
-                <p>{login.provider} <strong>{login.label || login.name}</strong></p>
+                <p><Provider name={login.provider} />{login.provider} <strong>{login.label || login.name}</strong></p>
               {:else}
                 <p class="none">{accounts?.error || (accounts?.value ? "No active login" : "No login report")}</p>
               {/each}
             </div>
             <div class="endpoint">
-              <input type="url" autocomplete="off" aria-label="Remuda address for {name}" placeholder="https://remuda.example.org" bind:value={addresses[name]} />
-              {#if url}
-                <a href={url} target="_blank" rel="noopener noreferrer">Open its API proxy</a>
-              {:else if addresses[name]}
-                <small>Use an HTTPS origin or a local HTTP address without credentials or a path.</small>
+              {#if mesh}
+                <p><b>{mesh.order.map((peer) => peer === "local" ? "This machine" : peer).join(" → ")}</b>
+                  {#if !value.proxy?.enabled} · Proxy off{:else if !mesh.order.includes("local")} · Remote only{/if}</p>
+                <small>Try the next route on {Object.entries(mesh.fallback).filter(([, on]) => on).map(([key]) => key === "connection" ? "connection failure" : key === "quota" ? "quota refusal" : "unavailability").join(", ") || "no failures"} · {count(mesh.grants, "incoming grant")}</small>
+                {#each mesh.peers as peer}
+                  <p>{peer.name} · {peer.capabilities ? "Reachable" : peer.ms == null ? "No recent reading" : "Unreachable"}
+                    {#if peer.capabilities}
+                      {#each peer.capabilities.providers as provider}<span><Provider name={provider} />{provider} </span>{/each}
+                      <small>{peer.capabilities.formats.join(", ")}{peer.capabilities.streaming ? " · Streaming" : ""}</small>
+                    {/if}
+                  </p>
+                {/each}
+              {:else}
+                <small>No mesh report. Check that Remuda 0.60 or later is running locally and the skep agent supports mesh reports.</small>
               {/if}
+              {#if editing === name}
+                <label>Remuda console address for {name}
+                  <input type="url" autocomplete="off" placeholder="https://remuda.example.org" bind:value={draft} />
+                </label>
+                <small>Use the HTTPS site or a loopback HTTP address, without a path, credentials or token. Clear to forget.</small>
+                <div><button disabled={!!draft && !proxyPage(draft)} onclick={() => remember(name)}>{draft ? "Save shortcut" : "Forget shortcut"}</button>
+                  <button onclick={() => editing = ""}>Cancel</button></div>
+              {:else}
+                <div class="links">
+                  {#if url}
+                    <a href={url} target="_blank" rel="noopener noreferrer">Open API proxy ↗</a>
+                    {#if url.startsWith("http://")}<a href={url.replace("#/proxy", "#/mesh")} target="_blank" rel="noopener noreferrer">Open mesh ↗</a>{/if}
+                  {/if}
+                  <button onclick={() => { editing = name; draft = address(name); }}>{url ? "Edit shortcut" : "Add Remuda shortcut"}</button>
+                </div>
+                {#if url}<small>{new URL(url).origin} · Mesh controls require a local console. Loopback opens this browser’s machine.</small>{/if}
+              {/if}
+              {#if storageError[name] === true}<small class="error">Browser storage is unavailable. This change only lasts until you leave the page.</small>{/if}
             </div>
           </div>
         {/if}
@@ -216,6 +265,8 @@
 {/if}
 
 <style>
+  .links { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+  .endpoint small { color: var(--soft); }
   .update { white-space: nowrap; }
   @media (width < 48rem) { .update { grid-column: 1 / -1; text-align: left; } }
   th small { display: block; font-weight: 600; }

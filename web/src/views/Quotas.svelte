@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Provider from "../parts/Provider.svelte";
   import { untrack } from "svelte";
 
   import { hub } from "../lib/hub.svelte.ts";
@@ -34,7 +35,7 @@
   );
   const rows = $derived(quotas(gauges, hub.now));
   const measured = $derived(rows.filter(({ windows }) => windows.length));
-  const notes = $derived(measured.flatMap(({ label, notes }) => notes.map((note) => `${label}: ${note}.`)));
+  const notes = $derived(measured.flatMap(({ label, notes }) => notes.map((note) => ({ label, note }))));
   const spent = (key: "today_usd" | "monthly_usd") => rows.reduce((sum, { cost }) => sum + (cost?.[key] ?? 0), 0);
   const out = $derived(measured.filter(({ windows, stale }) => !stale && windows.some(({ fraction }) => fraction >= 1)).map(({ label }) => label));
 
@@ -55,7 +56,7 @@
   <Choice label="History" options={[[6, "6h"], [24, "24h"], [72, "3d"], [192, "8d"]] as const} bind:value={hours} />
   <Choice label="Quota view" options={[["left", "Remaining"], ["used", "Used"], ["drain", "Drain"]] as const} bind:value={view} />
   {#snippet says()}
-    {#if out.length}<strong class="error">{out.join(" and ")} {out.length === 1 ? "is" : "are"} used up.</strong>{/if}
+    {#if out.length}<strong class="error">{#each out as name, index}{index ? " and " : ""}<Provider {name} />{name}{/each} {out.length === 1 ? "is" : "are"} used up.</strong>{/if}
     {#if spent("monthly_usd")}<b>{dollars(spent("today_usd"))}</b> today, <b>{dollars(spent("monthly_usd"))}</b> this month at API prices.{/if}
   {/snippet}
 </Head>
@@ -65,7 +66,7 @@
     {const used = $derived(signedIn(row.label))}
     <section class="account" style:--tint={colors[i % colors.length]}>
       <header>
-        <h2>{row.label}</h2>
+        <h2><Provider name={row.label} />{row.label}</h2>
         <span>{[row.plan_label, ...used, row.cost?.monthly_usd ? dollars(row.cost.monthly_usd) + " this month" : ""].filter(Boolean).join(" · ")}</span>
         <small class={{ error: row.stale }}>{row.stale ? "Old, " + (row.stale_reason ?? "read") : "Read"} <Ago at={row.read_at} /></small>
       </header>
@@ -103,7 +104,7 @@
 {/if}
 
 <div class="notes">
-  {#each notes as note}<p>{note}</p>{/each}
+  {#each notes as { label, note }}<p><Provider name={label} />{label} · {note}</p>{/each}
   {#if hub.usageLost}<p>The history of the quotas can't be read: {hub.usageLost}</p>{/if}
   {#each known[0]?.value.errors ?? [] as { display }}<p>{display}.</p>{/each}
   {#each [...problems("TokenGauge", gauges), ...problems("Remuda", logins)] as text}<p>{text}</p>{/each}

@@ -13,7 +13,7 @@ struct Vital { id: str, level: str, detail: str = "", fix: Option<str> = .None }
 struct Diagnosis { cause: str = "", remedy: str = "", running: str = "", installed: str = "" }
 
 @derive(std.Json)
-struct Router { installed: bool, proxy: Option<Proxy> = .None, service: Option<str> = .None, diagnosis: Diagnosis = Diagnosis {} }
+struct Router { installed: bool, mesh: Option<Mesh> = .None, proxy: Option<Proxy> = .None, service: Option<str> = .None, diagnosis: Diagnosis = Diagnosis {} }
 
 @derive(std.Json)
 pub struct Maintenance {
@@ -82,6 +82,10 @@ fn router(sources: skep.Sources) -> Router needs { std.sys.Fs, std.sys.Process }
     if !found.store.starts_with("/") { fail bad }
     let result = Router { installed: true, proxy: .Some(settings(found.store)?) }
     service(sources, mut result)
+    if result.service == .Some("ok") || result.diagnosis.cause == "terminal" || result.diagnosis.cause == "versions" {
+        let directory = if sources.runtime is .Some(root) && sources.mac.is_none() { "${root}/remuda" } else { found.store.clone() }
+        result.mesh = mesh(sources.curl, directory)
+    }
     result
 }
 
@@ -229,4 +233,42 @@ pub fn inspect(sources: skep.Sources, what: str, refresh: bool = false) -> std.j
         _ => fail skep.run.Refused { why: "unknown inspection" },
     }
     std.json.Value.parse(text)?
+}
+
+@derive(std.Json)
+struct Capabilities { providers: std.Vec<str>, formats: std.Vec<str>, streaming: bool }
+
+@derive(std.Json)
+struct Peer { name: str, capabilities: Option<Capabilities>, ms: Option<u64> }
+
+@derive(std.Json)
+struct Fallback { connection: bool, unavailable: bool, quota: bool }
+
+@derive(std.Json)
+struct Mesh { order: std.Vec<str>, fallback: Fallback, peers: std.Vec<Peer>, grants: u64 = 0 }
+
+@derive(std.Json)
+struct Incoming { incoming: std.Map<str, bool> }
+
+@derive(std.Json)
+struct Console { port: u64 }
+
+fn mesh(curl: str, directory: str) -> Option<Mesh> needs { std.sys.Fs, std.sys.Process } {
+    let console = std.json.decode<Console>(std.sys.Fs.read_text("$directory/serve.json") ?? "") catch { _ => return .None }
+    let address = (std.sys.Fs.read_text("$directory/serve.url") ?? "").trim()
+    let origin = "http://127.0.0.1:${console.port}"
+    let prefix = "$origin/#"
+    if !address.starts_with(prefix) || address.len == prefix.len || console.port > 65535 { return .None }
+    let token = address[prefix.len..address.len]
+    let query = skep.web.Call {
+        url: "$origin/api/mesh", loopback: true, wait: .Seconds { most: 3 },
+        headers: ["Content-Type: application/json", "X-Remuda-Token: $token"],
+        send: .Text { text: "{\"action\":\"read\"}" },
+    }
+    let answer = skep.web.ask(curl, query) catch { _ => return .None }
+    let text = answer.to_str() ?? ""
+    let summary = std.json.decode<Mesh>(text) catch { _ => return .None }
+    let grant = std.json.decode<Incoming>(text) catch { _ => return .None }
+    summary.grants = grant.incoming.len()
+    .Some(move summary)
 }

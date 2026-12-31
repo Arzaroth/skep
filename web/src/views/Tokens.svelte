@@ -97,7 +97,7 @@
         />
       {/if}
     </div>
-    <Bars slices={shown} names={names[split]} look={(name) => look(split, name)} {of} {show} what="Use by {split}" />
+    <Bars machines={split === "machine"} slices={shown} names={names[split]} look={(name) => look(split, name)} {of} {show} what="Use by {split}" />
   </section>
 
   <div class="trio">

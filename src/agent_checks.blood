@@ -163,6 +163,7 @@ pub fn a_machine_says_how_it_differs(tmp: std.r#test.TempDir) needs { std.sys.Ho
     assert skep_says(sources, "drift") == "2: http://hub:7077: this is not the answer of a hub"
     write(tmp, "config.toml", "[setups]\nshare = false\n")?
     let _ = sent(tmp)
+    assert skep_says(sources, "drift --json") == "2: setup sharing is disabled on this machine" && sent(tmp) == ""
     assert skep_says(sources, "agent --once") == "reported to http://hub:7077" && !sent(tmp).contains("/api/setup")
     let link = skep.agent.link(sources)?
     let last = skep.agent.Inventory {}
@@ -190,9 +191,8 @@ pub fn a_machine_says_how_it_differs(tmp: std.r#test.TempDir) needs { std.sys.Ho
     assert attempted.contains("/api/setup") && attempted.contains("/api/inventory")
     hub(tmp)?
     write(tmp, "config.toml", "[setups]\nshare = false\n")?
-    let _ = skep_says(sources, "drift")
-    let asked = sent(tmp)
-    assert asked.contains("/api/setup") && !asked.contains("Be brief.")
+    assert skep_says(sources, "drift") == "2: setup sharing is disabled on this machine"
+    assert sent(tmp) == ""
     write(tmp, "config.toml", "[")?
     assert skep_says(sources, "drift").contains("/config.toml: line 1: ")
     write(tmp, "config.toml", "")?

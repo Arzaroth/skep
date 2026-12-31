@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { compileModule } from "svelte/compiler";
 
-import { rows } from "./src/lib/agents.ts";
+import { handoff, rows } from "./src/lib/agents.ts";
 import { ceiling, ends, highest, trace } from "./src/lib/chart.ts";
 import { askedCells, cellSize, hexagon, KEY, parts, places, share, short, size, span } from "./src/lib/comb.ts";
 import * as fleet from "./src/lib/fleet.ts";
@@ -1069,6 +1069,10 @@ test("only proven aliases of the same missing skill share one change", async () 
   assert.equal(other!.changes.length, 3);
   assert.deepEqual(other!.changes.find((file) => file.agent === "Shared")!.aliases, ["Claude Code", "Codex", "OpenCode"]);
   assert.ok(other!.changes.some((file) => file.unreadable));
+  const sharedOnly = other!.list.filter((file) => file.agent === "Shared");
+  assert.doesNotMatch(handoff("b", "a", sharedOnly), /Codex/);
+  assert.equal(handoff("b", "a", other!.changes).match(/Codex/g)?.length, 1);
+  assert.equal(handoff("b", "a", other!.list).match(/Codex/g)?.length, 1);
 });
 
 test("installed-only reports from older agents cannot confirm upgrades", async () => {
@@ -1308,4 +1312,22 @@ test("flat coverage belongs to the confirmed percentage at a shared timestamp", 
   const trails = [trail, { ...trail, points: every([[1, .4]]) }, { ...trail, points: every([[5, .4]]) }];
   const usage = { now: 9 * HOUR, limits: [], machines: { desk: { read_at: 4, error: null, value: { rows: [], trails } } } };
   assert.deepEqual(historyOf(usage, row, trail.window), every([[1, .4], [5, .4], [9, .2]]));
+});
+
+test("a handoff includes scope without copying reported instructions or settings", () => {
+  const change = { agent: "Shared", item: "skills/build", aliases: ["Codex", "Claude Code"], lines: ["sensitive"] };
+  const task = handoff("target", "base", [change]);
+  assert.match(task, /target.*base/);
+  assert.match(task, /Shared.*Codex.*Claude Code.*skills\/build/);
+  assert.ok(!task.includes("sensitive"));
+});
+
+test("partial mesh reports are unavailable without breaking other machines", async () => {
+  const { meshReport } = await import("./src/lib/inspect.ts");
+  const mesh = { grants: 0, order: ["local"], fallback: { connection: true, quota: false, unavailable: false }, peers: [] };
+  assert.deepEqual(meshReport(mesh), mesh);
+  const extended = { ...mesh, fallback: { ...mesh.fallback, timeout: true } };
+  assert.deepEqual(meshReport(extended), mesh);
+  assert.equal(meshReport({ order: ["local"] } as never), null);
+  assert.equal(meshReport({ ...mesh, peers: [{ name: "test", ms: 1, capabilities: {} as never }] }), null);
 });

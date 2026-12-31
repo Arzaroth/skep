@@ -263,9 +263,17 @@ pub fn what_machines_tell_is_shown(tmp: std.r#test.TempDir) needs { std.sys.Host
         let own = call(port, "GET /api/setup", bearer(tower)).body
         assert own.contains("\"baseline\":\"leaf\"") && own.contains("\"tower\":{") && own.contains("\"what\":\"extra\"")
         assert !own.contains("\"inventory\"")
+        let path = "POST /api/drift-rule"
+        let rule = "{\"rule\":{\"agent\":\"Claude Code\",\"machine\":\"tower\"},\"remove\":false}"
+        let header = "${cookie}X-Skep-Action: drift-rule\r\n"
+        assert call(port, path, cookie, rule).status == "403"
+        assert call(port, path, header, rule).status == "200"
+        assert !call(port, "GET /api/setup", bearer(tower)).body.contains("\"what\":\"extra\"")
+        assert call(port, path, header, rule.replace("false", "true")).status == "200"
         let dashboard = call(port, "GET /api/setups", cookie).body
         assert dashboard.contains("\"inventory\"") && dashboard.contains("\"leaf\":{\"files\"") && dashboard.contains("CLAUDE.md")
         skep.auth.remove_machine("${tmp.path()}/state/skep/hub", "leaf") ?? ()
+        assert call(port, path, header, rule).status == "409"
         assert call(port, "POST /api/setup", bearer(tower), setup).status == "200"
         let again = skep.auth.add_machine("${tmp.path()}/state/skep/hub", "leaf", false) ?? ""
         assert call(port, "GET /api/setup", bearer(again)).body.contains("\"baseline\":null")

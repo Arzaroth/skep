@@ -28,12 +28,31 @@ export interface Inspection {
   installed?: boolean;
   service?: string | null;
   diagnosis?: { cause: string; remedy: string; running?: string; installed?: string };
+  mesh?: {
+    order: string[];
+    grants: number;
+    fallback: { connection: boolean; quota: boolean; unavailable: boolean };
+    peers: { name: string; ms: number | null; capabilities: { providers: string[]; formats: string[]; streaming: boolean } | null }[];
+  } | null;
   proxy?: { enabled: boolean; port: number | null; lan: boolean } | null;
   tools?: Record<string, string>;
   manager?: string;
   packages?: string[];
   count?: number;
   error?: string | null;
+}
+
+export function meshReport(mesh: Inspection["mesh"]) {
+  const strings = (list: unknown): list is string[] => Array.isArray(list) && list.every((item) => typeof item === "string");
+  if (!mesh || !strings(mesh.order) || !mesh.order.length || !Number.isSafeInteger(mesh.grants) || mesh.grants < 0 ||
+      !mesh.fallback || [mesh.fallback.connection, mesh.fallback.unavailable, mesh.fallback.quota].some((v) => typeof v !== "boolean") ||
+      !Array.isArray(mesh.peers) || !mesh.peers.every((peer) => {
+        if (!peer || typeof peer.name !== "string" || (peer.ms !== null && !Number.isFinite(peer.ms))) return false;
+        const cap = peer.capabilities;
+        return cap === null || (cap && strings(cap.providers) && strings(cap.formats) && typeof cap.streaming === "boolean");
+      })) return null;
+  const { connection, unavailable, quota } = mesh.fallback;
+  return { ...mesh, fallback: { connection, unavailable, quota } };
 }
 
 export function validTime(at: unknown): at is number {

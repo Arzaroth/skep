@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Provider from "../parts/Provider.svelte";
   import { hub } from "../lib/hub.svelte.ts";
   import { percent } from "../lib/fleet.ts";
   import { forecast } from "../lib/limits.ts";
@@ -27,7 +28,7 @@
     <ul class="limits">
       {#each fullest as { name, stale, window } (name)}
         <li class={{ old: stale, out: !stale && window.fraction >= 1 }}>
-          <span>{name} <small>{window.label}{stale ? ", old" : ""}</small></span>
+          <span><Provider {name} />{name} <small>{window.label}{stale ? ", old" : ""}</small></span>
           <b>{percent(window.fraction)}</b>
           <Meter name="{name} {window.label}" share={window.fraction} mark={window.marker} isLow={!stale && window.fraction >= 1} />
           {#if !stale && forecast(window).isOut && window.fraction < 1}<small class="low">{forecast(window).text}</small>{/if}

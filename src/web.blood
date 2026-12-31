@@ -8,6 +8,7 @@ pub struct Call {
     headers: std.Vec<str> = std.Vec.new(),
     send: Send = .Nothing,
     save: Option<str> = .None,
+    loopback: bool = false,
     wait: Wait = .Seconds { most: 20 },
 }
 
@@ -25,15 +26,23 @@ pub fn Failed.text(failed: Failed) -> str {
 /// this machine can read a token from the list of processes.
 pub fn ask(curl: str, call: Call) -> std.bytes.Bytes needs { std.sys.Fs, std.sys.Process } fails { Failed } {
     let command = std.sys.command(curl)
+    if call.loopback {
+        for word in ["-q", "--noproxy", "*", "--max-filesize", "1048576"] { std.sys.arg(mut command, word) }
+    }
     for word in ["-sS", "--fail-with-body", "--config", "-"] { std.sys.arg(mut command, word) }
     let answer = std.bytes.Bytes.new()
     let output = try {
         let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: false, reset_sigpipe: true })?
         child.write_all(config(call)) catch { std.sys.IoError { .. } => () }
         child.close_stdin()
-        while (child.read_stdout_some(mut answer) catch { std.sys.IoError { .. } => 0 }) > 0 {}
+        while (child.read_stdout_some(mut answer) catch { std.sys.IoError { .. } => 0 }) > 0 {
+            if call.loopback && answer.len() > 1048576 {
+                std.sys.IoChild.abort(move child)
+                fail Failed.Lost { text: "local reply too large" }
+            }
+        }
         std.sys.IoChild.close(move child)?
-    } catch { std.sys.IoError { kind, .. } => fail Failed.Lost { text: "${curl}: ${kind}" } }
+    } catch { std.sys.IoError { kind, .. } => fail Failed.Lost { text: "${curl}: ${kind}" }, _ => ? }
     if output.status is .Code { code: 0 } { return answer }
     let said = std.text.trim(output.stderr).clone()
     if call.save is .Some(path) {

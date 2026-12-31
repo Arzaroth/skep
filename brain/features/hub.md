@@ -169,6 +169,7 @@ hub did not confirm it, because the session may then still be open.
 | `GET /api/activity?days=` | the newest 500 events in the last 1 to 30 days, and how many were left out |
 | `GET /api/usage?days=` | the token use each machine reported, and how full the quotas were |
 | `POST`, `GET /api/setup` | takes the [setup](setups.md) of a machine, tells it how it differs |
+| `POST /api/drift-rule` | signed-in owner adds or removes a comparison rule with the drift-rule confirmation header |
 | `GET /api/setups` | how every machine differs |
 
 ## Actions
@@ -232,8 +233,21 @@ See the [dotfiles decision](../decisions/DEC-20261229-b3bcb6-dotfiles.md).
 
 Both pages [ask the machines](../decisions/DEC-20261226-11675a-operations.md) on opening
 and on **Read again**. A silent machine or failed check is labelled. Router shows the
-Remuda service check separately from the proxy settings. Enter the origin of a machine's
-Remuda page to open its own proxy controls. No proxy key is sent to skep's hub.
+Remuda service check separately from the proxy settings. Optional console shortcuts are
+stored per machine in browser storage. A loopback link opens the browser's
+machine. Remuda requires local access to administer peers.
+
+For a running service the agent asks Remuda 0.60's loopback console for its
+mesh using the private runtime URL and a three-second timeout. The hub receives
+the ordered destination names, fallback conditions, incoming grant count and
+each peer's name, latency, providers, formats and streaming capability.
+Keys, URLs, raw errors and logs stay local. Missing readings remain unknown.
+The active logins show local state and cannot identify the account used for
+a forwarded request.
+
+Provider marks identify known services across quota, usage, login, search and
+setup views. History draws on entry and compatible lines and bars transition
+on refresh unless reduced motion is requested. Job actions keep a single line.
 
 Hover, focus or tap a service badge for [diagnostic details](../decisions/DEC-20261229-9f624c-router-diagnostics.md).
 The agent recognizes selected causes and remedies in Remuda’s `serve` check,

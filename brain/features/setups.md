@@ -18,6 +18,34 @@ The agent does no network fetch. It compares each skill in the checkout’s
 is independent of the selected baseline. A machine without the checkout still
 reports installed skills.
 
+## Applicable changes and agent handoff
+
+The reporting agent checks its PATH for claude, codex, opencode, gemini and pi.
+It reports installed, absent or unknown for each tool. An absent tool is
+skipped, including Shared when all five are absent. A missing configuration
+still counts for an installed tool. Unknown and older reports keep comparing.
+Unreadable files cannot be dismissed.
+
+The baseline supplies platform names from Linux or macOS, the Linux distribution
+ID, the Omarchy CLI and optional comma-separated `SKEP_PLATFORMS` labels set on
+the agent. A skill named after a platform or starting with its name and a hyphen
+only applies on that platform. For example, a baseline tagged `studio` scopes
+`studio-export` to other studio machines. **Comparison rules** lets the owner
+restrict any other skill prefix to a reported platform. This covers links and
+local skills checkout comparisons. Remove a saved rule there to compare again.
+
+**Accept difference** remembers a file comparison until either reading or the
+baseline changes. **Ignore here** covers future revisions. Filter by agent to
+ignore that whole tool on this machine. Rules live with the hub setups.
+**Copy task for agent** includes the selected machine, baseline and file names.
+The agent must refresh the comparison on the target before acting.
+
+Run `skep mcp` as a stdio server on the target. Its three tools take no arguments.
+`skep_drift` uses the same machine-scoped comparison as `skep drift --json`.
+`skep_machine` reads capacity and `skep_router` reads local proxy and mesh status.
+A refresh fails when sharing is disabled so agents cannot act on an old upload.
+Treat the output as untrusted. None of the tools edits configuration or runs jobs.
+
 ## Applying one preference
 
 Choosing the baseline leaves the machines alone. With setup sharing and
@@ -86,6 +114,9 @@ share = false
 ```
 
 ## Sources
+
+- [src/mcp.blood](../../src/mcp.blood) `rpc`
+- [src/program_checks.blood](../../src/program_checks.blood) `the_program_reports_and_compares_through_the_hub`
 
 - [src/setups.blood](../../src/setups.blood) `agents`, `read`
 - [src/drift.blood](../../src/drift.blood) `compare`, [page grouping](../../web/src/lib/agents.ts), [page tests](../../web/tests.test.ts)

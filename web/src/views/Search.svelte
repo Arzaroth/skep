@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Provider from "../parts/Provider.svelte";
   import { count } from "../lib/fleet.ts";
   import { finder, pieces, sessions } from "../lib/search.svelte.ts";
   import Ago from "../parts/Ago.svelte";
@@ -41,7 +42,7 @@
   {#each found as one (`${one.machine} ${one.agent} ${one.session}`)}
     <article class="session">
       <h2>{one.folder}</h2>
-      <p class="from"><Name name={one.machine} /> {one.agent}, {one.matches} {one.matches === 1 ? "match" : "matches"}, <Ago at={one.at} /></p>
+      <p class="from"><Name name={one.machine} /> <Provider name={one.agent} />{one.agent}, {one.matches} {one.matches === 1 ? "match" : "matches"}, <Ago at={one.at} /></p>
       {#each one.shown as said}
         <p>
           <b>{said.who}</b>

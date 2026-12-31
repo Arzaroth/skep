@@ -207,6 +207,8 @@ pub enum Action {
     Storage(Shown),
     /// Compare how agents are set up here with the baseline of the hub, changing nothing
     Drift(Drift),
+    /// Serve local machine and agent comparisons over MCP on standard input and output
+    Mcp,
     /// Search what was said to coding agents on this machine
     Search(Search),
     /// Serve the page that shows every machine

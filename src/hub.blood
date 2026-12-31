@@ -228,6 +228,17 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
         "GET /api/usage" => json(200, hub.usage(ask, now)?),
         "GET /api/activity" => json(200, hub.activity(ask, now)?),
         "GET /api/ended" => json(200, hub.ended(ask, now)?),
+        "POST /api/drift-rule" => {
+            if ask.header("x-skep-action") != .Some("drift-rule") { return refused(403, "confirm the change from the page") }
+            let edit = std.json.decode<Edit>(c.text(MOST_LOGIN)?) catch { _ => return refused(400, "choose a comparison rule") }
+            let machines = skep.auth.machines(hub.folder)?
+            let saved = skep.store.update<skep.drift.Kept, bool>(hub.folder, "setups", skep.drift.Kept {}, { mut kept =>
+                kept.keep_only(machines)
+                kept.edit(edit.rule, edit.remove)
+            })?
+            if !saved { return refused(409, "check the difference or platform rule again") }
+            json(200, hub.setups()?.compared())
+        },
         "POST /api/baseline" => hub.choose_baseline(ask, mut c)?,
         "GET /api/setups" => json(200, hub.setups()?.compared()),
         _ => {
@@ -236,6 +247,9 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
         },
     }
 }
+
+@derive(std.Json)
+struct Edit { rule: skep.drift.Rule, remove: bool }
 
 @derive(std.Json)
 struct Baseline { machine: str }
@@ -308,6 +322,7 @@ fn Hub.own_setup(hub: Hub, ask: skep.listen.Ask) -> skep.listen.Answer needs { s
         .Err(refused) => refused.clone(),
         .Ok(machine) => {
             let compared = hub.setups()?.compared()
+            compared.rules.clear()
             compared.inventory = std.Map.new()
             let mine = compared.machines.lookup(machine)
             compared.machines = std.Map.new()

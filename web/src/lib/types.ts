@@ -104,7 +104,9 @@ export interface Machine { placement_revision?: number; placement?: Placement | 
 export interface Alert { title: string; detail: string; since: number; is_urgent: boolean; machine: string | null }
 export interface State { now: number; machines: Machine[]; attention: Alert[] }
 export interface History { start: number; end: number; points: (Point | null)[] }
+export interface DriftRule { machine: string; agent: string; item: string; platform: string; fingerprint: string }
 export interface Difference {
+  fingerprint?: string;
   agent: string;
   item?: string | null;
   what: "missing" | "extra" | "differs" | "unreadable";
@@ -112,8 +114,9 @@ export interface Difference {
   lines: string[];
 }
 export interface SetupFile { agent: string; item: string; unreadable: boolean; shared?: boolean }
-export interface SetupInventory { files: SetupFile[]; repositories: Record<string, Record<string, string>> }
+export interface SetupInventory { environment?: Record<string, string>; files: SetupFile[]; repositories: Record<string, Record<string, string>> }
 export interface Setups {
+  rules?: DriftRule[];
   inventory?: Record<string, SetupInventory>;
   baseline: string | null;
   baseline_at: number | null;
