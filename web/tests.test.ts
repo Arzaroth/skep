@@ -10,6 +10,7 @@ import { compileModule } from "svelte/compiler";
 import { handoff, rows } from "./src/lib/agents.ts";
 import { ceiling, ends, highest, trace } from "./src/lib/chart.ts";
 import { askedCells, cellSize, hexagon, KEY, parts, places, share, short, size, span } from "./src/lib/comb.ts";
+import { compareMachines, summary, type Column } from "./src/lib/comparison.ts";
 import * as fleet from "./src/lib/fleet.ts";
 import { courseOf, forecast, sampled } from "./src/lib/limits.ts";
 import { GLYPHS, looks, TINTS } from "./src/lib/look.ts";
@@ -145,6 +146,54 @@ const built = (own: object = {}) => ({
 });
 const machine = (name: string, own: object | null = {}, seen = 100) =>
   ({ name, seen, peak: null, report: own && built(own) }) as never;
+
+test("fleet totals count readable machines and cap the largest ready worker by its per-job limit", () => {
+  const takes = { projects: ["*"], ram: 3 * GIB, cpus: null };
+  const machines = [
+    machine("worker", { takes }), machine("local"), machine("paused", { takes, paused: true }),
+    machine("stale worker", { takes }, 54), machine("offline", { takes }, 39),
+    machine("broken", { error: "unreadable" }), machine("new", null),
+    machine("jobs", { takes, jobs: [{ state: "running", ram: GIB, ram_used: 0 }, { state: "waiting" }] }),
+  ];
+  const { current, ...totals } = summary(machines, 100);
+  assert.equal(current.length, 5);
+  assert.deepEqual(totals, { free: 29 * GIB, threads: 40, ready: 1, largest: 3 * GIB, running: 1, waiting: 1 });
+  assert.equal(summary([machine("worker", { takes: { ...takes, ram: null } })], 100).largest, 6 * GIB);
+  assert.equal(summary([machine("worker", { takes, require_ac: true })], 100).ready, 0);
+});
+
+test("comparison filters combine across identity, status and platform and preserve the original order", () => {
+  const linux = { platform: { os: "linux", arch: "x86_64" } };
+  const machines = [machine("a", linux), machine("b", linux, 5), machine("c", null)];
+  const identity = looks(["a", "b", "c"]);
+  identity.set("a", { ...identity.get("a")!, group: "__proto__", role: "Builder" });
+  identity.set("b", { ...identity.get("b")!, group: "Office" });
+  const compare = (q: string, state = "", platform = "") =>
+    compareMachines(machines, identity, 100, q, state, platform, "group", null);
+  assert.deepEqual(compare(" BUILD ", "ready", "Linux · x86_64"), [{ key: "__proto__", rows: [machines[0]] }]);
+  assert.deepEqual(compare("office", "silent"), [{ key: "Office", rows: [machines[1]] }]);
+  assert.equal(compare("office", "ready").length, 0);
+  assert.deepEqual(compare("", "", "Platform unknown"), [{ key: "", rows: [machines[2]] }]);
+  const groups = compareMachines(machines, identity, 100, "", "", "", "platform", null);
+  assert.deepEqual(groups.map(group => group.rows.length), [2, 1]);
+  assert.deepEqual(compareMachines(machines, identity, 100, "", "", "", "none", null)[0]?.rows, machines);
+});
+
+test("resource sorting leaves unavailable or stale readings last in either direction", () => {
+  const make = (name: string, n: number, seen = 100) => machine(name, {
+    ram_total: n * 16 * GIB, ram_free: n * 4 * GIB, processor: n / 10,
+    jobs: Array.from({ length: n }, () => ({ state: "waiting" })),
+    cards: [{ free: n, total: 32 }], disks: [{ folder: "/", total: 32, free: n }],
+  }, seen);
+  const rows = [make("low", 1), machine("new", null), make("high", 3), make("old", 9, 1)];
+  const names = (by: Column, descending: boolean) => compareMachines(rows, new Map(), 100, "", "", "", "none", { by, descending })[0]!.rows.map(m => m.name);
+  for (const column of ["cpu", "ram", "free", "gpu", "disk", "jobs"] as const) {
+    assert.deepEqual(names(column, true), ["high", "low", "new", "old"]);
+    assert.deepEqual(names(column, false), ["low", "high", "new", "old"]);
+  }
+  assert.deepEqual(names("name", false), ["high", "low", "new", "old"]);
+  assert.deepEqual(names("name", true), ["old", "new", "low", "high"]);
+});
 
 test("a machine is only ready when it was just read", () => {
   const running = { jobs: [{ state: "running" }] };
@@ -834,6 +883,11 @@ test("machine identity survives a new neighbour and a reload, even for custom lo
   value.setItem = write;
   updateIdentity("rack", changed, { favourite: false });
   assert.deepEqual(looks(["rack"]).get("rack"), { tint: 4, glyph: "mini", favourite: false });
+  updateIdentity("rack", changed, { group: "Office", role: "Builder" });
+  updateIdentity("rack", chosen, { tint: 5 });
+  assert.deepEqual(looks(["rack"]).get("rack"), { tint: 5, glyph: "mini", favourite: false, group: "Office", role: "Builder" });
+  updateIdentity("rack", chosen, { group: "", role: "" });
+  assert.equal(looks(["rack"]).get("rack")?.group, undefined);
   remember("rack", { tint: 230, glyph: "constructor" });
   assert.equal(looks(["rack"]).get("rack")?.glyph, "rack");
   Object.defineProperty(globalThis, "localStorage", { get() { throw new Error("blocked"); }, configurable: true });

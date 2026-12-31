@@ -51,7 +51,58 @@ pub fn a_machine_is_linked_once_the_hub_took_its_report(tmp: std.r#test.TempDir)
     assert skep_says(skep.Sources { state: .Some("${tmp.path()}/file"), ..sources.clone() }, "join http://hub:7077").contains("/file")
 }
 
-pub fn a_report_holds_the_whole_machine(tmp: std.r#test.TempDir) needs { skep.sql.Sqlite, std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked, skep.store.BadFile } {
+fn vitals(tmp: std.r#test.TempDir, sources: skep.Sources) needs { std.sys.Host, skep.sql.Sqlite } fails { std.sys.IoError, skep.sql.Failed } {
+    let path = "${tmp.path()}/home/.t3/userdata/statev2.sqlite"
+    std.sys.Fs.make_dir_all("${tmp.path()}/home/.t3/userdata")?
+    let absent = skep.vitals.read(sources, 0)
+    assert absent.t3 is .None && absent.connection is .None && absent.cpu_c is .None && absent.gpu_c is .None
+    assert !std.sys.Fs.exists(path)?
+    let db = skep.sql.open(path)?
+    defer db.close()
+    assert skep.vitals.read(sources, 0).t3 is .None
+    db.run("
+        CREATE TABLE orchestration_v2_projection_threads(thread_id, archived_at, deleted_at);
+        CREATE TABLE orchestration_v2_projection_runs(thread_id, status);
+        CREATE TABLE orchestration_v2_projection_runtime_requests(thread_id, status);
+    ")?
+    let empty = skep.vitals.read(sources, 0)
+    assert std.json.encode(empty.t3) == "{\"running\":0,\"waiting\":0}"
+    db.run("
+        INSERT INTO orchestration_v2_projection_threads VALUES
+            (1,NULL,NULL),(2,NULL,NULL),(3,NULL,NULL),(4,NULL,NULL),(5,1,NULL),(6,NULL,1);
+        INSERT INTO orchestration_v2_projection_runs VALUES
+            (1,'running'),(1,'starting'),(2,'waiting'),(3,'running'),(4,'completed'),(5,'running'),(6,'queued');
+        INSERT INTO orchestration_v2_projection_runtime_requests VALUES (1,'resolved'),(3,'pending'),(3,'pending');
+    ")?
+    let reader = skep.sql.readonly(path)?
+    defer reader.close()
+    assert try { reader.run("CREATE TABLE forbidden(x)")?; false } catch { _ => true }
+    write(tmp, "devices/hwmon/one/name", "coretemp\n")?
+    write(tmp, "devices/hwmon/one/temp1_input", "53500\n")?
+    write(tmp, "devices/hwmon/two/name", "k10temp")?
+    write(tmp, "devices/hwmon/two/temp1_input", "42000")?
+    write(tmp, "devices/hwmon/drives/name", "nvme")?
+    write(tmp, "devices/hwmon/drives/temp1_input", "90000")?
+    script(tmp, "nvidia-smi", "echo 38; echo 57")?
+    write(tmp, "proc/net/route", "eth0 00000000 0 0003 0 0 25 00000000\nwlan0 00000000 0 0003 0 0 5 00000000\nother 00000000 0 0003 0 0 30 00000000\n")?
+    write(tmp, "devices/net/wlan0/wireless/status", "")?
+    let reading = skep.vitals.read(sources, 2)
+    assert reading.connection == .Some("Wi-Fi") && reading.cpu_c == .Some(54) && reading.gpu_c == .Some(57)
+    assert std.json.encode(reading.t3) == "{\"running\":1,\"waiting\":2}"
+    write(tmp, "devices/hwmon/two/temp1_input", "broken")?
+    write(tmp, "proc/net/route", "eth0 00000000 0 0003 0 0 25 00000000\n")?
+    write(tmp, "devices/net/eth0/device/status", "")?
+    write(tmp, "devices/net/eth0/type", "1\n")?
+    let partial = skep.vitals.read(sources, 1)
+    assert partial.connection == .Some("Ethernet") && partial.gpu_c is .None && partial.cpu_c is .None
+    let mac = skep.Sources { mac: .Some("${tmp.path()}/tools"), ..sources.clone() }
+    script(tmp, "tools/route", "echo '    interface: en1'")?
+    script(tmp, "tools/networksetup", "echo 'Hardware Port: Ethernet\nDevice: en0\nHardware Port: Wi-Fi\nDevice: en1'")?
+    assert skep.vitals.read(mac, 0).connection == .Some("Wi-Fi")
+}
+
+pub fn a_report_holds_the_whole_machine(tmp: std.r#test.TempDir) needs { skep.sql.Sqlite, std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked, skep.store.BadFile, skep.sql.Failed } {
+    vitals(tmp, host(tmp)?)?
     let sources = host(tmp)?
     script(tmp, "bin/remuda", "echo '{\"credentials\":[{\"provider\":\"claude\",\"name\":\"work\",\"email\":\"me@example.com\"}]}'")?
     script(tmp, "bin/tokengauge", "echo oops")?
