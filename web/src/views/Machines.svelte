@@ -53,6 +53,89 @@
   </button>
 {/snippet}
 
+{#snippet comparisonRows(machines: State["machines"])}
+  {#if mode === "grid"}
+    <div class="machine-grid">
+      {#each machines as machine (machine.name)}
+        {const report = $derived(machine.report)}
+        {const own = $derived(stateOf(machine, hub.now))}
+        <article class={{ old: own === "silent" }}>
+          <div class="over">{@render identity(machine)}{@render toggle(machine.name)}</div>
+          <div class="status"><StateDot state={own} />{#if report}<Ago at={machine.seen} />{/if}</div>
+          {#if report && !report.error}
+            <p class="room"><b>{size(freeForJobs(report, hub.now))}</b> {own === "silent" ? "free at last report" : "free for jobs"}</p>
+            <Comb name={machine.name} {report} {rows} {columns} />
+            <div class="counts">
+              <span>{report.jobs.filter((job) => job.state === "running").length} running</span>
+              <span>{report.jobs.filter((job) => job.state === "waiting").length} waiting</span>
+              <span>CPU {percent(report.processor)}</span>
+            </div>
+            {#if expanded !== machine.name}<Reserved {machine} />{/if}
+          {:else}
+            <p class={{ error: !!report }}>{report?.error ?? "It has not reported yet."}</p>
+          {/if}
+          {#if expanded === machine.name}<MachineDetails {machine} old={own === "silent"} />{/if}
+        </article>
+      {/each}
+    </div>
+  {:else}
+  <div class="compare-scroll">
+  <table class="machines">
+    <thead>
+      <tr>
+        <th>Machine</th><th>RAM</th><th class="number">Free for jobs</th><th class="number">Processor</th>
+        <th class="number">GPU memory</th><th class="number">System disk</th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each machines as machine (machine.name)}
+        {const report = $derived(machine.report)}
+        {const own = $derived(stateOf(machine, hub.now))}
+        <tr class={{ old: own === "silent" }}>
+          <td class="main">
+            {@render identity(machine)}
+            <StateDot state={own} />
+            {#if report}<small><Ago at={machine.seen} /></small>{/if}
+            {@render toggle(machine.name)}
+          </td>
+          {#if report && !report.error}
+            {const card = $derived(graphics(report))}
+            {const disk = $derived(systemDisk(report.disks))}
+            {const isLow = $derived(!!disk && disk.free < (disk.kept ?? report.disk_kept))}
+            <td class="wide"><Comb name={machine.name} {report} {rows} {columns} />{#if expanded !== machine.name}<Reserved {machine} />{/if}</td>
+            <td class="number" data-label="Free for jobs">
+              <b>{size(freeForJobs(report, hub.now))}</b><small>of {size(report.ram_total)}</small>
+            </td>
+            <td class="number" data-label="Processor">
+              <b>{percent(report.processor)}</b>
+              <small>of {report.threads} threads</small>
+            </td>
+            <td class="number" data-label="GPU memory">
+              {#if card}<b>{size(card.free)}</b><small>free of {size(card.total)}</small>{:else}<small>No GPU</small>{/if}
+            </td>
+            <td class={["number", { low: isLow }]} data-label="System disk">
+              {#if disk}
+                <b>{size(disk.free)}</b><small>{isLow ? `under ${size(disk.kept ?? report.disk_kept)}` : "free"}</small>
+              {:else}
+                <small>None read</small>
+              {/if}
+            </td>
+          {:else}
+            <td class="wide" colspan="5">
+              {#if report}<span class="error">{report.error}</span>{:else}<span class="none">It has not reported yet.</span>{/if}
+            </td>
+          {/if}
+        </tr>
+        {#if expanded === machine.name}
+          <tr class="expanded"><td class="wide" colspan="6"><MachineDetails {machine} old={own === "silent"} /></td></tr>
+        {/if}
+      {/each}
+    </tbody>
+  </table>
+  </div>
+  {/if}
+{/snippet}
+
 <Head title={machines.length ? (comparison ? "Machines" : "Overview") : "No machine is linked yet"}>
     <AddMachine />
     {#snippet says()}
@@ -70,86 +153,7 @@
         <h2>{comparison ? "Compare" : "Machines"}</h2>
         <Choice label="Machine layout" options={[["grid", "Grid"], ["list", "List"]] as const} bind:value={() => mode, choose} />
       </div>
-      {#if mode === "grid"}
-        <div class="machine-grid">
-          {#each machines as machine (machine.name)}
-            {const report = $derived(machine.report)}
-            {const own = $derived(stateOf(machine, hub.now))}
-            <article class={{ old: own === "silent" }}>
-              <div class="over">{@render identity(machine)}{@render toggle(machine.name)}</div>
-              <div class="status"><StateDot state={own} />{#if report}<Ago at={machine.seen} />{/if}</div>
-              {#if report && !report.error}
-                <p class="room"><b>{size(freeForJobs(report, hub.now))}</b> {own === "silent" ? "free at last report" : "free for jobs"}</p>
-                <Comb name={machine.name} {report} {rows} {columns} />
-                <div class="counts">
-                  <span>{report.jobs.filter((job) => job.state === "running").length} running</span>
-                  <span>{report.jobs.filter((job) => job.state === "waiting").length} waiting</span>
-                  <span>CPU {percent(report.processor)}</span>
-                </div>
-                {#if expanded !== machine.name}<Reserved {machine} />{/if}
-              {:else}
-                <p class={{ error: !!report }}>{report?.error ?? "It has not reported yet."}</p>
-              {/if}
-              {#if expanded === machine.name}<MachineDetails {machine} old={own === "silent"} />{/if}
-            </article>
-          {/each}
-        </div>
-      {:else}
-      <div class="compare-scroll">
-      <table class="machines">
-        <thead>
-          <tr>
-            <th>Machine</th><th>RAM</th><th class="number">Free for jobs</th><th class="number">Processor</th>
-            <th class="number">GPU memory</th><th class="number">System disk</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each machines as machine (machine.name)}
-            {const report = $derived(machine.report)}
-            {const own = $derived(stateOf(machine, hub.now))}
-            <tr class={{ old: own === "silent" }}>
-              <td class="main">
-                {@render identity(machine)}
-                <StateDot state={own} />
-                {#if report}<small><Ago at={machine.seen} /></small>{/if}
-                {@render toggle(machine.name)}
-              </td>
-              {#if report && !report.error}
-                {const card = $derived(graphics(report))}
-                {const disk = $derived(systemDisk(report.disks))}
-                {const isLow = $derived(!!disk && disk.free < (disk.kept ?? report.disk_kept))}
-                <td class="wide"><Comb name={machine.name} {report} {rows} {columns} />{#if expanded !== machine.name}<Reserved {machine} />{/if}</td>
-                <td class="number" data-label="Free for jobs">
-                  <b>{size(freeForJobs(report, hub.now))}</b><small>of {size(report.ram_total)}</small>
-                </td>
-                <td class="number" data-label="Processor">
-                  <b>{percent(report.processor)}</b>
-                  <small>of {report.threads} threads</small>
-                </td>
-                <td class="number" data-label="GPU memory">
-                  {#if card}<b>{size(card.free)}</b><small>free of {size(card.total)}</small>{:else}<small>No GPU</small>{/if}
-                </td>
-                <td class={["number", { low: isLow }]} data-label="System disk">
-                  {#if disk}
-                    <b>{size(disk.free)}</b><small>{isLow ? `under ${size(disk.kept ?? report.disk_kept)}` : "free"}</small>
-                  {:else}
-                    <small>None read</small>
-                  {/if}
-                </td>
-              {:else}
-                <td class="wide" colspan="5">
-                  {#if report}<span class="error">{report.error}</span>{:else}<span class="none">It has not reported yet.</span>{/if}
-                </td>
-              {/if}
-            </tr>
-            {#if expanded === machine.name}
-              <tr class="expanded"><td class="wide" colspan="6"><MachineDetails {machine} old={own === "silent"} /></td></tr>
-            {/if}
-          {/each}
-        </tbody>
-      </table>
-      </div>
-      {/if}
+      {@render comparisonRows(machines)}
       {#if readable(machines).length}
         <ul class="key" aria-label="What the hexagons show">
           <li>One hexagon is {size(hub.cell)}</li>
