@@ -28,6 +28,12 @@ export interface Inspection {
   installed?: boolean;
   service?: string | null;
   diagnosis?: { cause: string; remedy: string; running?: string; installed?: string };
+  mesh?: {
+    order: string[];
+    grants: number;
+    fallback: { connection: boolean; quota: boolean; unavailable: boolean };
+    peers: { name: string; ms: number | null; capabilities: { providers: string[]; formats: string[]; streaming: boolean } | null }[];
+  } | null;
   proxy?: { enabled: boolean; port: number | null; lan: boolean } | null;
   tools?: Record<string, string>;
   manager?: string;
