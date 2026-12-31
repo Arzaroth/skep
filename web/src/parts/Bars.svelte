@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Provider from "../parts/Provider.svelte";
   import { ceiling } from "../lib/chart.ts";
   import { OTHER, tokens, type Slice } from "../lib/usage.ts";
 
@@ -9,8 +10,9 @@
     of: "tokens" | "usd";
     show: (value: number) => string;
     what: string;
+    machines?: boolean;
   }
-  let { slices, names, look, of, show, what }: Props = $props();
+  let { slices, names, look, of, show, what, machines = false }: Props = $props();
 
   const LABELS = 7;
 
@@ -67,7 +69,7 @@
     <span class="when">{chosen ? `${day(chosen.key, true)}${chosen.isPartial ? ", so far" : ""}` : "Together"}</span>
     <b>{show(chosen ? whole(chosen) : slices.reduce((sum, slice) => sum + whole(slice), 0))}</b>
   </li>
-  {#each legend as { name, used } (name)}<li><i class={look(name)}></i>{name} <b>{show(used)}</b></li>{/each}
+  {#each legend as { name, used } (name)}<li><i class={look(name)}></i>{#if !machines}<Provider {name} />{/if}{name} <b>{show(used)}</b></li>{/each}
 </ul>
 <div class="chart bars">
   <svg
@@ -80,7 +82,7 @@
     {#each bars as parts, index (slices[index]?.key)}
       <g class={{ dim: at !== null && at !== index, partial: slices[index]?.isPartial }}>
         {#each parts as { name, height, y } (name)}
-          <rect class={look(name)} x="{(index + 0.14) * width}%" y="{y}%" width="{width * 0.72}%" height="{height}%" />
+          <rect class={look(name)} style:y={y + "%"} style:height={height + "%"} x="{(index + 0.14) * width}%" width="{width * 0.72}%" />
         {/each}
       </g>
     {/each}

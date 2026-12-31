@@ -75,7 +75,7 @@
             {#if value != null}<rect x={x(i-1)+1} width={width/steps-2} y={y(value)} height={100-y(value)} />{/if}
           {/each}
         {:else}
-          <path d={path.area} fill="url(#{uid})" />
+          <path class="area" d={path.area} fill="url(#{uid})" />
           <path class="curve" d={path.line} />
           {#if next}
             <path class="boundary" d="M{width} 0V100" />
@@ -104,6 +104,9 @@
   path { vector-effect: non-scaling-stroke; }
   rect { fill: currentColor; }
   .grid { stroke: var(--edge); }
+  @media (prefers-reduced-motion: no-preference) {
+    .curve, .area { transition: d .32s ease-out; }
+  }
   .curve { fill: none; stroke: currentColor; stroke-width: 1.8; }
   .boundary { stroke: var(--soft); }
   .estimate { stroke-dasharray: 4 4; }

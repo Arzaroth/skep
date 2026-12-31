@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Provider from "../parts/Provider.svelte";
   import { onDestroy } from "svelte";
   import { settingLabel } from "../lib/agents.ts";
   import { size } from "../lib/comb.ts";
@@ -93,7 +94,7 @@
         <p>{target.kind === "unload" ? "Ask Kiln to release the model’s memory. Active clients may be interrupted." : "Ask Kiln to load this model into memory."}</p>
       {:else if target.kind === "sync"}
         {const setting = $derived(target.setting)}
-        <p>In {setting.agent}’s {setting.item}, change <b>{settingLabel(setting.part.name)}</b> from <b>{setting.part.found}</b> to <b>{setting.part.wanted}</b> to match {setting.baseline}.</p>
+        <p>In <Provider name={setting.agent} />{setting.agent}’s {setting.item}, change <b>{settingLabel(setting.part.name)}</b> from <b>{setting.part.found}</b> to <b>{setting.part.wanted}</b> to match {setting.baseline}.</p>
       {/if}
       <footer>
         <button type="button" onclick={() => dialog.close()}>Back</button>

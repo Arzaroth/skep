@@ -18,3 +18,7 @@
     {label}
   {/if}
 </button>
+
+<style>
+  button { white-space: nowrap; min-width: max-content; }
+</style>

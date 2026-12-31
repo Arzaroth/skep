@@ -2018,3 +2018,20 @@ body:has(.login) {
   .machines tr.expanded { display: block; }
   .machines tr.expanded td { display: block; width: 100%; }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .chart > svg, .plot svg {
+    animation: draw-history .48s ease-out both;
+  }
+  .chart > svg > path {
+    transition: d .32s ease-out;
+  }
+  .chart.bars rect {
+    transition: y .32s ease-out, height .32s ease-out;
+  }
+}
+
+@keyframes draw-history {
+  from { clip-path: inset(-5% 100% -5% -1%); }
+  to { clip-path: inset(-5% -1%); }
+}
