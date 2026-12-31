@@ -8,6 +8,7 @@ pub struct Call {
     headers: std.Vec<str> = std.Vec.new(),
     send: Send = .Nothing,
     save: Option<str> = .None,
+    loopback: bool = false,
     wait: Wait = .Seconds { most: 20 },
 }
 
@@ -25,6 +26,9 @@ pub fn Failed.text(failed: Failed) -> str {
 /// this machine can read a token from the list of processes.
 pub fn ask(curl: str, call: Call) -> std.bytes.Bytes needs { std.sys.Fs, std.sys.Process } fails { Failed } {
     let command = std.sys.command(curl)
+    if call.loopback {
+        for word in ["-q", "--noproxy", "*", "--max-filesize", "1048576"] { std.sys.arg(mut command, word) }
+    }
     for word in ["-sS", "--fail-with-body", "--config", "-"] { std.sys.arg(mut command, word) }
     let answer = std.bytes.Bytes.new()
     let output = try {
