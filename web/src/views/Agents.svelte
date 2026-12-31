@@ -1,9 +1,11 @@
 <script lang="ts">
+  import Provider from "../parts/Provider.svelte";
   import { canSync, enabled } from "../lib/actions.svelte.ts";
-  import { category, overview, sections, settingLabel } from "../lib/agents.ts";
+  import { ask } from "../lib/api.ts";
+  import { category, handoff, overview, sections, settingLabel } from "../lib/agents.ts";
   import { count } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
-  import type { Setups } from "../lib/types.ts";
+  import type { DriftRule, Setups } from "../lib/types.ts";
   import ActionButton from "../parts/ActionButton.svelte";
   import Ago from "../parts/Ago.svelte";
   import Choice from "../parts/Choice.svelte";
@@ -29,7 +31,29 @@
   const display = (value: string | null) => value === null ? "Not set" : value.startsWith("content #") ? "Different" : value;
   const labels = { missing: "Missing", extra: "Only here", unreadable: "Unreadable", differs: "Changed" };
 
+  let platform = $state("");
+  let prefix = $state("");
+  let copied = $state("");
+  const environment = $derived(compared?.inventory?.[machine?.name ?? ""]?.environment ?? {});
+  const tags = $derived([...new Set(Object.values(compared?.inventory ?? {}).flatMap((one) => one.environment?.platforms?.split(",") ?? []))]);
+  const changes = $derived(shown.filter((one) => one.change && !one.unreadable && one.change.what !== "unreadable"));
+  function save(rule: Partial<DriftRule>, remove = false) {
+    return hub.saveComparison(() => ask<Setups>("/api/drift-rule", { rule, remove }, { "X-Skep-Action": "drift-rule" }));
+  }
+
+  async function copy(files: typeof changes) {
+    if (!machine || !base) return;
+    const task = handoff(machine.name, base, files);
+    try {
+      await navigator.clipboard.writeText(task);
+      copied = "Copied task for " + machine.name;
+    } catch {
+      copied = task;
+    }
+  }
+
   function select(name: string, group = "") {
+    copied = "";
     picked = name;
     filter = group;
     agent = "";
@@ -68,7 +92,7 @@
 {:else if machine}
   <dl class="readings">
     <div><dt>Reporting</dt><dd>{fleet.length}</dd><small>{count(fleet.length, "machine")}</small></div>
-    <div><dt>In sync</dt><dd>{fleet.filter((m) => m.matches).length} / {names.length}</dd><small>Compared with {base}</small></div>
+    <div><dt>No open differences</dt><dd>{fleet.filter((m) => m.matches).length} / {names.length}</dd><small>Compared with {base}</small></div>
     {#if compared.inventory?.[base]}
       <div><dt>Instructions</dt><dd>{fleet[0]?.counts[0]?.total}</dd><small>On {base}</small></div>
       <div><dt>Skills</dt><dd>{new Set(fleet[0]?.list.filter((f) => f.item.startsWith("skills/")).map((f) => f.item)).size}</dd><small>Distinct names on {base}</small></div>
@@ -87,7 +111,9 @@
               <button class="pick" aria-pressed={one.name === machine.name} onclick={() => select(one.name)}>
                 {#if one.name === base}Baseline
                 {:else if one.changes.length}<span class="dot warn">{count(one.changes.length, "difference")}</span>
-                {:else if one.matches}<span class="dot good">In sync</span>
+                {:else if one.unavailable}Installation unknown
+                {:else if one.absent}No installed agents
+                {:else if one.matches}<span class="dot good">No open differences</span>
                 {:else}No inventory{/if}
               </button>
             </td>
@@ -119,6 +145,40 @@
       </div>
     </div>
 
+    {#if environment.platforms}
+      <p class="none">Platforms · {environment.platforms.split(",").join(", ")}</p>
+      {#each ["absent", "unknown"] as state}
+        {const tools = $derived(Object.keys(environment).filter((key) => environment[key] === state))}
+        {#if tools.length}<p class={state === "absent" ? "none" : "warn"}>{state === "absent" ? "Skipped here (not installed)" : "Installation unknown, still compared"} · {tools.join(", ")}</p>{/if}
+      {/each}
+    {/if}
+    {#if machine.name !== base && changes.length}
+      <div class="picks">
+        <button disabled={!!lost} onclick={() => copy(changes)}>Copy task for agent ({changes.length})</button>
+        {#if active}<button disabled={!!lost || hub.savingBaseline} onclick={() => save({ machine: machine.name, agent: active })}>Ignore {active} on {machine.name}</button>{/if}
+      </div>
+      {#if copied}<textarea aria-label="Agent task" readonly rows={copied.includes("\n") ? 6 : 1} value={copied}></textarea>{/if}
+    {/if}
+    <details class="rules">
+      <summary>Comparison rules ({compared.rules?.length ?? 0})</summary>
+      <p>Accept hides a difference until either file changes. Ignore hides the file or selected agent on this machine until restored. Unreadable files stay visible.</p>
+      {#each compared.rules ?? [] as rule}
+        <p>{rule.platform ? rule.item + "* only on " + rule.platform : [rule.machine, rule.agent, rule.item, rule.fingerprint ? "Accepted" : "Ignored"].filter(Boolean).join(" · ")}
+          <button disabled={!!lost || hub.savingBaseline} onclick={() => save(rule, true)}>Remove rule</button></p>
+      {/each}
+      {#if tags.length}
+        <p>Skills named for a baseline platform (the exact name or a hyphenated suffix) are scoped automatically. Add a prefix to scope another family of skills. This applies across agents, shared links and local checkouts.</p>
+        <div class="picks">
+          <input aria-label="Skill name prefix" placeholder="Skill name prefix" bind:value={prefix} />
+          <select aria-label="Required platform" bind:value={platform}>
+            <option value="">Only on…</option>
+            {#each tags as tag}<option value={tag}>{tag}</option>{/each}
+          </select>
+          <button disabled={!!lost || hub.savingBaseline || !prefix.trim() || !tags.includes(platform)}
+            onclick={() => save({ platform, item: "skills/" + prefix.trim() })}>Add rule</button>
+        </div>
+      {/if}
+    </details>
     {#if Object.keys(machine.source).length}
       <div class="sources">
         {#each Object.entries(machine.source) as [name, repo]}
@@ -140,11 +200,19 @@
       {const diff = $derived(file.change)}
       <article>
         <header>
-          <div class="path"><strong>{file.agent}</strong> <span>{file.item || "Agent setup"}</span></div>
+          <div class="path"><strong><Provider name={file.agent} />{file.agent}</strong> <span>{file.item || "Agent setup"}</span></div>
           {#if file.unreadable}<span class="error">Unreadable</span>
           {:else if diff}<span class="warn">{labels[diff.what]}</span>
-          {:else}<span class="good">{base === machine.name ? "Installed" : "Matches"}</span>{/if}
+          {:else}<span class="good">{base === machine.name ? "Installed" : "No open difference"}</span>{/if}
         </header>
+        {#if diff && !file.unreadable && diff.what !== "unreadable" && diff.item && !lost}
+          {const rule = $derived({ machine: machine.name, agent: file.agent, item: file.item })}
+          <div class="picks">
+            {#if diff.fingerprint}<button disabled={hub.savingBaseline} onclick={() => save({ ...rule, fingerprint: diff.fingerprint })}>Accept difference</button>{/if}
+            <button disabled={hub.savingBaseline} onclick={() => save(rule)}>Ignore here</button>
+            <button onclick={() => copy([file])}>Copy task</button>
+          </div>
+        {/if}
         {#if file.aliases?.length}<p class="none">Also linked by {file.aliases.join(", ")}.</p>{/if}
         {#if diff?.parts.length}
           <div class="fields captions"><span>Setting or file</span><span>{machine.name}</span><span>{base} (baseline)</span></div>
@@ -171,6 +239,10 @@
 {/if}
 
 <style>
+  .rules { margin-block: 1rem; }
+  .rules summary { cursor: pointer; }
+  .rules p, article .picks { margin-block: .6rem; }
+  textarea { width: 100%; color: inherit; background: transparent; }
   .inventory { white-space: nowrap; }
   .cell { padding: .3rem .55rem; margin-left: -.55rem; background: transparent; }
   .chosen td, .cell:hover { background: var(--raised); }

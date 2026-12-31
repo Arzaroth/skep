@@ -96,13 +96,17 @@ class Hub {
     }
   }
 
-  async chooseBaseline(machine: string) {
+  chooseBaseline(machine: string) {
+    return this.saveComparison(() => setBaseline(machine));
+  }
+
+  async saveComparison(save: () => Promise<Setups>) {
     if (this.savingBaseline) return;
     const request = ++this.#comparison;
     this.#readingSetups = false;
     this.savingBaseline = true;
     try {
-      const updated = await setBaseline(machine);
+      const updated = await save();
       if (request !== this.#comparison) return;
       this.setups = updated;
       this.setupsLost = null;
@@ -110,7 +114,7 @@ class Hub {
     } catch (problem) {
       if (request === this.#comparison) {
         this.#setupsAt = 0;
-        this.setupsLost = `The hub couldn’t confirm the baseline. ${reason(problem)}`;
+        this.setupsLost = `The hub couldn’t confirm the comparison change. ${reason(problem)}`;
       }
     } finally {
       if (request === this.#comparison) this.savingBaseline = false;
