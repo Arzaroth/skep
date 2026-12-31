@@ -42,6 +42,18 @@ export interface Inspection {
   error?: string | null;
 }
 
+export function meshReport(mesh: Inspection["mesh"]) {
+  const strings = (list: unknown): list is string[] => Array.isArray(list) && list.every((item) => typeof item === "string");
+  if (!mesh || !strings(mesh.order) || !mesh.order.length || !Number.isSafeInteger(mesh.grants) || mesh.grants < 0 ||
+      !mesh.fallback || [mesh.fallback.connection, mesh.fallback.unavailable, mesh.fallback.quota].some((v) => typeof v !== "boolean") ||
+      !Array.isArray(mesh.peers) || !mesh.peers.every((peer) => {
+        if (!peer || typeof peer.name !== "string" || (peer.ms !== null && !Number.isFinite(peer.ms))) return false;
+        const cap = peer.capabilities;
+        return cap === null || (cap && strings(cap.providers) && strings(cap.formats) && typeof cap.streaming === "boolean");
+      })) return null;
+  return mesh;
+}
+
 export function validTime(at: unknown): at is number {
   return typeof at === "number" && Number.isInteger(at) && at > 0 && at <= 8_640_000_000_000;
 }

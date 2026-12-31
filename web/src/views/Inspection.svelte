@@ -6,7 +6,7 @@
   import { Asking, type Replies } from "../lib/asking.svelte.ts";
   import { count, stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
-  import { canFastForward, hasInventory, position, proxyPage, tools, preview, serviceDetails, validTime, type Inspection } from "../lib/inspect.ts";
+  import { meshReport, canFastForward, hasInventory, position, proxyPage, tools, preview, serviceDetails, validTime, type Inspection } from "../lib/inspect.ts";
   import type { Machine } from "../lib/types.ts";
   import Ago from "../parts/Ago.svelte";
   import Head from "../parts/Head.svelte";
@@ -22,7 +22,7 @@
   let addresses = $state<Record<string, string>>({});
   let editing = $state("");
   let draft = $state("");
-  let storageError = $state("");
+  let storageError = $state<Record<string, boolean>>({});
   function address(name: string) {
     if (Object.hasOwn(addresses, name)) return addresses[name] ?? "";
     try { return localStorage.getItem("skep:remuda:" + name) ?? ""; } catch { return ""; }
@@ -31,11 +31,11 @@
     const origin = draft ? new URL(draft).origin : "";
     addresses = { ...addresses, [name]: origin };
     editing = "";
-    storageError = "";
+    storageError[name] = false;
     try {
       if (origin) localStorage.setItem("skep:remuda:" + name, origin);
       else localStorage.removeItem("skep:remuda:" + name);
-    } catch { storageError = "Browser storage is unavailable. This change only lasts until you leave the page."; }
+    } catch { storageError[name] = true; }
   }
   let started = $state(0);
   let before = $state.raw<Replies<Inspection>>({});
@@ -210,7 +210,7 @@
       {#each rows as { name, value, accounts } (name)}
         {#if value?.installed}
           {const url = $derived(proxyPage(address(name)))}
-          {const mesh = $derived(value.mesh)}
+          {const mesh = $derived(meshReport(value.mesh))}
           <div class="inspection">
             <Name {name} />
             <div>
@@ -253,7 +253,7 @@
                 </div>
                 {#if url}<small>{new URL(url).origin} · Mesh controls require a local console. Loopback opens this browser’s machine.</small>{/if}
               {/if}
-              {#if storageError}<small class="error">{storageError}</small>{/if}
+              {#if storageError[name] === true}<small class="error">Browser storage is unavailable. This change only lasts until you leave the page.</small>{/if}
             </div>
           </div>
         {/if}
