@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Compare machines by group, role, platform and status. Sort the list and see
+  processor history, running and waiting jobs, ready workers and RAM per job.
+- Show T3 Code thread counts, temperatures, network type and the previous
+  report time when available.
+
 - Skip absent agents and platform-specific skills where they do not apply.
   Accept a difference, ignore a file or tool, or copy a scoped task for an agent.
 - Read local drift, capacity and Remuda routing with `skep mcp` over stdio.

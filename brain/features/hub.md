@@ -172,6 +172,42 @@ hub did not confirm it, because the session may then still be open.
 | `POST /api/drift-rule` | signed-in owner adds or removes a comparison rule with the drift-rule confirmation header |
 | `GET /api/setups` | how every machine differs |
 
+## Comparing machines
+
+Set a role or group under **Details**. These names follow the same browser
+preferences as colours and favourites. Groups can fold away. Search matches
+names, roles, groups and platforms. Status and platform filters narrow the
+comparison. The header, alerts and queue still cover the whole fleet.
+The group totals cover just the matching machines with readable, recent reports.
+
+Choose a heading in List to sort, then choose it again to reverse the order.
+The menu does the same on phones and in Grid. RAM sorts by total size, Jobs by
+queue size including running jobs, and GPU memory and System disk by free space.
+Old and missing figures come last. Favourites come first until you choose a sort.
+The small processor graphs use the interval selected under **Load**, from 0 to
+100 percent. A gap means there was no reading.
+
+The header uses the same ready workers as **Jobs**. The largest RAM figure
+for one job is the most any ready worker can offer after its reserve, promises
+and per-job limit. Project, platform and other requirements still apply.
+
+## Optional readings
+
+On Linux the agent reads the hottest first CPU sensor across coretemp,
+k10temp and zenpower devices, and the hottest NVIDIA card if every card
+reports its temperature. Network type describes the default IPv4 route on
+Linux or the default interface on macOS. A virtual interface can be unknown.
+The previous report time includes the HTTP request and the hub's response.
+It is absent on first contact and after a failed request.
+
+T3 counts come from a read-only query on the local T3 Code v2 database
+at `~/.t3/userdata/statev2.sqlite`. Each unarchived, undeleted thread counts
+once. A waiting run or pending request takes precedence over queued, preparing,
+starting and running work. These are stored states, which may outlive the T3
+server. Only the two counts travel. They are separate from skep jobs.
+A missing, busy or incompatible database gives no counts. **Details** shows
+unavailable readings. None of these readings affects job placement.
+
 ## Actions
 
 Confirming returns to the row. The page tracks one pending action per machine,
@@ -335,6 +371,9 @@ samples and one of [quotas](../decisions/DEC-20261225-961463-quota-history.md), 
 after 30 days.
 
 ## Sources
+
+- [Machine readings](../../src/vitals.blood), [report tests](../../src/agent_checks.blood),
+  [comparison](../../web/src/lib/comparison.ts) and [machine list](../../web/src/views/Machines.svelte)
 
 - [Sharing settings](../../web/src/parts/SharingSettings.svelte) and [Workers](../../web/src/parts/Workers.svelte)
 - [Dispatch tests](../../src/hub_jobs_checks.blood)
