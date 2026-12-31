@@ -10,15 +10,22 @@ static uint64_t copy(const void *text, size_t len, uint8_t *out, size_t room) {
     return text ? len : 0;
 }
 
-uint64_t skep_sql_open(const uint8_t *path, size_t len) {
+static uint64_t open_db(const uint8_t *path, size_t len, int how) {
     sqlite3 *db = 0;
     char name[4096];
     if (len >= sizeof name) return 0;
     memcpy(name, path, len);
     name[len] = 0;
-    int how = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
-    if (sqlite3_open_v2(name, &db, how, 0) == SQLITE_OK) sqlite3_busy_timeout(db, 5000);
+    if (sqlite3_open_v2(name, &db, how, 0) == SQLITE_OK && how != SQLITE_OPEN_READONLY) sqlite3_busy_timeout(db, 5000);
     return (uintptr_t)db;
+}
+
+uint64_t skep_sql_open(const uint8_t *path, size_t len) {
+    return open_db(path, len, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
+}
+
+uint64_t skep_sql_readonly(const uint8_t *path, size_t len) {
+    return open_db(path, len, SQLITE_OPEN_READONLY);
 }
 
 int32_t skep_sql_close(uint64_t db) { return sqlite3_close(DB); }

@@ -70,7 +70,7 @@ fn mac(tmp: std.r#test.TempDir) -> skep.Sources needs { std.sys.Fs, std.sys.Proc
     skep.Sources { mac: .Some("${tmp.path()}/tools"), cpus: 8, meminfo: nowhere.clone(), mounts: nowhere.clone(), processes: nowhere.clone(), cgroups: nowhere.clone(), systemd_run: nowhere.clone(), nvidia_smi: nowhere.clone(), ..sources }
 }
 
-pub fn a_job_on_a_mac_starts_without_systemd(tmp: std.r#test.TempDir) needs { std.sys.Host } fails { std.sys.IoError, std.Malformed, skep.store.BadFile } {
+pub fn a_job_on_a_mac_starts_without_systemd(tmp: std.r#test.TempDir) needs { skep.sql.Sqlite, std.sys.Host } fails { std.sys.IoError, std.Malformed, skep.store.BadFile } {
     let sources = mac(tmp)?
     let request = skep.run.Request { disk: skep.Bytes.gib(1), cpus: 2, ..at_once(1) }
     let said = make(tmp, sources, request, [])?

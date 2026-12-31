@@ -17,7 +17,7 @@ test "a mac is read with its own tools" {
 }
 
 test "a job on a mac starts without systemd" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, skep.sql.Sqlite } {
         let tmp = std.r#test.TempDir.with_prefix("skep")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         skep.checks.a_job_on_a_mac_starts_without_systemd(tmp)?
