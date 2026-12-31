@@ -177,7 +177,9 @@ hub did not confirm it, because the session may then still be open.
 Set a role or group under **Details**. These names follow the same browser
 preferences as colours and favourites. Groups can fold away. Search matches
 names, roles, groups and platforms. Status and platform filters narrow the
-comparison. The header, alerts and queue still cover the whole fleet.
+comparison. **Idle** follows machine status. **Ready worker** applies the
+stricter checks for taking remote jobs, excluding paused and local-only machines.
+The header, alerts and queue still cover the whole fleet.
 The group totals cover just the matching machines with readable, recent reports.
 
 Choose a heading in List to sort, then choose it again to reverse the order.

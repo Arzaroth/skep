@@ -72,7 +72,7 @@ fn vitals(tmp: std.r#test.TempDir, sources: skep.Sources) needs { std.sys.Host, 
             (1,NULL,NULL),(2,NULL,NULL),(3,NULL,NULL),(4,NULL,NULL),(5,1,NULL),(6,NULL,1);
         INSERT INTO orchestration_v2_projection_runs VALUES
             (1,'running'),(1,'starting'),(2,'waiting'),(3,'running'),(4,'completed'),(5,'running'),(6,'queued');
-        INSERT INTO orchestration_v2_projection_runtime_requests VALUES (1,'resolved'),(3,'pending'),(3,'pending');
+        INSERT INTO orchestration_v2_projection_runtime_requests VALUES (1,'resolved'),(3,'pending'),(3,'pending'),(4,'pending');
     ")?
     let reader = skep.sql.readonly(path)?
     defer reader.close()
@@ -88,13 +88,15 @@ fn vitals(tmp: std.r#test.TempDir, sources: skep.Sources) needs { std.sys.Host, 
     write(tmp, "devices/net/wlan0/wireless/status", "")?
     let reading = skep.vitals.read(sources, 2)
     assert reading.connection == .Some("Wi-Fi") && reading.cpu_c == .Some(54) && reading.gpu_c == .Some(57)
-    assert std.json.encode(reading.t3) == "{\"running\":1,\"waiting\":2}"
+    assert std.json.encode(reading.t3) == "{\"running\":1,\"waiting\":3}"
     write(tmp, "devices/hwmon/two/temp1_input", "broken")?
     write(tmp, "proc/net/route", "eth0 00000000 0 0003 0 0 25 00000000\n")?
     write(tmp, "devices/net/eth0/device/status", "")?
     write(tmp, "devices/net/eth0/type", "1\n")?
     let partial = skep.vitals.read(sources, 1)
     assert partial.connection == .Some("Ethernet") && partial.gpu_c is .None && partial.cpu_c is .None
+    write(tmp, "devices/net/eth0/phy80211/index", "0")?
+    assert skep.vitals.read(sources, 0).connection == .Some("Wi-Fi")
     let mac = skep.Sources { mac: .Some("${tmp.path()}/tools"), ..sources.clone() }
     script(tmp, "tools/route", "echo '    interface: en1'")?
     script(tmp, "tools/networksetup", "echo 'Hardware Port: Ethernet\nDevice: en0\nHardware Port: Wi-Fi\nDevice: en1'")?
@@ -265,7 +267,8 @@ fn waits_for(path: str, wanted: str) -> bool needs { std.sys.Fs, std.sys.Clock }
 
 pub fn an_agent_reports_until_it_is_stopped(tmp: std.r#test.TempDir) needs { std.sys.Host, skep.enter.LibcThreads, skep.sql.Sqlite, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked, std.Malformed } {
     let sources = linked(tmp)?
-    let _ = sent(tmp)
+    let elapsed = "\\\"report_ms\\\":"
+    assert sent(tmp).contains("${elapsed}null")
     let path = "${tmp.path()}/bin/curl.asked"
     provide { RoomyDisks, WholeFiles, std.sys.Stdio.Capture } {
         scope {
@@ -274,10 +277,13 @@ pub fn an_agent_reports_until_it_is_stopped(tmp: std.r#test.TempDir) needs { std
             let _ = sent(tmp)
             write(tmp, "home/.claude/CLAUDE.md", "Ask first.\n") ?? ()
             assert waits_for(path, "Ask first.")
+            let reports = std.text.split(sent(tmp), elapsed)
+            assert reports.len() > 1 && !reports[1].starts_with("null")
             write(tmp, "home/.claude/CLAUDE.md", "Changed.\n") ?? ()
             answers(tmp, "{\"error\":\"go away\"}") ?? ()
             write(tmp, "bin/curl.code", "22") ?? ()
             for _turn in 0..1000 { if (std.sys.Stdio.CaptureControl.stderr_text() ?? "").contains("go away") { break }; std.sys.Clock.sleep(std.time.Duration { ns: 10000000 }) }
+            assert waits_for(path, "${elapsed}null")
             std.tasks.scope_token().cancel()
             std.tasks.Task.join_ok(move agent)
         }

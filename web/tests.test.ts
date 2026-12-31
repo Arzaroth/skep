@@ -157,6 +157,8 @@ test("fleet totals count readable machines and cap the largest ready worker by i
   ];
   const { current, ...totals } = summary(machines, 100);
   assert.equal(current.length, 5);
+  const workers = compareMachines(machines, new Map(), 100, "", "worker", "", "none", null);
+  assert.deepEqual(workers[0]?.rows.map(m => m.name), ["worker"]);
   assert.deepEqual(totals, { free: 29 * GIB, threads: 40, ready: 1, largest: 3 * GIB, running: 1, waiting: 1 });
   assert.equal(summary([machine("worker", { takes: { ...takes, ram: null } })], 100).largest, 6 * GIB);
   assert.equal(summary([machine("worker", { takes, require_ac: true })], 100).ready, 0);
