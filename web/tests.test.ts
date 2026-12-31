@@ -1069,6 +1069,10 @@ test("only proven aliases of the same missing skill share one change", async () 
   assert.equal(other!.changes.length, 3);
   assert.deepEqual(other!.changes.find((file) => file.agent === "Shared")!.aliases, ["Claude Code", "Codex", "OpenCode"]);
   assert.ok(other!.changes.some((file) => file.unreadable));
+  const sharedOnly = other!.list.filter((file) => file.agent === "Shared");
+  assert.doesNotMatch(handoff("b", "a", sharedOnly), /Codex/);
+  assert.equal(handoff("b", "a", other!.changes).match(/Codex/g)?.length, 1);
+  assert.equal(handoff("b", "a", other!.list).match(/Codex/g)?.length, 1);
 });
 
 test("installed-only reports from older agents cannot confirm upgrades", async () => {
@@ -1321,7 +1325,9 @@ test("a handoff includes scope without copying reported instructions or settings
 test("partial mesh reports are unavailable without breaking other machines", async () => {
   const { meshReport } = await import("./src/lib/inspect.ts");
   const mesh = { grants: 0, order: ["local"], fallback: { connection: true, quota: false, unavailable: false }, peers: [] };
-  assert.equal(meshReport(mesh), mesh);
+  assert.deepEqual(meshReport(mesh), mesh);
+  const extended = { ...mesh, fallback: { ...mesh.fallback, timeout: true } };
+  assert.deepEqual(meshReport(extended), mesh);
   assert.equal(meshReport({ order: ["local"] } as never), null);
   assert.equal(meshReport({ ...mesh, peers: [{ name: "test", ms: 1, capabilities: {} as never }] }), null);
 });
