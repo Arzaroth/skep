@@ -46,7 +46,11 @@ pub struct Sent { at: u64 = 0, setup: str = "" }
 pub fn share_setup(sources: skep.Sources, link: Link, mut sent: Sent) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Unlinked } {
     let settings = skep.settings.settings(sources) catch { error => fail unusable(error) }
     if !settings.share_setups { return () }
-    let setup = std.json.encode(skep.setups.read(sources) catch { skep.setups.Unreadable { why } => fail Unlinked { why } })
+    let setup = skep.setups.read(sources) catch { skep.setups.Unreadable { why } => fail Unlinked { why } }
+    let repos = setup.remove("Repositories") ?? std.Map.new<str, skep.setups.Item>()
+    repos.insert("environment", skep.drift.environment(sources))
+    setup.insert("Repositories", move repos)
+    let setup = std.json.encode(setup)
     let now = std.sys.Clock.now()
     if setup == sent.setup && std.u64.saturating_sub(now, sent.at) < HOUR { return () }
     let _ = call(sources, link, "/api/setup", .Text { text: setup.clone() }) catch { error => fail Unlinked { why: error.text() } }

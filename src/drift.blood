@@ -13,6 +13,7 @@ pub struct Difference {
     item: str,
     what: What,
     parts: std.Vec<Part> = std.Vec.new(),
+    @std.Json(omit_empty) fingerprint: str = "",
     lines: std.Vec<str> = std.Vec.new(),
 }
 
@@ -208,7 +209,7 @@ pub struct Read {
 pub struct File { agent: str, item: str, unreadable: bool, shared: bool = false }
 
 @derive(std.Json)
-pub struct Inventory { files: std.Vec<File> = std.Vec.new(), repositories: std.Map<str, std.Map<str, str>> = std.Map.new() }
+pub struct Inventory { files: std.Vec<File> = std.Vec.new(), environment: std.Map<str, str> = std.Map.new(), repositories: std.Map<str, std.Map<str, str>> = std.Map.new() }
 
 fn inventory(read: Read) -> Inventory {
     let result = Inventory {}
@@ -228,16 +229,19 @@ fn inventory(read: Read) -> Inventory {
 
 /// What each machine last read, and the one the others are compared with.
 @derive(std.Json)
-pub struct Kept { baseline: Option<str> = .None, machines: std.Map<str, Read> = std.Map.new() }
+pub struct Kept { rules: std.Vec<Rule> = std.Vec.new(), baseline: Option<str> = .None, machines: std.Map<str, Read> = std.Map.new() }
 
 @derive(std.Json)
-pub struct Differences { at: u64, agents: std.Vec<str> = std.Vec.new(), differences: std.Vec<Difference> }
+pub struct Differences { at: u64, @std.Json(omit_empty) environment: std.Map<str, str> = std.Map.new(), agents: std.Vec<str> = std.Vec.new(), differences: std.Vec<Difference> }
 
 @derive(std.Json)
-pub struct Compared { baseline: Option<str>, baseline_at: Option<u64>, baseline_agents: std.Vec<str> = std.Vec.new(), machines: std.Map<str, Differences>, @std.Json(omit_empty) inventory: std.Map<str, Inventory> = std.Map.new() }
+pub struct Compared { @std.Json(omit_empty) rules: std.Vec<Rule> = std.Vec.new(), baseline: Option<str>, baseline_at: Option<u64>, baseline_agents: std.Vec<str> = std.Vec.new(), machines: std.Map<str, Differences>, @std.Json(omit_empty) inventory: std.Map<str, Inventory> = std.Map.new() }
 
 pub fn Kept.keep_only(mut kept: Kept, known: std.Vec<str>) {
     for name in kept.machines.keys() { if !known.contains(name) { let _ = kept.machines.remove(name) } }
+    let rules = std.Vec.new<Rule>()
+    for rule in kept.rules { if rule.machine == "" || known.contains(rule.machine) { rules.push(rule.clone()) } }
+    kept.rules = move rules
     if kept.baseline is .Some(name) { if !known.contains(name) { kept.baseline = .None } }
 }
 
@@ -261,18 +265,147 @@ fn Read.comparable(move read: Read) -> Read {
 
 pub fn Kept.compared(kept: Kept) -> Compared {
     let compared = Compared { baseline: kept.baseline.clone(), baseline_at: .None, baseline_agents: std.Vec.new(), machines: std.Map.new() }
+    compared.rules = kept.rules.clone()
     let wanted: Option<Read> = if kept.baseline is .Some(name) { kept.machines.lookup(name).map({ move read => Read.comparable(move read) }) } else { .None }
     if wanted is .Some(read) {
         compared.baseline_at = .Some(read.at)
         compared.baseline_agents = names(read.setup, read.setup)
     }
+    let rules = kept.rules.clone()
+    if wanted is .Some(base) && base.repositories.lookup("environment") is .Some(env) && env.parts.lookup("platforms") is .Some(tags) {
+        for tag in tags.split(",") {
+            if tag != "" { rules.push(Rule { platform: tag.clone(), item: "skills/$tag" }) }
+        }
+    }
     for name in names(kept.machines, kept.machines) {
         let .Some(read) = kept.machines.lookup(name) else { continue }
         let read = Read.comparable(move read)
-        compared.inventory.insert(name.clone(), inventory(read))
+        let details = inventory(read)
+        if read.repositories.lookup("environment") is .Some(env) { details.environment = env.parts.clone() }
+        if details.repositories.remove("skills") is .Some(repo) {
+            for key in repo.keys() {
+                if key.starts_with("skills/") && repo.lookup(key) != .Some("Unreadable") && skipped(details.environment, rules, name, "Shared", key, "") { let _ = repo.remove(key) }
+            }
+            details.repositories.insert("skills", move repo)
+        }
+        let environment = details.environment.clone()
+        compared.inventory.insert(name.clone(), move details)
         if kept.baseline == .Some(name.clone()) { continue }
-        let differences = if wanted is .Some(base) { compare(base.setup, read.setup) } else { std.Vec.new<Difference>() }
-        compared.machines.insert(name.clone(), Differences { at: read.at, agents: names(read.setup, read.setup), differences })
+        let differences = if wanted is .Some(base) { applicable(base, read, environment, rules, kept.baseline.clone() ?? "", name) } else { std.Vec.new<Difference>() }
+        compared.machines.insert(name.clone(), Differences { at: read.at, environment, agents: names(read.setup, read.setup), differences })
     }
     compared
+}
+
+@derive(Eq, std.Json)
+pub struct Rule {
+    machine: str = "", agent: str = "", item: str = "", fingerprint: str = "", platform: str = "",
+}
+
+fn installed(path: str, tool: str) -> str needs { std.sys.Fs } {
+    let state = "absent"
+    for folder in path.split(":") {
+        if !folder.starts_with("/") { state = "unknown"; continue }
+        let info = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str("${folder}/${tool}")) catch {
+            std.sys.IoError { kind: .NotFound, .. } => continue,
+            _ => { state = "unknown"; continue },
+        }
+        if info.kind is .File && info.mode & 73 != 0 { return "installed" }
+        state = "unknown"
+    }
+    state
+}
+
+pub fn environment(sources: skep.Sources) -> skep.setups.Item needs { std.sys.Fs } {
+    let env = skep.setups.Item {}
+    let .Some(path) = sources.path else { return env }
+    let shared = "absent"
+    for (name, tool) in [("Claude Code", "claude"), ("Codex", "codex"), ("OpenCode", "opencode"), ("Gemini", "gemini"), ("Pi", "pi")] {
+        let state = installed(path, tool)
+        if state == "installed" || shared == "absent" { shared = state.clone() }
+        env.parts.insert(name.clone(), state)
+    }
+    env.parts.insert("Shared", shared)
+    let tags = if sources.mac is .Some(_) { "macos" } else { "linux" }
+    if tags == "linux" {
+        let release = std.sys.Fs.read_text("/etc/os-release") ?? ""
+        for line in release.lines() {
+            if line.starts_with("ID=") { tags.push(",${line[3..line.len].clone().replace("\"", "")}") }
+        }
+        if installed(path, "omarchy-version") == "installed" { tags.push(",omarchy") }
+    }
+    if sources.platforms != "" { tags.push(",${sources.platforms}") }
+    env.parts.insert("platforms", tags)
+    env
+}
+
+fn skipped(env: std.Map<str, str>, rules: std.Vec<Rule>, name: str, agent: str, item: str, fingerprint: str) -> bool {
+    if env.lookup(agent) == .Some("absent") { return true }
+    for rule in rules {
+        if rule.platform != "" {
+            let family = if rule.item == "skills/${rule.platform}" { item == rule.item || item.starts_with("${rule.item}-") } else { item.starts_with(rule.item) }
+            if family && env.lookup("platforms") is .Some(tags) && !tags.split(",").contains(rule.platform) { return true }
+        } else if rule.machine == name && rule.agent == agent && (rule.item == "" || rule.item == item) &&
+            (rule.fingerprint == "" || rule.fingerprint == fingerprint) { return true }
+    }
+    false
+}
+
+fn applicable(base: Read, read: Read, env: std.Map<str, str>, rules: std.Vec<Rule>, baseline: str, name: str) -> std.Vec<Difference> {
+    let wanted = base.setup.clone()
+    let found = read.setup.clone()
+    for agent in names(wanted, found) {
+        if !env.contains(agent) { continue }
+        if !wanted.contains(agent) { wanted.insert(agent.clone(), std.Map.new()) }
+        if !found.contains(agent) { found.insert(agent.clone(), std.Map.new()) }
+    }
+    let result = std.Vec.new<Difference>()
+    for change in compare(wanted, found) {
+        let one = change.clone()
+        let left = wanted.get_view(one.agent)
+        let right = found.get_view(one.agent)
+        let old: Option<skep.setups.Item> = if left is .Some(files) { files.lookup(one.item) } else { .None }
+        let new: Option<skep.setups.Item> = if right is .Some(files) { files.lookup(one.item) } else { .None }
+        if (old is .Some(a) && a.error.is_some()) || (new is .Some(b) && b.error.is_some()) { one.what = .Unreadable }
+        if one.what != .Unreadable && one.item != "" && env.contains(one.agent) {
+            one.fingerprint = skep.setups.digest(std.json.encode([baseline.clone(), std.json.encode(old), std.json.encode(new)].to_vec()))
+        }
+        if one.what != .Unreadable {
+            if skipped(env, rules, name, one.agent, one.item, one.fingerprint) { continue }
+            let alias = (old is .Some(a) && a.parts.lookup("links to") == .Some("~/.agents/${one.item}")) ||
+                (new is .Some(b) && b.parts.lookup("links to") == .Some("~/.agents/${one.item}"))
+            if alias && (one.what == .Missing || one.what == .Extra) {
+                let left: Option<skep.setups.Item> = if wanted.get_view("Shared") is .Some(files) { files.lookup(one.item) } else { .None }
+                let right: Option<skep.setups.Item> = if found.get_view("Shared") is .Some(files) { files.lookup(one.item) } else { .None }
+                if (left.is_some() && right.is_none()) || (left.is_none() && right.is_some()) {
+                    let stamp = skep.setups.digest(std.json.encode([baseline.clone(), std.json.encode(left), std.json.encode(right)].to_vec()))
+                    if skipped(env, rules, name, "Shared", one.item, stamp) { continue }
+                }
+            }
+        }
+        result.push(move one)
+    }
+    result
+}
+
+pub fn Kept.edit(mut kept: Kept, rule: Rule, remove: bool) -> bool {
+    let next = std.Vec.new<Rule>()
+    for entry in kept.rules { if entry != rule { next.push(entry.clone()) } }
+    if !remove {
+        if rule.platform != "" {
+            if rule.agent != "" || rule.machine != "" || rule.fingerprint != "" || !rule.item.starts_with("skills/") || rule.item.len <= 7 { return false }
+        } else {
+            let compared = kept.compared()
+            let .Some(report) = compared.machines.get_view(rule.machine) else { return false }
+            let valid = false
+            for change in report.differences {
+                if change.agent == rule.agent && change.what != .Unreadable && (rule.item == "" || rule.item == change.item) &&
+                    (rule.fingerprint == "" || (rule.item != "" && rule.fingerprint == change.fingerprint)) { valid = true }
+            }
+            if !valid { return false }
+        }
+        next.push(rule.clone())
+    }
+    kept.rules = move next
+    true
 }

@@ -101,7 +101,12 @@ fn drift(compared: skep.drift.Compared, with_lines: bool) -> str needs { std.sys
     let .Some(at) = compared.baseline_at else { return "${baseline} is the baseline and has not sent its setup yet" }
     let machines = compared.machines.values()
     if machines.is_empty() { return "this machine is the baseline, or does not share its setup" }
-    if machines[0].differences.is_empty() { return "the same as ${baseline}" }
+    if machines[0].differences.is_empty() {
+        if machines[0].environment.lookup("Shared") == .Some("absent") { return "no supported agents installed here" }
+        if machines[0].environment.values().contains("unknown") { return "no differences reported, some installations could not be verified" }
+        if !machines[0].environment.is_empty() { return "no actionable differences from $baseline" }
+        return "the same as $baseline"
+    }
     let read = skep.room.age(std.u64.saturating_sub(skep.settings.now(), at))
     "compared with ${baseline}, read ${read} ago\n${skep.drift.describe(machines[0].differences, with_lines)}"
 }
