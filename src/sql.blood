@@ -3,6 +3,7 @@ namespace skep.sql
 /// SQLite is built with its own locks, which is its default, and `c/sql.c` keeps nothing between calls.
 pub shareable extern service Sqlite {
     fn open(path: [u8]) -> u64 = "skep_sql_open";
+    fn readonly(path: [u8]) -> u64 = "skep_sql_readonly";
     fn close(db: u64) -> i32 = "skep_sql_close";
     fn code(db: u64) -> i32 = "skep_sql_code";
     fn why(db: u64, mut out: [u8]) -> u64 = "skep_sql_why";
@@ -32,7 +33,15 @@ const A_ROW: i32 = 100;
 const DONE: i32 = 101;
 
 pub fn open(path: str) -> Index needs { Sqlite } fails { Failed } {
-    let index = Index { db: Sqlite.open(path), asked: std.Map.new() }
+    checked(Sqlite.open(path))?
+}
+
+pub fn readonly(path: str) -> Index needs { Sqlite } fails { Failed } {
+    checked(Sqlite.readonly(path))?
+}
+
+fn checked(db: u64) -> Index needs { Sqlite } fails { Failed } {
+    let index = Index { db, asked: std.Map.new() }
     if Sqlite.code(index.db) != 0 {
         let failed = index.failed()
         index.close()

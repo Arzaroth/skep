@@ -448,7 +448,7 @@ pub fn a_hub_is_served_until_it_is_stopped(tmp: std.r#test.TempDir) needs { std.
     }
 }
 
-fn joined(sources: skep.Sources, url: str, token: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
+fn joined(sources: skep.Sources, url: str, token: str) -> str needs { skep.sql.Sqlite, std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
     provide { RoomyDisks } { try { skep.agent.join(sources, url, token)?; "" } catch { skep.agent.Unlinked { why } => why } }
 }
 

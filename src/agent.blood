@@ -13,7 +13,7 @@ fn unusable(error: skep.store.BadFile) -> Unlinked {
     Unlinked { why: "${path}: ${why}" }
 }
 
-pub fn join(sources: skep.Sources, url: str, token: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, skep.machine.Disks } fails { Unlinked } {
+pub fn join(sources: skep.Sources, url: str, token: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, skep.machine.Disks, skep.sql.Sqlite } fails { Unlinked } {
     if !url.starts_with("http://") && !url.starts_with("https://") { fail Unlinked { why: "`${url}` is not an address like http://hub.example:7077" } }
     let end = url.len
     while url[0..end].ends_with("/") { end -= 1 }
@@ -29,11 +29,20 @@ pub fn link(sources: skep.Sources) -> Link needs { std.sys.Fs } fails { Unlinked
     known ?? fail Unlinked { why: "${folder}/link.json is not there, run `skep join <url>` first" }
 }
 
-pub fn send(sources: skep.Sources, link: Link, tools: std.Map<str, skep.readings.Tool>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { Unlinked } {
-    let _ = call(sources, link, "/api/report", .Text { text: std.json.encode(skep.report.report(sources, tools)) }) catch { error => fail Unlinked { why: error.text() } }
+pub fn send(sources: skep.Sources, link: Link, tools: std.Map<str, skep.readings.Tool>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks, skep.sql.Sqlite } fails { Unlinked } {
+    let _ = post(sources, link, tools, .None)?
 }
 
-pub fn report_once(sources: skep.Sources) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, skep.machine.Disks } fails { Unlinked } {
+fn post(sources: skep.Sources, link: Link, tools: std.Map<str, skep.readings.Tool>, previous: Option<u64>) -> u64 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks, skep.sql.Sqlite } fails { Unlinked } {
+    let report = skep.report.report(sources, tools)
+    report.report_ms = previous
+    let text = std.json.encode(report)
+    let start = std.sys.Clock.now()
+    let _ = call(sources, link, "/api/report", .Text { text }) catch { error => fail Unlinked { why: error.text() } }
+    std.u64.saturating_sub(std.sys.Clock.now(), start) / 1000000
+}
+
+pub fn report_once(sources: skep.Sources) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, skep.machine.Disks, skep.sql.Sqlite } fails { Unlinked } {
     let link = link(sources)?
     send(sources, link, skep.readings.all(sources, mut skep.readings.Downloaded {}))?
     share(sources, link, mut Sent {}, mut Inventory {})?
@@ -106,8 +115,9 @@ pub fn keep_reporting(sources: skep.Sources) needs { std.sys.Fs, std.sys.Process
     let _ = std.sync.Mutex.into_inner(move shared)
 }
 
-fn keep_sending(sources: skep.Sources, link: Link, shared: std.sync.Mutex<Shared>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, skep.machine.Disks } {
+fn keep_sending(sources: skep.Sources, link: Link, shared: std.sync.Mutex<Shared>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, skep.machine.Disks, skep.sql.Sqlite } {
     let told: Option<str> = .None
+    let previous: Option<u64> = .None
     let turn = 0u64
     let tools = std.Map.new<str, skep.readings.Tool>()
     let downloaded = skep.readings.Downloaded {}
@@ -115,12 +125,12 @@ fn keep_sending(sources: skep.Sources, link: Link, shared: std.sync.Mutex<Shared
         let is_reading = turn % REPORTS_PER_READING == 0
         if is_reading { tools = skep.readings.all(sources, mut downloaded) }
         let line = try {
-            send(sources, link, tools)?
+            previous = .Some(post(sources, link, tools, previous)?)
             shared.with({ mut now =>
                 if is_reading { now.is_wanted = true }
                 now.error.clone() ?? "reporting to the hub"
             })
-        } catch { Unlinked { why } => why }
+        } catch { Unlinked { why } => { previous = .None; why } }
         if told != .Some(line.clone()) { skep.run.say(line) }
         told = .Some(line)
         turn += 1

@@ -1,0 +1,120 @@
+namespace skep.vitals
+
+@derive(std.Json)
+pub struct Reading {
+    cpu_c: Option<u64> = .None,
+    gpu_c: Option<u64> = .None,
+    connection: Option<str> = .None,
+    t3: Option<Threads> = .None,
+}
+
+@derive(std.Json)
+pub struct Threads { running: u64, waiting: u64 }
+
+const COUNTS: str = "
+    WITH activity AS (
+        SELECT thread_id, status = 'waiting' AS waiting
+        FROM orchestration_v2_projection_runs
+        WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+        UNION ALL
+        SELECT thread_id, 1 FROM orchestration_v2_projection_runtime_requests
+        WHERE status = 'pending'
+    ), live AS (
+        SELECT max(a.waiting) AS waiting
+        FROM activity a JOIN orchestration_v2_projection_threads t USING (thread_id)
+        WHERE t.archived_at IS NULL AND t.deleted_at IS NULL
+        GROUP BY a.thread_id
+    )
+    SELECT count(*) FILTER (WHERE NOT waiting), count(*) FILTER (WHERE waiting) FROM live
+";
+
+fn activity(home: Option<str>) -> Option<Threads> needs { skep.sql.Sqlite } {
+    let .Some(folder) = home else { return .None }
+    let db = skep.sql.readonly("${folder}/.t3/userdata/statev2.sqlite") catch { _ => return .None }
+    defer db.close()
+    let rows = db.ask(COUNTS, std.Vec.new()) catch { _ => return .None }
+    .Some(Threads { running: rows[0][0].number(), waiting: rows[0][1].number() })
+}
+
+fn cpu(devices: str) -> Option<u64> needs { std.sys.Fs } {
+    let all = std.sys.Fs.list("${devices}/hwmon") catch { _ => return .None }
+    let peak: Option<u64> = .None
+    for entry in all {
+        let path = "${devices}/hwmon/${entry.name}"
+        let chip = std.text.trim(std.sys.Fs.read_text("${path}/name") ?? "")
+        if chip != "coretemp" && chip != "k10temp" && chip != "zenpower" { continue }
+        let value = std.num.parse_u64(std.text.trim(std.sys.Fs.read_text("${path}/temp1_input") ?? "")) catch { _ => return .None }
+        if value > 150000 { return .None }
+        peak = .Some(std.num.max(peak ?? 0, (value + 500) / 1000))
+    }
+    peak
+}
+
+fn gpu(sources: skep.Sources, cards: u64) -> Option<u64> needs { std.sys.Process } {
+    if cards == 0 { return .None }
+    let text = skep.machine.ask_nvidia(sources, "--query-gpu=temperature.gpu") catch { _ => return .None }
+    let lines = std.text.lines(text)
+    if lines.len() != cards { return .None }
+    let peak = 0u64
+    for line in lines {
+        let value = std.num.parse_u64(std.text.trim(line)) catch { _ => return .None }
+        if value > 150 { return .None }
+        peak = std.num.max(peak, value)
+    }
+    .Some(peak)
+}
+
+fn network(sources: skep.Sources) -> Option<str> needs { std.sys.Fs } {
+    let routes = std.sys.Fs.read_text("${sources.processes}/net/route") ?? ""
+    let best: Option<u64> = .None
+    let name = ""
+    for line in std.text.lines(routes) {
+        let row = std.text.split_whitespace(line)
+        if row.len() < 8 || row[1] != "00000000" || row[7] != "00000000" { continue }
+        let flags = std.num.parse_u64_radix(row[3], 16) catch { _ => continue }
+        let metric = std.num.parse_u64(row[6]) catch { _ => continue }
+        if flags & 1 == 0 || row[0].contains("/") { continue }
+        if best is .Some(cost) { if cost <= metric { continue } }
+        name = row[0].clone()
+        best = .Some(metric)
+    }
+    if name == "" { return .None }
+    let path = "${sources.devices}/net/${name}"
+    if (std.sys.Fs.exists("${path}/phy80211") ?? false) || (std.sys.Fs.exists("${path}/wireless") ?? false) { return .Some("Wi-Fi") }
+    if std.text.trim(std.sys.Fs.read_text("${path}/type") ?? "") != "1" { return .None }
+    if std.sys.Fs.exists("${path}/device") ?? false { return .Some("Ethernet") }
+    .None
+}
+
+fn mac_network(tools: str) -> Option<str> needs { std.sys.Process } {
+    let route = skep.mac.ask(tools, ["route", "-n", "get", "default"].to_vec()) ?? ""
+    let port = ""
+    for line in std.text.lines(route) {
+        let words = std.text.split_whitespace(line)
+        if words.len() == 2 && words[0] == "interface:" { port = words[1].clone() }
+    }
+    if port == "" { return .None }
+    let ports = skep.mac.ask(tools, ["networksetup", "-listallhardwareports"].to_vec()) ?? ""
+    let kind: Option<str> = .None
+    for line in std.text.lines(ports) {
+        if line.starts_with("Hardware Port:") {
+            kind = .None
+            if line.contains("Wi-Fi") { kind = .Some("Wi-Fi") }
+            if line.contains("Ethernet") { kind = .Some("Ethernet") }
+        }
+        if line == "Device: ${port}" { return kind }
+    }
+    .None
+}
+
+pub fn read(sources: skep.Sources, cards: u64) -> Reading needs { std.sys.Fs, std.sys.Process, skep.sql.Sqlite } {
+    let reading = Reading { t3: activity(sources.home) }
+    if sources.mac is .Some(tools) {
+        reading.connection = mac_network(tools)
+    } else {
+        reading.connection = network(sources)
+        reading.cpu_c = cpu(sources.devices)
+        reading.gpu_c = gpu(sources, cards)
+    }
+    reading
+}

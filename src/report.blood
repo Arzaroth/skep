@@ -25,6 +25,8 @@ pub struct Report {
     cleanup: bool = false,
     paused: bool = false,
     require_ac: bool = false,
+    vitals: Option<skep.vitals.Reading> = .None,
+    report_ms: Option<u64> = .None,
     power: Option<skep.power.Reading> = .None,
     takes: Option<skep.orders.Takes> = .None,
 }
@@ -73,13 +75,13 @@ pub struct Ended {
 }
 
 /// A machine that cannot be read says so, and gives no number at all.
-pub fn report(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) -> Report needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } {
+pub fn report(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) -> Report needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks, skep.sql.Sqlite } {
     try { read(sources, tools)? } catch {
         skep.store.BadFile.Unusable { path, why } => Report { version: skep.cli.version(), platform: .Some(skep.orders.here()), sent: skep.settings.now(), error: .Some("${path}: ${why}") },
     }
 }
 
-fn read(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) -> Report needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks } fails { skep.store.BadFile } {
+fn read(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) -> Report needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks, skep.sql.Sqlite } fails { skep.store.BadFile } {
     let memory = skep.machine.memory(sources)?
     let settings = skep.settings.settings(sources)?
     let keep = settings.keep_free
@@ -102,6 +104,7 @@ fn read(sources: skep.Sources, tools: std.Map<str, skep.readings.Tool>) -> Repor
         takes: skep.worker.takes(sources)?,
     }
     for gpu in skep.machine.gpus(sources)? { report.cards.push(Card { name: gpu.name.clone(), total: gpu.vram_total, free: gpu.vram_free }) }
+    report.vitals = .Some(skep.vitals.read(sources, report.cards.len()))
     report.power = .Some(skep.power.read(sources, report.cards.len()))
     for one in skep.machine.disks(sources)? {
         let disk = DiskSpace { device: one.disk.device.clone(), folder: one.disk.folder.clone() }
