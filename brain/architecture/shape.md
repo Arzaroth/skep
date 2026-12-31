@@ -39,6 +39,9 @@ sending job details. The hub checks the rule again under the same lock.
 
 The hub can [keep a detached job](../features/remote.md#disconnecting-on-purpose) while the sender is offline.
 
+The [MCP tools](../features/setups.md) run over standard input and output on
+one machine. They reuse its readings and hub link. No new port is opened.
+
 ## Sources
 
 - [src/main.blood](../../src/main.blood), where the program starts

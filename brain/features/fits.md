@@ -55,6 +55,9 @@ lock as a local change. A stale release cannot clear a different reservation.
 
 The [AC requirement](remote.md) only affects incoming remote jobs.
 
+The MCP tool `skep_machine` returns the machine reading for the current
+directory. Use `skep fits` to check a particular job.
+
 ## Sources
 
 - [src/room.blood](../../src/room.blood) `shortfalls`, `keep_free`

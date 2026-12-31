@@ -114,6 +114,9 @@ shows the job as `ended` until they stop, and counts only the RAM they use.
 
 ## Coding agents
 
+The skill also covers [agent handoff](setups.md). The MCP server reads
+capacity and comparisons. Job execution still uses the normal queue.
+
 The [skill](../../skills/skep/SKILL.md) is what makes agents use skep. Nothing
 stops a command that bypasses it. Change the skill together with the options and
 exit codes it describes.

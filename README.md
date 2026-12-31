@@ -266,8 +266,16 @@ Claude Code
   skills/release is missing here
 ```
 
-The page shows this for every machine. Keys and passwords are hidden before anything is
-sent, and skep never changes a file.
+Use **Accept difference** for a particular file revision, **Ignore here** for
+future revisions, or select an agent to ignore the whole tool on one machine.
+**Comparison rules** lists saved exclusions and lets you restrict skill families
+to a platform. Uninstalled tools are skipped automatically.
+
+**Copy task for agent** prepares the selected differences for an agent on that
+machine. Register `skep` with arguments `["mcp"]` as a stdio server there.
+Its read-only tools are `skep_drift`, `skep_machine` and `skep_router`.
+See [agent setups](brain/features/setups.md) for platform labels, access and
+redaction limits. The Router page shows Remuda mesh routes when available.
 
 ### Run a job on another machine
 

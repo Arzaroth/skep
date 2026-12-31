@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Skip absent agents and platform-specific skills where they do not apply.
+  Accept a difference, ignore a file or tool, or copy a scoped task for an agent.
+- Read local drift, capacity and Remuda routing with `skep mcp` over stdio.
+- Explain Router, show Remuda mesh routes and save optional console shortcuts locally.
+- Show provider marks, animate charts with reduced-motion support and keep job buttons on one line.
+
 - Build skep with Blood 0.0.28 and its matching regex and TOML packages.
   PR comparisons now use each revision's pinned compiler.
 - Link on Linux with LLD 22.1.8, installed by mise, instead of the LLD of the machine.
