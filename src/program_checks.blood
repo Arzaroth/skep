@@ -204,6 +204,7 @@ pub fn the_program_searches_the_same_index(tmp: std.r#test.TempDir, program: str
 
 pub fn the_program_reports_and_compares_through_the_hub(tmp: std.r#test.TempDir, program: str) needs { std.sys.Host } fails { std.sys.IoError } {
     for machine in ["server", "tower", "laptop"] { furnish(tmp, machine)? }
+    for machine in ["tower", "laptop"] { script(tmp, "${machine}/bin/claude", "exit 1")? }
     write(tmp, "tower/home/.claude/CLAUDE.md", "Be brief.\nLook in ${tmp.path()}/tower/home/repos.\n")?
     write(tmp, "laptop/home/.claude/CLAUDE.md", "Be brief.\n")?
     for machine in ["tower", "laptop"] {
