@@ -29,7 +29,7 @@ export interface Look {
 }
 
 export type Layout = "grid" | "list";
-export type Identity = Look & { favourite?: boolean };
+export type Identity = Look & { favourite?: boolean; role?: string; group?: string };
 
 function key(name: string) {
   let hash = 5381n;
@@ -69,7 +69,10 @@ function saved(name: string): Identity | undefined {
     const value = JSON.parse(localStorage.getItem(key(name)) ?? "null");
     if (Number.isInteger(value?.tint) && value.tint > 0 && value.tint <= TINTS &&
       typeof value.glyph === "string" && Object.hasOwn(GLYPHS, value.glyph)) {
-      return { glyph: value.glyph, tint: value.tint, favourite: value.favourite === true };
+      const identity: Identity = { glyph: value.glyph, tint: value.tint, favourite: value.favourite === true };
+      if (typeof value.role === "string" && value.role) identity.role = value.role.slice(0, 48);
+      if (typeof value.group === "string" && value.group) identity.group = value.group.slice(0, 32);
+      return identity;
     }
   } catch {
     return;

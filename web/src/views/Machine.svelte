@@ -5,6 +5,7 @@
   import { freeForJobs, platformName, stateOf } from "../lib/fleet.ts";
   import { hub } from "../lib/hub.svelte.ts";
   import type { Machine } from "../lib/types.ts";
+  import Vitals from "../parts/Vitals.svelte";
   import Ago from "../parts/Ago.svelte";
   import Comb from "../parts/Comb.svelte";
   import Ended from "../parts/Ended.svelte";
@@ -36,6 +37,7 @@
     {/if}
     {#snippet says()}
       <StateDot {state} />
+      {#if hub.looks.get(machine.name)?.role}<span>{hub.looks.get(machine.name)?.role}</span>{/if}
       <span>{platformName(report)}</span>
       {#if report && !report.error}<span><b>{size(freeForJobs(report, hub.now))}</b> of RAM free for jobs</span>{/if}
       <Reserved {machine} />
@@ -47,6 +49,7 @@
   {:else if report.error}
     <p class="error">{report.error}</p>
   {:else}
+    <Vitals {report} />
     {#if report.power || report.require_ac}
       {const power = $derived(report.power)}
       <p class="none">

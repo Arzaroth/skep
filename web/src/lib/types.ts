@@ -79,6 +79,13 @@ export interface Report {
   cleanup?: boolean;
   paused?: boolean;
   require_ac?: boolean;
+  report_ms?: number | null;
+  vitals?: {
+    cpu_c: number | null;
+    gpu_c: number | null;
+    connection: string | null;
+    t3: { running: number; waiting: number } | null;
+  } | null;
   power?: { source: string; battery: number | null; battery_watts: number | null; gpu_watts: number | null; uptime: number | null } | null;
   takes?: { projects: string[]; ram: number | null; cpus: number | null } | null;
   error: string | null;
