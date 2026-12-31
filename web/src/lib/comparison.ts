@@ -54,7 +54,9 @@ export function compareMachines(
     const look = looks.get(machine.name);
     const system = platformName(machine.report);
     if (platform && system !== platform) continue;
-    if (status && stateOf(machine, now) !== status) continue;
+    if (status === "worker") {
+      if (availability(machine, now) !== "ready") continue;
+    } else if (status && stateOf(machine, now) !== status) continue;
     if (query && ![machine.name, look?.role, look?.group, system].some(word => word?.toLowerCase().includes(query))) continue;
     const key = grouping === "platform" ? system : grouping === "group" ? look?.group ?? "" : "";
     const rows = grouped.get(key) ?? [];

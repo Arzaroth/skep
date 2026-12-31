@@ -12,18 +12,18 @@ pub struct Reading {
 pub struct Threads { running: u64, waiting: u64 }
 
 const COUNTS: str = "
-    WITH active AS (
-        SELECT thread_id, max(status = 'waiting') AS waiting
+    WITH activity AS (
+        SELECT thread_id, status = 'waiting' AS waiting
         FROM orchestration_v2_projection_runs
         WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
-        GROUP BY thread_id
+        UNION ALL
+        SELECT thread_id, 1 FROM orchestration_v2_projection_runtime_requests
+        WHERE status = 'pending'
     ), live AS (
-        SELECT a.waiting OR EXISTS (
-            SELECT 1 FROM orchestration_v2_projection_runtime_requests r
-            WHERE r.thread_id = a.thread_id AND r.status = 'pending'
-        ) AS waiting
-        FROM active a JOIN orchestration_v2_projection_threads t USING (thread_id)
+        SELECT max(a.waiting) AS waiting
+        FROM activity a JOIN orchestration_v2_projection_threads t USING (thread_id)
         WHERE t.archived_at IS NULL AND t.deleted_at IS NULL
+        GROUP BY a.thread_id
     )
     SELECT count(*) FILTER (WHERE NOT waiting), count(*) FILTER (WHERE waiting) FROM live
 ";
@@ -80,7 +80,7 @@ fn network(sources: skep.Sources) -> Option<str> needs { std.sys.Fs } {
     }
     if name == "" { return .None }
     let path = "${sources.devices}/net/${name}"
-    if std.sys.Fs.exists("${path}/wireless") ?? false { return .Some("Wi-Fi") }
+    if (std.sys.Fs.exists("${path}/phy80211") ?? false) || (std.sys.Fs.exists("${path}/wireless") ?? false) { return .Some("Wi-Fi") }
     if std.text.trim(std.sys.Fs.read_text("${path}/type") ?? "") != "1" { return .None }
     if std.sys.Fs.exists("${path}/device") ?? false { return .Some("Ethernet") }
     .None

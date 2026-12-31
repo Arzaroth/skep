@@ -216,7 +216,8 @@
         <input type="search" aria-label="Find machines" placeholder="Find machines" bind:value={query} />
         <select aria-label="Machine status" bind:value={status}>
           <option value="">All statuses</option>
-          {#each Object.entries(STATES) as [key, label]}<option value={key}>{label}</option>{/each}
+          <option value="worker">Ready worker</option>
+          {#each Object.entries(STATES) as [key, label]}<option value={key}>{key === "ready" ? "Idle" : label}</option>{/each}
         </select>
         <select aria-label="Platform" bind:value={platform}>
           <option value="">All platforms</option>
