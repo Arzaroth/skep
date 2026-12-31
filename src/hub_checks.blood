@@ -273,6 +273,7 @@ pub fn what_machines_tell_is_shown(tmp: std.r#test.TempDir) needs { std.sys.Host
         let dashboard = call(port, "GET /api/setups", cookie).body
         assert dashboard.contains("\"inventory\"") && dashboard.contains("\"leaf\":{\"files\"") && dashboard.contains("CLAUDE.md")
         skep.auth.remove_machine("${tmp.path()}/state/skep/hub", "leaf") ?? ()
+        assert call(port, path, header, rule).status == "409"
         assert call(port, "POST /api/setup", bearer(tower), setup).status == "200"
         let again = skep.auth.add_machine("${tmp.path()}/state/skep/hub", "leaf", false) ?? ""
         assert call(port, "GET /api/setup", bearer(again)).body.contains("\"baseline\":null")

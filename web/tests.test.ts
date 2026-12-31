@@ -1311,9 +1311,17 @@ test("flat coverage belongs to the confirmed percentage at a shared timestamp", 
 });
 
 test("a handoff includes scope without copying reported instructions or settings", () => {
-  const change = { agent: "Codex", item: "config.toml", lines: ["sensitive"] };
+  const change = { agent: "Shared", item: "skills/build", aliases: ["Codex", "Claude Code"], lines: ["sensitive"] };
   const task = handoff("target", "base", [change]);
   assert.match(task, /target.*base/);
-  assert.match(task, /Codex.*config.toml/);
+  assert.match(task, /Shared.*Codex.*Claude Code.*skills\/build/);
   assert.ok(!task.includes("sensitive"));
+});
+
+test("partial mesh reports are unavailable without breaking other machines", async () => {
+  const { meshReport } = await import("./src/lib/inspect.ts");
+  const mesh = { grants: 0, order: ["local"], fallback: { connection: true, quota: false, unavailable: false }, peers: [] };
+  assert.equal(meshReport(mesh), mesh);
+  assert.equal(meshReport({ order: ["local"] } as never), null);
+  assert.equal(meshReport({ ...mesh, peers: [{ name: "test", ms: 1, capabilities: {} as never }] }), null);
 });

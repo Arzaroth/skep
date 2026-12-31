@@ -172,6 +172,14 @@ pub fn inspections_keep_settings_private(tmp: std.r#test.TempDir) needs { std.sy
     assert answer.contains("\"grants\":1") && answer.contains("edge") && !answer.contains("local-only") && !answer.contains("private")
     for part in ["\"installed\":true", "\"enabled\":true", "\"lan\":true", "\"port\":4321", "\"service\":\"ok\""] { assert answer.contains(part) }
     assert !answer.contains("private")
+    for address in ["http://example.org:7429/#token", "http://127.0.0.1:7428/#token", "http://127.0.0.1:7429/#"] {
+        write(tmp, "run/remuda/serve.url", address)?
+        assert !std.json.encode(skep.asked.reply(sources, router)).contains("edge")
+    }
+    write(tmp, "run/remuda/serve.url", "http://127.0.0.1:7429/#local-only")?
+    script(tmp, "bin/curl", "dd if=/dev/zero bs=65536 count=17 2>/dev/null")?
+    let bounded = try { let _ = skep.web.ask(sources.curl, skep.web.Call { url: "http://127.0.0.1:7429/api/mesh", loopback: true })?; false } catch { _ => true }
+    assert bounded
     for (detail, remedy, expected) in [
         ("runs remuda 0.55.0, and this is 0.58.0", "`systemctl --user restart remuda-serve.service`", "restart"),
         ("not running, so private does nothing", "`systemctl --user enable --now remuda-serve.service`", "enable"),
