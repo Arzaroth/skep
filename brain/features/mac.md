@@ -10,11 +10,15 @@ The agent reads power source and charge from `pmset -g batt` and uptime from
 
 | Subject | On Linux | On a Mac |
 |---|---|---|
+| Device illustration | virtualization, board model and chassis type | `hw.model` and the internal battery in `pmset -g batt` |
 | Free RAM | `MemAvailable` | free, purgeable and file-backed pages of `vm_stat` |
 | Processes | `/proc` | `ps`, read once each time the queue is |
 | Processor use | `/proc/stat` | the recent use `ps` gives each process, added up |
 | Disks | mounts | `df`, with the volumes of one APFS container as one disk |
 | What holds the RAM | control groups | processes, added up by application |
+
+The device illustration is optional. If the agent cannot identify the model,
+the [hub](hub.md) can still show a chosen symbol. The model stays on the Mac.
 
 The tools are taken from the folders of the system and never from `PATH`. One that fails
 is an error, so jobs that run are never forgotten because `ps` did not answer.
@@ -57,6 +61,7 @@ Apple marks `sandbox-exec` as deprecated, but still ships it.
 
 ## Sources
 
+- [src/device.blood](../../src/device.blood) `detect`
 - [src/mac.blood](../../src/mac.blood) `Tree`, `memory`, `mounts`
 - [src/enter.blood](../../src/enter.blood) `follow_tree`
 - [src/sandbox.blood](../../src/sandbox.blood) `MAC_RULES`
