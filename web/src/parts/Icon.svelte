@@ -9,6 +9,11 @@
     agents: "M5 9h14v10H5zM12 9V5M9.5 13.5v1M14.5 13.5v1M2 13v3M22 13v3M12 5h.01",
     activity: "M3 12h4l3-8 4 16 3-8h4",
     alert: "M12 4 3 19.5h18zM12 10v4M12 16.8h.01",
+    logout: "M10 4H4v16h6M9 12h12m-5-5 5 5-5 5",
+    filter: "M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm8 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z",
+    next: "m9 5 7 7-7 7",
+    play: "M6 4l13 8-13 8Z",
+    clock: "M12 7v5l3 2M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 0 1 19 0Z",
     search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20",
   };
   export type IconName = keyof typeof ICONS;

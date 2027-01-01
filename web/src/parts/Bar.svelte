@@ -30,7 +30,7 @@
         {#each themes as name}<option value={name}>{name}</option>{/each}
       </select>
     </label>
-    <button onclick={() => hub.logOut()}>Log out</button>
+    <button aria-label="Log out" title="Log out" onclick={() => hub.logOut()}><Icon name="logout" /></button>
   </div>
 </header>
 

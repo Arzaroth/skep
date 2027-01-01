@@ -249,7 +249,8 @@
   textarea { width: 100%; color: inherit; background: transparent; }
   .inventory { white-space: nowrap; }
   .cell { padding: .3rem .55rem; margin-left: -.55rem; background: transparent; }
-  .chosen td, .cell:hover { background: var(--raised); }
+  .chosen td, .cell:hover { background: var(--glint); }
+  .chosen td:first-child { box-shadow: inset 3px 0 var(--honey); padding-left: .75rem; }
   .chosen .cell:hover { background: var(--edge); }
   .sources, article header { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem 1.5rem; }
   .sources { padding-block: .85rem 1rem; font-size: .94rem; }

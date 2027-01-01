@@ -1,3 +1,4 @@
+import { parts } from "./comb.ts";
 import { availability, freeForJobs, graphics, heard, platformName, readable, stateOf, systemDisk } from "./fleet.ts";
 import type { Identity } from "./look.ts";
 import type { Machine } from "./types.ts";
@@ -75,4 +76,22 @@ export function compareMachines(
     }
     return { key, rows };
   });
+}
+
+export function fleetMemory(current: ReturnType<typeof readable>, now: number) {
+  let total = 0, used = 0, promised = 0, free = 0;
+  for (const { report } of current) {
+    if (!(report.ram_total > 0 && report.ram_free >= 0 && report.ram_free <= report.ram_total)) return null;
+    total += report.ram_total;
+    let jobs = 0;
+    for (const part of parts(report, now)) {
+      if (part.kind === "job") jobs += part.bytes;
+      if (part.kind === "promised") promised += part.bytes;
+      if (part.kind === "free") free += part.bytes;
+    }
+    used += Math.min(jobs, Math.max(0, report.ram_total - report.ram_free));
+  }
+  const other = total - used - promised - free;
+  if (![total, used, promised, free, other].every(bytes => Number.isSafeInteger(bytes) && bytes >= 0)) return null;
+  return { total, used, promised, free, other };
 }

@@ -154,13 +154,15 @@
 <style>
   .capacity {
     display: flex;
-    height: 0.8rem;
+    height: 1.25rem;
+    border-radius: .4rem;
+    overflow: hidden;
     margin-top: 1.1rem;
     background: var(--free);
   }
 
   .capacity span {
-    background: var(--tint);
+    background: linear-gradient(color-mix(in srgb, white 14%, var(--tint)), var(--tint));
     box-shadow: inset -1px 0 var(--ground);
   }
 

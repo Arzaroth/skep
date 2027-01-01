@@ -2,6 +2,7 @@
   import { ends, HEIGHT, highest, trace, WIDTH, type Line } from "../lib/chart.ts";
   import { span } from "../lib/comb.ts";
   import { percent } from "../lib/fleet.ts";
+  import Area from "./Area.svelte";
   import Badge from "./Badge.svelte";
 
   interface Props {
@@ -52,6 +53,9 @@
     {#each [0, 0.5, 1] as part}
       <line class="grid" x1="0" x2={WIDTH} y1={part * HEIGHT} y2={part * HEIGHT} />
     {/each}
+    {#if lines.length <= 3}
+      {#each lines as line (line.name)}<Area look={line.look} values={line.values} />{/each}
+    {/if}
     {#each lines as line (line.name)}<path class={line.look} d={trace(line.values)} />{/each}
     {#if index !== null}<line class="marker" x1={x} x2={x} y1="0" y2={HEIGHT} />{/if}
   </svg>

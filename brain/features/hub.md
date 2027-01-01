@@ -77,9 +77,19 @@ where the private recovery token is saved.
 
 ## Page
 
-Choose **Grid** for the honeycombs or **List** for aligned measurements.
-Open **Details** to inspect other memory use, jobs, reservations and recent
-activity. Choose a symbol and colour there or mark a machine as a favourite
+The [fleet summary](../decisions/DEC-20270101-77e9bf-skep-design.md) shows
+how much RAM is free for jobs across machines with recent, readable reports.
+The large comb divides that physical RAM into 64 proportional cells. Honey
+shows what jobs use, outlined honey shows outstanding promises, and the
+remaining cells show other use and reserves, or free space. If job readings
+overlap, the illustration caps them at each machine’s physical use.
+Select **Fleet RAM by share** to read the four amounts. If a machine lacks a
+usable total or reports more free RAM than its total, the breakdown says it
+is unavailable. The comparison and queue stay visible.
+The rows below use a common number of bytes per cell.
+
+Open the arrow in **List** or **Details** in **Grid** to inspect other memory
+use, jobs, reservations and recent activity. Choose a symbol and colour there or mark a machine as a favourite
 to place it first. These choices stay in this browser when storage is available.
 Editing a symbol or colour preserves other preferences saved by another tab.
 Saved choices survive logout and are shared by users of that browser profile.
@@ -175,7 +185,9 @@ hub did not confirm it, because the session may then still be open.
 ## Comparing machines
 
 Set a role or group under **Details**. These names follow the same browser
-preferences as colours and favourites. Groups can fold away. Search matches
+preferences as colours and favourites. Groups can fold away. **All**, **Ready workers**,
+**Busy** and **Silent** show counts for the whole fleet. The search and filter
+button opens the other statuses, grouping, sorting and **Reset**. Search matches
 names, roles, groups and platforms. Status and platform filters narrow the
 comparison. **Idle** follows machine status. **Ready worker** applies the
 stricter checks for taking remote jobs, excluding paused and local-only machines.
@@ -183,11 +195,12 @@ The header, alerts and queue still cover the whole fleet.
 The group totals cover just the matching machines with readable, recent reports.
 
 Choose a heading in List to sort, then choose it again to reverse the order.
-The menu does the same on phones and in Grid. RAM sorts by total size, Jobs by
+Use the filter menu on narrower screens and in Grid. RAM sorts by total size, Jobs by
 queue size including running jobs, and GPU memory and System disk by free space.
 Old and missing figures come last. Favourites come first until you choose a sort.
 The small processor graphs use the interval selected under **Load**, from 0 to
-100 percent. A gap means there was no reading.
+100 percent. Both the line and shading break where no reading was available.
+Press `/` outside a field or dialog to focus conversation search.
 
 The header uses the same ready workers as **Jobs**. The largest RAM figure
 for one job is the most any ready worker can offer after its reserve, promises

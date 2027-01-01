@@ -8,20 +8,24 @@ export interface Line {
 export const WIDTH = 600;
 export const HEIGHT = 120;
 
-export function trace(values: (number | null)[], top = 1): string {
+export function trace(values: (number | null)[], top = 1, fill = false): string {
   let path = "";
   let isOpen = false;
+  let first = "";
+  const close = () => fill && isOpen ? `V${HEIGHT}H${first}Z` : "";
   values.forEach((value, index) => {
     if (value === null) {
+      path += close();
       isOpen = false;
       return;
     }
     const x = ((index / Math.max(1, values.length - 1)) * WIDTH).toFixed(1);
     const y = ((1 - value / top) * HEIGHT).toFixed(1);
+    if (!isOpen) first = x;
     path += isOpen ? `L${x} ${y}` : `M${x} ${y}h0`;
     isOpen = true;
   });
-  return path;
+  return path + close();
 }
 
 export function ceiling(value: number): number {

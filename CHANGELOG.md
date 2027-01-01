@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Refresh the hub across light and dark themes. See fleet RAM at a glance,
+  recognise machines by their illustrated symbols and colours, and filter
+  by ready workers, busy or silent machines. Press `/` to search conversations.
 - Compare machines by group, role, platform and status. Sort the list and see
   processor history, running and waiting jobs, ready workers and RAM per job.
 - Show T3 Code thread counts, temperatures, network type and the previous

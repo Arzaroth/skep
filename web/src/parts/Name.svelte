@@ -9,7 +9,7 @@
 </script>
 
 {#if isKnown}
-  <a class="who" href={machinePath(name)}><Badge {name} />{name}</a>
+  <a class={["who", `tint-${hub.looks.get(name)?.tint ?? 1}`]} href={machinePath(name)}><Badge {name} />{name}</a>
 {:else}
   <span class="who">{name}</span>
 {/if}
