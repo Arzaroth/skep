@@ -89,11 +89,13 @@ under `[storage]` in `~/.config/skep/config.toml` to change that.
 One machine serves the hub, the others report to it. It keeps 30 days of figures and
 shows them on a page that opens on what needs attention.
 
-Switch between **Grid** and **List** on Machines. Open **Details** to see
-memory use, jobs and recent activity, customise a badge or pin a favourite.
+The large comb shows how the fleet divides its RAM. In the rows below, a cell
+stands for the same amount of RAM on every machine. Use the arrow in **List**
+or **Details** in **Grid** to see memory use, jobs and recent activity,
+customise a badge or pin a favourite.
 The browser remembers your choices. Press `/` to search.
 
-![The page: each machine with its memory drawn as a honeycomb, what needs a look, the jobs and the quotas](.github/page.png)
+![Fleet capacity and five machines with their RAM, CPU history, jobs and T3 threads](.github/page.png)
 
 ```sh
 skep hub password                      # on the hub, once
