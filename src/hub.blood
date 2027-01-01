@@ -219,6 +219,13 @@ fn Hub.route(hub: Hub, ask: skep.listen.Ask, mut c: skep.listen.Connection) -> s
             }
             json(200, invitation)
         },
+        "POST /api/symbol" => {
+            if ask.header("x-skep-action") != .Some("symbol") { return refused(403, "confirm the symbol change from the page") }
+            let edit = std.json.decode<ChangeSymbol>(c.text(MOST_LOGIN)?) catch { _ => return refused(400, "cannot read the symbol choice") }
+            if !skep.device.is_symbol(edit.after) { return refused(400, "unknown machine symbol") }
+            if !skep.auth.save_symbol(hub.folder, edit.machine, edit.before, edit.after)? { return refused(409, "machine or symbol changed, refresh and try again") }
+            json(200, Done {})
+        },
         "POST /api/placement" => hub.change_placement(ask, mut c)?,
         "POST /api/sharing" => hub.change_sharing(ask, mut c)?,
         "POST /api/action" => hub.act(ask, mut c)?,
@@ -392,7 +399,10 @@ fn Hub.log_in(hub: Hub, mut c: skep.listen.Connection) -> skep.listen.Answer nee
 }
 
 @derive(std.Json)
-struct Machine { name: str, seen: Option<u64>, report: Option<skep.report.Report>, peak: Option<skep.history.Sample>, sharing: Option<Sharing>, placement_revision: u64, placement: Option<Placement>, allowed: std.Vec<str> }
+struct ChangeSymbol { machine: str, before: str, after: str }
+
+@derive(std.Json)
+struct Machine { name: str, seen: Option<u64>, report: Option<skep.report.Report>, symbol: str, peak: Option<skep.history.Sample>, sharing: Option<Sharing>, placement_revision: u64, placement: Option<Placement>, allowed: std.Vec<str> }
 
 @derive(std.Json)
 struct State { now: u64, machines: std.Vec<Machine>, attention: std.Vec<skep.attention.Alert> }
@@ -405,11 +415,13 @@ fn Hub.state(hub: Hub, now: u64) -> State needs { std.sys.Fs, std.sys.Stdio } fa
     let reporters = skep.auth.reporters(hub.folder)?
     let rules = hub.sharing()?
     let placements = skep.auth.placements(hub.folder)?
+    let symbols = skep.auth.symbols(hub.folder)?
     let machines = std.Vec.new<Machine>()
     for name in skep.auth.machines(hub.folder)? {
         let one = seen.lookup(name)
         let sharing: Option<Sharing> = if reporters.contains(name) { .None } else { .Some(rules.lookup(name) ?? unrestricted()) }
         machines.push(Machine {
+            symbol: symbols.lookup(name) ?? "",
             sharing: sharing.clone(),
             placement_revision,
             placement: if sharing is .Some(_) { .Some(placements.lookup(name) ?? Placement {}) } else { .None },

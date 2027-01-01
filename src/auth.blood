@@ -20,6 +20,7 @@ struct Secrets {
     only_report: std.Vec<str> = std.Vec.new(),
     placement_revision: u64 = 0,
     @std.Json(omit_empty) placements: std.Map<str, skep.hub.Placement> = std.Map.new(),
+    @std.Json(omit_empty) symbols: std.Map<str, str> = std.Map.new(),
     sessions: std.Map<str, u64> = std.Map.new(),
     @std.Json(omit_empty) invitations: std.Map<str, Pending> = std.Map.new(),
 }
@@ -122,6 +123,7 @@ pub fn remove_machine(folder: str, name: str) needs { std.sys.Fs, skep.enter.Lib
     let was_known = change<bool>(folder, { mut secrets =>
         let was_known = secrets.machines.contains(name)
         let _ = secrets.machines.remove(name)
+        let _ = secrets.symbols.remove(name)
         if was_known { secrets.placement_revision += 1 }
         for sender in secrets.placements.keys() {
             if sender == name || (secrets.placements.lookup(sender) is .Some(rule) && rule.workers.contains(name)) {
@@ -134,6 +136,19 @@ pub fn remove_machine(folder: str, name: str) needs { std.sys.Fs, skep.enter.Lib
         was_known
     })?
     if !was_known { fail refused("${name} is not known") }
+}
+
+pub fn symbols(folder: str) -> std.Map<str, str> needs { std.sys.Fs } fails { skep.store.BadFile } {
+    read(folder)?.symbols
+}
+
+pub fn save_symbol(folder: str, machine: str, before: str, after: str) -> bool needs { std.sys.Fs, skep.enter.LibcThreads } fails { skep.store.BadFile } {
+    change<bool>(folder, { mut secrets =>
+        if !secrets.machines.contains(machine) || (secrets.symbols.lookup(machine) ?? "") != before { return false }
+        if after == "" { let _ = secrets.symbols.remove(machine) }
+        else { secrets.symbols.insert(machine.clone(), after.clone()) }
+        true
+    })?
 }
 
 pub fn placements(folder: str) -> std.Map<str, skep.hub.Placement> needs { std.sys.Fs } fails { skep.store.BadFile } {

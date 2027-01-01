@@ -27,6 +27,7 @@ pub struct Report {
     require_ac: bool = false,
     vitals: Option<skep.vitals.Reading> = .None,
     report_ms: Option<u64> = .None,
+    device: Option<str> = .None,
     power: Option<skep.power.Reading> = .None,
     takes: Option<skep.orders.Takes> = .None,
 }

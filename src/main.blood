@@ -9,6 +9,7 @@ fn here() -> Sources needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Li
     let state = folder_of("XDG_STATE_HOME", home, ".local/state")
     Sources {
         mac: if is_mac { .Some(skep.mac.TOOLS) } else { .None },
+        virtualizer: if is_mac { .None } else { .Some("/usr/bin/systemd-detect-virt") },
         cpus: std.os.cpu_count(),
         program: std.sys.Process.self_path() ?? "skep",
         runtime: if is_mac { if state is .Some(folder) { .Some("${folder}/skep/run") } else { .None } } else if std.sys.Env.var("XDG_RUNTIME_DIR") is .Some(folder) { .Some(folder.clone()) } else { session_folder() },
