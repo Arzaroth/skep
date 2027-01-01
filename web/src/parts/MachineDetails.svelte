@@ -1,7 +1,8 @@
 <script lang="ts">
   import { size } from "../lib/comb.ts";
   import { hub } from "../lib/hub.svelte.ts";
-  import { GLYPHS, TINTS } from "../lib/look.ts";
+  import SymbolPicker from "./SymbolPicker.svelte";
+  import { TINTS } from "../lib/look.ts";
   import { machinePath } from "../lib/route.ts";
   import type { Machine } from "../lib/types.ts";
   import Vitals from "./Vitals.svelte";
@@ -41,17 +42,13 @@
           {/each}
         </datalist>
       </label>
-      <label>Symbol
-        <select value={look.glyph} onchange={(event) => hub.identify(name, { glyph: event.currentTarget.value })}>
-          {#each Object.keys(GLYPHS) as id}<option value={id}>{id}</option>{/each}
-        </select>
-      </label>
       <label>Colour
         <select value={look.tint} onchange={(event) => hub.identify(name, { tint: Number(event.currentTarget.value) })}>
           {#each colours.slice(0, TINTS) as colour, index}<option value={index + 1}>{colour}</option>{/each}
         </select>
       </label>
     </div>
+    {#key name}<SymbolPicker {machine} {look} />{/key}
   {/if}
   {#if report && !report.error}
     {#if old}<p class="error">Last report <Ago at={machine.seen} /></p>{/if}
