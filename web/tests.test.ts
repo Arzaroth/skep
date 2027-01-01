@@ -181,8 +181,19 @@ test("fleet RAM counts only current readings and separates promised, used and re
   assert.deepEqual(fleetMemory(fleet.current, 100), {
     total: 64 * GIB, used: 3 * GIB, promised: 4 * GIB, free: 2 * GIB, other: 55 * GIB,
   });
-  assert.equal(fleetMemory(fleet.current, 102).free, 8 * GIB);
+  assert.equal(fleetMemory(fleet.current, 102)?.free, 8 * GIB);
   assert.deepEqual(fleetMemory([], 100), { total: 0, used: 0, promised: 0, free: 0, other: 0 });
+});
+
+test("incomplete RAM capacity suppresses only the fleet breakdown", () => {
+  const full = machine("full", { ram_total: 8 * GIB, ram_free: 8 * GIB, ram_kept: 0 });
+  for (const ram_total of [0, GIB]) {
+    const partial = machine("partial", { ram_total, ram_free: 2 * GIB, ram_kept: 0 });
+    const fleet = summary([full, partial], 100);
+    assert.equal(fleetMemory(fleet.current, 100), null);
+    assert.equal(fleet.free, 10 * GIB);
+    assert.equal(fleet.current.length, 2);
+  }
 });
 
 test("the fleet illustration caps overlapping job readings at each machine's physical use", () => {
