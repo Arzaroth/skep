@@ -11,20 +11,22 @@
   const other = Object.keys(GLYPHS).filter(key => !Object.hasOwn(DEVICES, key));
   const title = (key: string) => DEVICES[key] ?? key[0]!.toUpperCase() + key.slice(1);
   let saving = $state(false);
-  let error = $state("");
+  let failure = $state("");
+  let saved = $state.raw<Machine>();
+  const error = $derived(failure || (hub.lost && saved === machine ? "Saved. The hub could not refresh the list." : ""));
 
   async function choose(after: string) {
     if (saving || after === choice.manual) return;
     saving = true;
-    error = "";
+    failure = "";
+    saved = undefined;
     try {
       await ask("/api/symbol", { machine: machine.name, before: choice.manual, after }, { "X-Skep-Action": "symbol" });
-      await hub.refresh();
-      if (hub.lost) error = "Saved. The hub could not refresh the list.";
+      saved = machine;
     } catch (problem) {
-      error = reason(problem);
-      await hub.refresh();
+      failure = reason(problem);
     } finally {
+      await hub.refresh();
       saving = false;
     }
   }
