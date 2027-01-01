@@ -1283,7 +1283,7 @@ td .meter {
   top: 100%;
 }
 
-.chart path {
+.chart > svg > path {
   fill: none;
   stroke: var(--tint);
   stroke-width: 2;

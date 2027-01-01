@@ -6,6 +6,7 @@
   import { hub } from "../lib/hub.svelte.ts";
   import { machinePath } from "../lib/route.ts";
   import type { State } from "../lib/types.ts";
+  import Area from "../parts/Area.svelte";
   import AddMachine from "../parts/AddMachine.svelte";
   import Ago from "../parts/Ago.svelte";
   import Badge from "../parts/Badge.svelte";
@@ -96,6 +97,7 @@
       <svg class="trend tint-{hub.looks.get(name)?.tint ?? 1}" viewBox="0 0 {WIDTH} {HEIGHT}" preserveAspectRatio="none"
         role="img" aria-label="CPU over {hub.hours} {hub.hours === 1 ? "hour" : "hours"}, peak {percent(peak)}">
         <title>CPU over {hub.hours} {hub.hours === 1 ? "hour" : "hours"}, peak {percent(peak)}</title>
+        <Area values={points} />
         <path d={trace(points)} vector-effect="non-scaling-stroke" />
       </svg>
     {/if}
@@ -348,8 +350,8 @@
   summary span { color: var(--soft); margin-left: .8rem; font-size: .93rem; }
   .sort { background: transparent; padding: .25rem 0; }
   .sort:hover, th[aria-sort] .sort { color: var(--honey-ink); text-decoration: underline; text-underline-offset: .3em; }
-  .trend { display: block; width: 5.5rem; max-width: 100%; height: 1.4rem; overflow: visible; margin: .25rem 0 .25rem auto; }
-  .trend path { stroke: var(--tint); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; fill: none; }
+  .trend { display: block; width: 7rem; max-width: 100%; height: 1.4rem; overflow: visible; margin: .25rem 0 .25rem auto; }
+  .trend > path { stroke: var(--tint); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; fill: none; }
   .old .trend { opacity: .5; }
   .sensors { column-gap: .85rem; }
   .counts { flex-wrap: wrap; }

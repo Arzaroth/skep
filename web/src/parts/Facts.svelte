@@ -11,20 +11,21 @@
 
 <dl class="facts">
   <Fact
-    name="RAM"
+    name="RAM" tint="ram"
     value="{size(report.ram_free)} free"
     share={1 - report.ram_free / report.ram_total}
     note={high("ram")}
     isLow={report.ram_free < report.ram_kept}
   />
   <Fact
-    name="Processor"
+    name="Processor" tint="processor"
     value="{percent(report.processor)} of {report.threads} threads"
     share={report.processor}
     note={high("processor")}
   />
   {#each report.cards as card}
     <Fact
+      tint="vram"
       name={card.name.replace(/^NVIDIA (GeForce )?/, "")}
       value="{size(card.free)} free of {size(card.total)}"
       share={1 - card.free / card.total}
