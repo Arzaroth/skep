@@ -1,20 +1,25 @@
 namespace skep.device
 
+fn probe(program: str, words: [str]) -> str needs { std.sys.Process } {
+    let output = skep.tools.ask(program, words, 1000000000) catch { _ => .None }
+    std.text.trim(output ?? "").clone()
+}
+
 fn mac(tools: str) -> Option<str> needs { std.sys.Process } {
-    let model = std.text.trim(skep.mac.ask(tools, ["sysctl", "-n", "hw.model"].to_vec()) ?? "")
+    let model = probe("/usr/bin/env", ["PATH=${tools}", "LC_ALL=C", "sysctl", "-n", "hw.model"])
     if model.starts_with("VirtualMac") { return .Some("vm") }
     if model.starts_with("MacBook") { return .Some("macbook") }
     if model.starts_with("Macmini") || model == "Mac14,3" || model == "Mac14,12" || model == "Mac16,10" || model == "Mac16,11" { return .Some("mini") }
     if model.starts_with("iMac") || model.starts_with("MacPro") { return .Some("tower") }
-    let power = skep.mac.ask(tools, ["pmset", "-g", "batt"].to_vec()) ?? ""
+    let power = probe("/usr/bin/env", ["PATH=${tools}", "LC_ALL=C", "pmset", "-g", "batt"])
     if power.contains("InternalBattery") { .Some("macbook") } else { .None }
 }
 
 pub fn detect(sources: skep.Sources) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
     if sources.mac is .Some(tools) { return mac(tools) }
     if sources.virtualizer is .Some(program) {
-        let answer = skep.tools.ask(program, ["--vm"], 1000000000) catch { _ => .None }
-        if answer is .Some(text) && std.text.trim(text) != "" && std.text.trim(text) != "none" { return .Some("vm") }
+        let answer = probe(program, ["--vm"])
+        if answer != "" && answer != "none" { return .Some("vm") }
     }
     let dmi = "${sources.devices}/dmi/id"
     let product = std.text.trim(std.sys.Fs.read_text("${dmi}/product_name") ?? "")
