@@ -23,5 +23,24 @@
 
 <form class="find" role="search" onsubmit={submit}>
   <Icon name="search" />
-  <input bind:this={field} aria-keyshortcuts="/" title="Search ( / )" type="search" aria-label="What was said to an agent" placeholder="Search what agents were told" bind:value={finder.text} />
+  <input bind:this={field} aria-keyshortcuts="/" title="Search ( / )" type="search" aria-label="What was said to an agent" placeholder="Search conversations" bind:value={finder.text} />
+  {#if !finder.text}<kbd>/</kbd>{/if}
 </form>
+
+<style>
+  kbd {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    right: .6rem;
+    color: var(--soft);
+    border: 1px solid var(--line);
+    border-radius: .25rem;
+    padding-inline: .33rem;
+    font: .8rem/1.35 "Red Hat Text", sans-serif;
+    pointer-events: none;
+  }
+  .find { container-type: inline-size; }
+  .find:focus-within kbd { display: none; }
+  @container (width < 15rem) { kbd { display: none; } }
+</style>

@@ -24,7 +24,7 @@
 
 <main class="login">
   <form onsubmit={enter}>
-    <h1><img src="/icon.svg" alt="" width="40" height="40" />skep</h1>
+    <h1><img src="/icon.svg" alt="" width="52" height="52" />skep</h1>
     <label for="password">Password</label>
     <input
       id="password"
@@ -34,7 +34,7 @@
       bind:value={password}
       bind:this={field}
     />
-    <button type="submit">Log in</button>
+    <button class="apply" type="submit">Log in</button>
     <p class="error" role="alert">{error || left}</p>
   </form>
 </main>

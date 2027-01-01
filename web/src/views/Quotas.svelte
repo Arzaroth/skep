@@ -111,10 +111,11 @@
 </div>
 
 <style>
-  .account { border-top: 1px solid var(--edge); padding-block: 1.3rem .9rem; }
+  .account { border: 1px solid var(--edge); border-radius: .85rem; background: var(--panel); padding: 1.15rem clamp(.9rem, 2vw, 1.65rem) .6rem; margin-bottom: 1.25rem; }
   .account header { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .85rem; color: var(--soft); }
   h2 { font-size: 1.28rem; color: var(--ink); }
-  h2::before { content: ""; display: inline-block; background: var(--tint); width: .66rem; height: .66rem; border-radius: 2px; margin-right: .55rem; }
+  .account header { border-bottom: 1px solid var(--edge); padding-bottom: .85rem; }
+  .limit + .limit { border-top: 1px solid var(--edge); }
   header small { margin-left: auto; }
   .limit { display: grid; grid-template-columns: minmax(9rem, 1fr) minmax(0, 4fr) minmax(10rem, 1fr); align-items: center; gap: clamp(1rem, 4vw, 4rem); padding-block: .8rem; }
   .amount, .reset { color: var(--soft); font-size: .95rem; }
@@ -124,7 +125,7 @@
   .reset strong { display: block; color: var(--ink); font-size: 1.38rem; margin-block: .15rem; }
   .reset span { display: block; }
   @media (width < 48rem) {
-    .limit { grid-template-columns: 1fr 1fr; gap: .3rem 2rem; }
+    .limit { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem 1rem; overflow-wrap: anywhere; }
     .graph { grid-row: 2; grid-column: 1/-1; }
     .reset { text-align: right; }
     header small { margin-left: 0; }

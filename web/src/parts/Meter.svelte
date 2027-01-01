@@ -19,7 +19,7 @@
   aria-valuemax="100"
   aria-valuenow={Math.round(within(share))}
 >
-  <rect class="track" y="3" width="100%" height="6" rx="1.5" />
-  <rect class="fill" y="3" width="{within(share)}%" height="6" rx="1.5" />
+  <rect class="track" y="3" width="100%" height="6" rx="3" />
+  <rect class="fill" y="3" width="{within(share)}%" height="6" rx="3" />
   {#if mark !== null}<rect class="mark" x="{within(mark) * 0.995}%" width="2" height="12" />{/if}
 </svg>
