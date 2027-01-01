@@ -77,6 +77,8 @@ fn device_icons(tmp: std.r#test.TempDir, sources: skep.Sources) needs { std.sys.
         script(tmp, "tools/sysctl", "echo ${model}")?
         assert skep.device.detect(mac) == .Some(device.clone())
     }
+    script(tmp, "tools/sysctl", "/bin/sleep 2; echo MacBookPro18,1")?
+    assert skep.device.detect(mac) is .None
     script(tmp, "tools/sysctl", "echo Mac15,7")?
     script(tmp, "tools/pmset", "echo InternalBattery-0")?
     assert skep.device.detect(mac) == .Some("macbook")
