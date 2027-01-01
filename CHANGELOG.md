@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.0 - 2027-01-01
+
 - Show the detected device on machine badges. Pick a shared illustration or
   emblem in machine details, or choose **Automatic** to follow the hardware.
 
