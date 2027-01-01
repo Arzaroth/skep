@@ -39,7 +39,11 @@ pub fn a_machine_is_linked_once_the_hub_took_its_report(tmp: std.r#test.TempDir)
     assert !std.sys.Fs.exists("${tmp.path()}/state/skep/link.json")?
     std.sys.Fs.remove("${tmp.path()}/bin/curl.code")?
     assert skep_says(sources, "join http://hub:7077") == "linked to http://hub:7077, `skep agent` keeps reporting"
+    write(tmp, "devices/dmi/id/chassis_type", "23")?
+    write(tmp, "devices/dmi/id/product_name", "private model")?
     let _ = linked(tmp)?
+    let payload = sent(tmp)
+    assert payload.contains("\\\"device\\\":\\\"rack\\\"") && !payload.contains("private model")
     let link = "${tmp.path()}/state/skep/link.json"
     assert (std.sys.Fs.read_text(link) ?? "") == "{\"url\":\"http://hub:7077\",\"token\":\"secret-word\"}"
     assert std.sys.Fs.stat(link)?.mode & 511 == 384
@@ -49,6 +53,33 @@ pub fn a_machine_is_linked_once_the_hub_took_its_report(tmp: std.r#test.TempDir)
     assert skep_says(homeless, "drift").contains("XDG_STATE_HOME: ") && skep_says(homeless, "join http://hub:7077").contains("XDG_STATE_HOME: ")
     write(tmp, "file", "")?
     assert skep_says(skep.Sources { state: .Some("${tmp.path()}/file"), ..sources.clone() }, "join http://hub:7077").contains("/file")
+}
+
+fn device_icons(tmp: std.r#test.TempDir, sources: skep.Sources) needs { std.sys.Host } fails { std.sys.IoError } {
+    assert skep.device.detect(sources) is .None
+    for (code, device) in [("3", "tower"), ("10", "laptop"), ("23", "rack"), ("35", "mini")] {
+        write(tmp, "devices/dmi/id/chassis_type", "${code}\n")?
+        assert skep.device.detect(sources) == .Some(device.clone())
+    }
+    let virtualized = skep.Sources { virtualizer: .Some("${tmp.path()}/bin/detect"), ..sources.clone() }
+    script(tmp, "bin/detect", "echo kvm")?
+    assert skep.device.detect(virtualized) == .Some("vm")
+    script(tmp, "bin/detect", "exit 1")?
+    assert skep.device.detect(virtualized) == .Some("mini")
+    write(tmp, "devices/dmi/id/product_name", "KVM Virtual Machine")?
+    assert skep.device.detect(sources) == .Some("vm")
+    write(tmp, "devices/dmi/id/product_name", "")?
+    write(tmp, "proc/device-tree/model", "Raspberry Pi 5")?
+    assert skep.device.detect(sources) == .Some("pi")
+    let mac = skep.Sources { mac: .Some("${tmp.path()}/tools"), ..sources.clone() }
+    assert skep.device.detect(mac) is .None
+    for (model, device) in [("MacBookPro18,1", "macbook"), ("Mac16,11", "mini"), ("VirtualMac2,1", "vm"), ("iMac20,1", "tower")] {
+        script(tmp, "tools/sysctl", "echo ${model}")?
+        assert skep.device.detect(mac) == .Some(device.clone())
+    }
+    script(tmp, "tools/sysctl", "echo Mac15,7")?
+    script(tmp, "tools/pmset", "echo InternalBattery-0")?
+    assert skep.device.detect(mac) == .Some("macbook")
 }
 
 fn vitals(tmp: std.r#test.TempDir, sources: skep.Sources) needs { std.sys.Host, skep.sql.Sqlite } fails { std.sys.IoError, skep.sql.Failed } {
@@ -104,6 +135,7 @@ fn vitals(tmp: std.r#test.TempDir, sources: skep.Sources) needs { std.sys.Host, 
 }
 
 pub fn a_report_holds_the_whole_machine(tmp: std.r#test.TempDir) needs { skep.sql.Sqlite, std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, skep.agent.Unlinked, skep.store.BadFile, skep.sql.Failed } {
+    device_icons(tmp, host(tmp)?)?
     vitals(tmp, host(tmp)?)?
     let sources = host(tmp)?
     script(tmp, "bin/remuda", "echo '{\"credentials\":[{\"provider\":\"claude\",\"name\":\"work\",\"email\":\"me@example.com\"}]}'")?
