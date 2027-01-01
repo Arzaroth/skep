@@ -5,6 +5,7 @@ pub struct Sources {
     /// Where the tools of a Mac are, only on a Mac.
     mac: Option<str> = .None,
     cpus: u64 = 1,
+    virtualizer: Option<str> = .None,
     devices: str = "/sys/class",
     supplies: str = "/sys/class/power_supply",
     meminfo: str = "/proc/meminfo",

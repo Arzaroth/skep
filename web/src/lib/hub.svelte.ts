@@ -1,7 +1,7 @@
 import { ask, reason, Refused, setBaseline } from "./api.ts";
 import { cellSize } from "./comb.ts";
 import { readable } from "./fleet.ts";
-import { looks, updateIdentity, type Identity } from "./look.ts";
+import { deviceSymbol, looks, updateIdentity, type Identity } from "./look.ts";
 import type { History, Setups, State, Usage } from "./types.ts";
 
 const REFRESH = 5000;
@@ -24,6 +24,10 @@ class Hub {
   usageLost = $state<string | null>(null);
   looks = $state.raw(new Map<string, Identity>());
 
+  symbols = $derived(new Map(this.state?.machines.map(machine => [
+    machine.name, deviceSymbol(machine, this.looks.get(machine.name)?.glyph ?? "tower"),
+  ])));
+
   identify(name: string, change: Partial<Identity>) {
     const before = this.looks.get(name);
     if (!before) return;
@@ -42,6 +46,7 @@ class Hub {
   savingBaseline = $state(false);
   #usageAt = 0;
   #session = 0;
+  #reading = 0;
 
   start() {
     setInterval(() => this.#tick(), 1000);
@@ -56,9 +61,10 @@ class Hub {
   async refresh() {
     clearTimeout(this.#timer);
     const session = this.#session;
+    const reading = ++this.#reading;
     try {
       const state = await ask<State>("/api/state");
-      if (session !== this.#session) return;
+      if (session !== this.#session || reading !== this.#reading) return;
       this.#ahead = state.now - Date.now() / 1000;
       this.#tick();
       this.looks = looks(state.machines.map(({ name }) => name), this.looks);
@@ -68,7 +74,7 @@ class Hub {
       this.stillIn = false;
       this.#loadSetups();
     } catch (problem) {
-      if (session !== this.#session) return;
+      if (session !== this.#session || reading !== this.#reading) return;
       if (problem instanceof Refused && problem.status === 401) {
         this.#forget();
         return;

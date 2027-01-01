@@ -13,7 +13,7 @@ import { askedCells, cellSize, hexagon, KEY, parts, places, share, short, size, 
 import { compareMachines, fleetMemory, summary, type Column } from "./src/lib/comparison.ts";
 import * as fleet from "./src/lib/fleet.ts";
 import { courseOf, forecast, sampled } from "./src/lib/limits.ts";
-import { GLYPHS, looks, TINTS } from "./src/lib/look.ts";
+import { DEVICES, GLYPHS, deviceSymbol, looks, TINTS } from "./src/lib/look.ts";
 import { machinePath, pagePath, PAGES, read, sectionOf, SECTIONS, type Page } from "./src/lib/route.ts";
 import { problems, quotas, readings } from "./src/lib/tools.ts";
 import * as usage from "./src/lib/usage.ts";
@@ -549,6 +549,43 @@ async function open() {
 }
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+test("hostname fallback chooses specific device names ahead of shorter matches", () => {
+  const local = looks(["blue-macbook", "home-nas", "workstation-01", "vps-02"]);
+  assert.deepEqual([...local.values()].map(item => item.glyph), ["macbook", "nas", "vm", "workstation"]);
+});
+
+test("hub symbols override hardware and unknown readings keep the browser fallback", () => {
+  const local = "sun";
+  const choose = (symbol: string, device: string) => deviceSymbol({ symbol, report: { device } } as never, local);
+  for (const key of Object.keys(DEVICES)) {
+    assert.ok(Object.hasOwn(GLYPHS, key));
+    assert.deepEqual(choose("", key), { detected: key, manual: "", glyph: key });
+  }
+  for (const key of Object.keys(GLYPHS)) assert.equal(choose(key, "laptop").glyph, key);
+  assert.deepEqual(choose("nas", "vm"), { detected: "vm", manual: "nas", glyph: "nas" });
+  assert.equal(choose("constructor", "rack").glyph, "rack");
+  assert.equal(choose("", "toString").glyph, local);
+  assert.equal(choose("", "moon").glyph, local);
+  assert.equal(deviceSymbol(machine("old"), local).glyph, local);
+  assert.equal(deviceSymbol(machine("new", null), local).glyph, local);
+});
+
+test("a poll that began before a symbol change cannot undo the refreshed choice", async () => {
+  const { hub, next } = await open();
+  const earlier = hub.refresh();
+  const answer = next("/api/state");
+  const latest = hub.refresh();
+  next("/api/state")(200, { ...NOW, machines: [{ name: "tower", symbol: "nas", report: null }] });
+  await latest;
+  next("/api/setups")(200, {});
+  answer(200, NOW);
+  await earlier;
+  assert.equal(hub.symbols.get("tower")?.glyph, "nas");
+  const leaving = hub.logOut();
+  next("/api/logout")(200, {});
+  await leaving;
+});
 
 test("an answer that comes after a log out is not shown", async () => {
   const { hub, next } = await open();

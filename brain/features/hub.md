@@ -89,10 +89,23 @@ is unavailable. The comparison and queue stay visible.
 The rows below use a common number of bytes per cell.
 
 Open the arrow in **List** or **Details** in **Grid** to inspect other memory
-use, jobs, reservations and recent activity. Choose a symbol and colour there or mark a machine as a favourite
-to place it first. These choices stay in this browser when storage is available.
-Editing a symbol or colour preserves other preferences saved by another tab.
-Saved choices survive logout and are shared by users of that browser profile.
+use, jobs, reservations and recent activity. Open **Symbol** to choose an
+[illustration or emblem](../decisions/DEC-20270101-87beba-device-icons.md)
+for this machine across browsers. **Automatic** clears the hub choice.
+The agent checks hardware once at startup and includes only the device
+category in each report. If detection fails or an older agent has no category,
+the browser uses its saved symbol or assigns one based on the machine name.
+Earlier local symbols are never uploaded.
+
+VM / VPS covers virtual machines regardless of who hosts them. Choose NAS
+or GPU workstation yourself when you want to show how a machine is used.
+The signed-in owner changes the symbol with `POST /api/symbol` and
+`X-Skep-Action: symbol`. The hub rejects stale edits and forgets the choice
+when the machine is removed. A new report cannot overwrite the choice.
+
+Choose a colour or mark a machine as a favourite to place it first. These
+preferences, roles and groups stay in this browser. Saved choices survive
+logout and are shared by users of that browser profile.
 If storage is full, the page keeps edits in memory until a later edit saves them or you leave.
 
 On phones the bottom bar opens Overview, Machines, Jobs and More.
@@ -387,6 +400,7 @@ after 30 days.
 
 ## Sources
 
+- [Device detection](../../src/device.blood) and the [symbol picker](../../web/src/parts/SymbolPicker.svelte)
 - [Machine readings](../../src/vitals.blood), [report tests](../../src/agent_checks.blood),
   [comparison](../../web/src/lib/comparison.ts) and [machine list](../../web/src/views/Machines.svelte)
 

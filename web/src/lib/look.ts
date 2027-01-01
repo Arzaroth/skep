@@ -1,3 +1,5 @@
+import type { Machine } from "./types.ts";
+
 interface Glyph {
   words: string[];
   path: string;
@@ -6,7 +8,7 @@ interface Glyph {
 export const TINTS = 8;
 
 export const GLYPHS: Record<string, Glyph> = {
-  rack: { words: ["rack", "nas", "server"], path: "M3 4h18v6H3zM3 14h18v6H3zM6 7h1m-1 10h1M13 7h5m-5 10h5" },
+  rack: { words: ["rack", "server"], path: "M3 4h18v6H3zM3 14h18v6H3zM6 7h1m-1 10h1M13 7h5m-5 10h5" },
   chip: { words: ["gpu", "cuda", "spark"], path: "M5 5h14v14H5zM9 9h6v6H9zM8 2v3m8-3v3M8 19v3m8-3v3M2 8h3m-3 8h3M19 8h3m-3 8h3" },
   mini: { words: ["mini", "studio", "nuc"], path: "M2 7q0-2 2-2h16q2 0 2 2v10H2zM5 17v2h14v-2M6 13h3m8 0h.1" },
   sun: { words: ["sun", "day"], path: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" },
@@ -20,8 +22,25 @@ export const GLYPHS: Record<string, Glyph> = {
   flame: { words: ["fire", "flame", "forge", "hot"], path: "M12 3c1 4 5.5 5.5 5.5 11a5.5 5.5 0 0 1-11 0c0-2.5 1.3-3.8 2.5-5 .3 1.8 1 2.6 2 3 .6-3-.5-6 1-9z" },
   anchor: { words: ["port", "ship", "dock", "anchor"], path: "M12 8v13M12 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM8 11h8M4 14c0 4 3.6 7 8 7s8-3 8-7" },
   leaf: { words: ["leaf", "garden", "green"], path: "M5 19C4 9 10 4 20 4c0 10-5 16-15 15zM5 19c3-5 6-8 10-10" },
+  vm: { words: ["vps", "virtual"], path: "M6 17a4 4 0 0 1-1-8 7 7 0 0 1 13 0 4 4 0 0 1 0 8M9 15l3-2 3 2v4l-3 2-3-2z" },
+  nas: { words: ["nas", "storage"], path: "M3 4h18v16H3zM9 4v16m6-16v16M6 8v1m6-1v1m6-1v1" },
+  pi: { words: ["raspberry"], path: "M2 5h19v14H2zM6 9h6v6H6zM17 8h5v3h-5zM17 14h5v2h-5z" },
+  macbook: { words: ["macbook"], path: "M4 5h16v12H4zM2 19h20M11 5v1h2V5" },
+  workstation: { words: ["workstation"], path: "M3 5h18v13H3zM7 18v2h5v-2M11 11.5a3 3 0 1 1-6 0 3 3 0 1 1 6 0m8 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0" },
   tower: { words: ["tower", "box", "server", "node", "desk"], path: "M6 3h12v18H6zM9.5 7h5M9.5 11h5M12 17h.01" },
 };
+
+export const DEVICES: Record<string, string> = {
+  tower: "Desktop", laptop: "Laptop", rack: "Rack server", mini: "Mini PC",
+  vm: "VM / VPS", nas: "NAS", pi: "Raspberry Pi", macbook: "MacBook", workstation: "GPU workstation",
+};
+
+export function deviceSymbol(machine: Machine, fallback: string) {
+  const device = machine.report?.device;
+  const detected = device && Object.hasOwn(DEVICES, device) ? device : null;
+  const manual = machine.symbol && Object.hasOwn(GLYPHS, machine.symbol) ? machine.symbol : "";
+  return { detected, manual, glyph: manual || detected || fallback };
+}
 
 export interface Look {
   tint: number;
@@ -104,7 +123,10 @@ export function looks(names: string[], previous = new Map<string, Identity>()): 
   const own = new Map<string, string>();
   for (const name of sorted) {
     if (result.has(name)) continue;
-    const glyph = glyphs.find((id) => !taken.has(id) && GLYPHS[id]!.words.some((word) => name.toLowerCase().includes(word)));
+    const lower = name.toLowerCase();
+    const glyph = glyphs.filter(id => !taken.has(id))
+      .flatMap(id => GLYPHS[id]!.words.filter(word => lower.includes(word)).map(word => ({ id, word })))
+      .sort((a, b) => b.word.length - a.word.length)[0]?.id;
     if (glyph) {
       own.set(name, glyph);
       taken.add(glyph);

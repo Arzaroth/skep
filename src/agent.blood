@@ -30,12 +30,13 @@ pub fn link(sources: skep.Sources) -> Link needs { std.sys.Fs } fails { Unlinked
 }
 
 pub fn send(sources: skep.Sources, link: Link, tools: std.Map<str, skep.readings.Tool>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks, skep.sql.Sqlite } fails { Unlinked } {
-    let _ = post(sources, link, tools, .None)?
+    let _ = post(sources, link, tools, .None, skep.device.detect(sources))?
 }
 
-fn post(sources: skep.Sources, link: Link, tools: std.Map<str, skep.readings.Tool>, previous: Option<u64>) -> u64 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks, skep.sql.Sqlite } fails { Unlinked } {
+fn post(sources: skep.Sources, link: Link, tools: std.Map<str, skep.readings.Tool>, previous: Option<u64>, device: Option<str>) -> u64 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, skep.machine.Disks, skep.sql.Sqlite } fails { Unlinked } {
     let report = skep.report.report(sources, tools)
     report.report_ms = previous
+    report.device = device.clone()
     let text = std.json.encode(report)
     let start = std.sys.Clock.now()
     let _ = call(sources, link, "/api/report", .Text { text }) catch { error => fail Unlinked { why: error.text() } }
@@ -117,6 +118,7 @@ pub fn keep_reporting(sources: skep.Sources) needs { std.sys.Fs, std.sys.Process
 
 fn keep_sending(sources: skep.Sources, link: Link, shared: std.sync.Mutex<Shared>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, skep.machine.Disks, skep.sql.Sqlite } {
     let told: Option<str> = .None
+    let device = skep.device.detect(sources)
     let previous: Option<u64> = .None
     let turn = 0u64
     let tools = std.Map.new<str, skep.readings.Tool>()
@@ -125,7 +127,7 @@ fn keep_sending(sources: skep.Sources, link: Link, shared: std.sync.Mutex<Shared
         let is_reading = turn % REPORTS_PER_READING == 0
         if is_reading { tools = skep.readings.all(sources, mut downloaded) }
         let line = try {
-            previous = .Some(post(sources, link, tools, previous)?)
+            previous = .Some(post(sources, link, tools, previous, device)?)
             shared.with({ mut now =>
                 if is_reading { now.is_wanted = true }
                 now.error.clone() ?? "reporting to the hub"

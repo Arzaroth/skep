@@ -92,8 +92,9 @@ shows them on a page that opens on what needs attention.
 The large comb shows how the fleet divides its RAM. In the rows below, a cell
 stands for the same amount of RAM on every machine. Use the arrow in **List**
 or **Details** in **Grid** to see memory use, jobs and recent activity,
-customise a badge or pin a favourite.
-The browser remembers your choices. Press `/` to search.
+customise a badge or pin a favourite. Open **Symbol** to choose an illustration
+for all browsers or use **Automatic** to follow the detected hardware.
+Colours and favourites stay in this browser. Press `/` to search.
 
 ![Fleet capacity and five machines with their RAM, CPU history, jobs and T3 threads](.github/page.png)
 
