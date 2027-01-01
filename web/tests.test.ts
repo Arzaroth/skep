@@ -10,7 +10,7 @@ import { compileModule } from "svelte/compiler";
 import { handoff, rows } from "./src/lib/agents.ts";
 import { ceiling, ends, highest, trace } from "./src/lib/chart.ts";
 import { askedCells, cellSize, hexagon, KEY, parts, places, share, short, size, span } from "./src/lib/comb.ts";
-import { compareMachines, summary, type Column } from "./src/lib/comparison.ts";
+import { compareMachines, fleetMemory, summary, type Column } from "./src/lib/comparison.ts";
 import * as fleet from "./src/lib/fleet.ts";
 import { courseOf, forecast, sampled } from "./src/lib/limits.ts";
 import { GLYPHS, looks, TINTS } from "./src/lib/look.ts";
@@ -101,6 +101,13 @@ test("a job is drawn as the RAM it asked for", () => {
   assert.deepEqual(askedCells(48 * GIB, 960 * GIB, GIB), { used: 5, all: 96 });
 });
 
+test("shading a trend closes each run of samples independently", () => {
+  assert.equal(trace([null, null], 1, true), "");
+  assert.equal(trace([0.5, 1, null, null, 0.75, 0], 1, true),
+    "M0.0 60.0h0L120.0 0.0V120H0.0ZM480.0 30.0h0L600.0 120.0V120H480.0Z");
+  assert.equal(trace([null, 5, null], 10, true), "M300.0 60.0h0V120H300.0Z");
+});
+
 test("a gap in the history stays a gap", () => {
   assert.equal(trace([0.5, 1, null, 0.75, null]), "M0.0 60.0h0L150.0 0.0M450.0 30.0h0");
   assert.equal(trace([5], 10), "M0.0 60.0h0");
@@ -162,6 +169,29 @@ test("fleet totals count readable machines and cap the largest ready worker by i
   assert.deepEqual(totals, { free: 29 * GIB, threads: 40, ready: 1, largest: 3 * GIB, running: 1, waiting: 1 });
   assert.equal(summary([machine("worker", { takes: { ...takes, ram: null } })], 100).largest, 6 * GIB);
   assert.equal(summary([machine("worker", { takes, require_ac: true })], 100).ready, 0);
+});
+
+test("fleet RAM counts only current readings and separates promised, used and reserved bytes", () => {
+  const machines = [
+    machine("active", { jobs: [{ state: "running", ram: 7 * GIB, ram_used: 3 * GIB }, { state: "waiting", ram: GIB }] }),
+    machine("booked", { reserved: { whole: true, until: 102 } }),
+    machine("old", {}, 30), machine("failed", { error: "unreadable" }), machine("new", null),
+  ];
+  const fleet = summary(machines, 100);
+  assert.deepEqual(fleetMemory(fleet.current, 100), {
+    total: 64 * GIB, used: 3 * GIB, promised: 4 * GIB, free: 2 * GIB, other: 55 * GIB,
+  });
+  assert.equal(fleetMemory(fleet.current, 102).free, 8 * GIB);
+  assert.deepEqual(fleetMemory([], 100), { total: 0, used: 0, promised: 0, free: 0, other: 0 });
+});
+
+test("the fleet illustration caps overlapping job readings at each machine's physical use", () => {
+  const { current } = summary([machine("worker", {
+    jobs: [{ state: "running", ram: 48 * GIB, ram_used: 36 * GIB }],
+  }), machine("second")], 100);
+  assert.deepEqual(fleetMemory(current, 100), {
+    total: 64 * GIB, used: 24 * GIB, promised: 6 * GIB, free: 6 * GIB, other: 28 * GIB,
+  });
 });
 
 test("comparison filters combine across identity, status and platform and preserve the original order", () => {
