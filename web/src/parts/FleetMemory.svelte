@@ -17,10 +17,13 @@
   let { fleet, now }: { fleet: ReturnType<typeof summary>; now: number } = $props();
   const id = $props.id();
   const memory = $derived(fleetMemory(fleet.current, now));
+  let expanded = $state(false);
   const amount = $derived(size(fleet.free).split(" "));
-  const description = $derived(`Fleet RAM by share. Jobs use ${size(memory.used)}, promised ${size(memory.promised)}, other use and reserves ${size(memory.other)}, free for jobs ${size(memory.free)}.`);
+  const description = $derived(memory ? `Fleet RAM by share. Jobs use ${size(memory.used)}, promised ${size(memory.promised)}, other use and reserves ${size(memory.other)}, free for jobs ${size(memory.free)}.` : "");
   const cells = $derived.by(() => {
-    const counts = share(kinds.map(kind => ({ bytes: memory[kind] })), spots.length);
+    const values = memory;
+    if (!values?.total) return [];
+    const counts = share(kinds.map(kind => ({ bytes: values[kind] })), spots.length);
     const colors = kinds.flatMap((kind, index) => Array(counts[index]).fill(kind));
     return spots.map(({ x, y, distance }, index) => {
       const kind = colors[index];
@@ -33,7 +36,10 @@
 <section aria-label="Fleet capacity">
   <div>
     <h2>Free for jobs</h2>
-    <p class="capacity"><strong>{amount[0]} <span>{amount[1]}</span></strong> of {size(memory.total)}</p>
+    <p class="capacity">
+      <strong>{amount[0]} <span>{amount[1]}</span></strong>
+      {#if memory}of {size(memory.total)}{:else}<span class="error">RAM breakdown unavailable</span>{/if}
+    </p>
     <ul>
       <li><Icon name="machines" /><b>{fleet.ready}</b> {fleet.ready === 1 ? "worker" : "workers"} ready</li>
       <li><Icon name="play" /><b>{fleet.running}</b> running</li>
@@ -41,7 +47,7 @@
     </ul>
     <p>{fleet.threads} CPU threads{#if fleet.ready} · Largest job by RAM {size(fleet.largest)}{/if}</p>
   </div>
-  {#if memory.total > 0}
+  {#if memory?.total}
     <figure>
       <svg viewBox="0 0 304 170" role="img" aria-label={description}>
         <title>{description}</title>
@@ -62,10 +68,21 @@
           {/each}
         </g>
       </svg>
-      <figcaption>Fleet RAM by share</figcaption>
+      <figcaption>
+        <button aria-expanded={expanded} onclick={() => expanded = !expanded}>Fleet RAM by share</button>
+      </figcaption>
     </figure>
   {/if}
 </section>
+
+{#if expanded && memory?.total}
+  <dl aria-label="Fleet RAM by share">
+    <div><dt>Used by jobs</dt><dd>{size(memory.used)}</dd></div>
+    <div><dt>Promised to jobs</dt><dd>{size(memory.promised)}</dd></div>
+    <div><dt>Other use and reserves</dt><dd>{size(memory.other)}</dd></div>
+    <div><dt>Free for jobs</dt><dd>{size(memory.free)}</dd></div>
+  </dl>
+{/if}
 
 <style>
   section { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-block: 0 1rem; color: var(--soft); }
@@ -82,6 +99,11 @@
   li:nth-child(2) :global(.icon) { color: var(--honey-ink); }
   figure { margin: 0; width: min(41%, 22rem); flex: none; position: relative; }
   figcaption { position: absolute; right: 5%; bottom: .1rem; font-size: .79rem; }
+  button { background: transparent; padding: .2rem 0; text-decoration: underline dotted; text-underline-offset: .25em; }
+  button:is(:hover, [aria-expanded=true]) { color: var(--ink); }
+  dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .6rem; padding: .85rem 1rem; margin-bottom: 1rem; border-radius: var(--round); background: var(--panel); }
+  dt { color: var(--soft); font-size: .9rem; }
+  dd { font-weight: 600; }
   svg { display: block; width: 100%; filter: drop-shadow(0 6px 6px #0001); }
   .used { color: var(--honey); --rim: color-mix(in srgb, white 50%, currentColor); --shine: 1; filter: drop-shadow(0 0 7px color-mix(in srgb, currentColor 56%, transparent)); }
   .promised { color: var(--glint); --rim: var(--honey); --shine: .25; }
@@ -94,7 +116,7 @@
     section { position: relative; margin-top: 1rem; }
     figcaption { position: static; text-align: center; font-size: .74rem; }
     figure { position: absolute; top: -.5rem; right: 0; width: min(37%, 9rem); }
-    .capacity { display: block; width: 63%; font-size: .9rem; }
+    .capacity { display: block; min-height: min(22vw, 6rem); width: 63%; font-size: .9rem; }
     strong { display: block; font-size: clamp(2.2rem, 10vw, 3rem); }
     ul { column-gap: .9rem; }
   }

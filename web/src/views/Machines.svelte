@@ -379,7 +379,6 @@
     .machines .main .who { min-width: 0; }
     .intro :global(.picks) { flex-wrap: wrap; }
     .machines thead { display: none; }
-    .machines td.main { padding-right: 2rem; }
     .machines tr:not(.expanded) { position: relative; }
     .action { position: absolute; top: 1.4rem; right: 0; width: auto; }
     .view-mode > :global(.choice) { gap: .1rem; }
@@ -388,6 +387,7 @@
     .finder select { flex: 1 1 40%; }
     .machines tr:not(.expanded) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .machines :is(th, td):not(:last-child) { padding-right: 0; }
+    .machines td.main { padding-right: 2.4rem; }
     .trend { margin-left: 0; }
     .machines td { padding-block: 0; }
   }

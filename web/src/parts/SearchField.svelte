@@ -23,7 +23,7 @@
 
 <form class="find" role="search" onsubmit={submit}>
   <Icon name="search" />
-  <input bind:this={field} aria-keyshortcuts="/" title="Search ( / )" type="search" aria-label="What was said to an agent" placeholder="Search conversations" bind:value={finder.text} />
+  <input bind:this={field} aria-keyshortcuts="/" title="Search ( / )" type="search" aria-label="Search conversations" placeholder="Search conversations" bind:value={finder.text} />
   {#if !finder.text}<kbd>/</kbd>{/if}
 </form>
 

@@ -685,6 +685,12 @@ main {
   white-space: nowrap;
 }
 
+.queue .who {
+  max-width: min(100%, 15rem);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .dot {
   color: var(--soft);
   white-space: nowrap;
@@ -1528,16 +1534,17 @@ td.drift {
   position: relative;
 }
 
+.events li:not(:first-child)::before,
 .events li:not(:last-child)::after {
   content: "";
   position: absolute;
   left: 4.55rem;
-  top: calc(50% + .95rem);
-  bottom: calc(-50% + .95rem);
   width: 1px;
   background: var(--edge);
 }
 
+.events li::before { top: 0; bottom: calc(50% + .95rem); }
+.events li::after { top: calc(50% + .95rem); bottom: 0; }
 .events .icon { color: var(--processor); }
 .events time { font-size: .88rem; }
 .events :is(time, p span) {
@@ -1921,7 +1928,7 @@ td.drift {
     content: attr(data-label);
   }
 
-  .events li::after { display: none; }
+  .events li::before, .events li::after { display: none; }
   .events li {
     grid-template-columns: 2.7rem 1.15rem minmax(0, 1fr);
     align-items: start;
