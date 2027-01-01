@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.10.0 - 2027-01-01
+
 - Refresh the hub across light and dark themes. See fleet RAM at a glance,
   recognise machines by their illustrated symbols and colours, and filter
   by ready workers, busy or silent machines. Press `/` to search conversations.
