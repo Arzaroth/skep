@@ -83,6 +83,9 @@ The large comb divides that physical RAM into 64 proportional cells. Honey
 shows what jobs use, outlined honey shows outstanding promises, and the
 remaining cells show other use and reserves, or free space. If job readings
 overlap, the illustration caps them at each machine’s physical use.
+Select **Fleet RAM by share** to read the four amounts. If a machine lacks a
+usable total or reports more free RAM than its total, the breakdown says it
+is unavailable. The comparison and queue stay visible.
 The rows below use a common number of bytes per cell.
 
 Open the arrow in **List** or **Details** in **Grid** to inspect other memory

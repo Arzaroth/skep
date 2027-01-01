@@ -10,7 +10,7 @@
 
 **What** The hub uses a graphite or pale ground, honey for jobs and selected controls, and a consistent tint and symbol for each machine. Use one prominent reading or a compact strip of related figures above detailed tables. Keep names and status words alongside illustrations and colour.
 
-The fleet illustration shows the share of physical RAM across current readable machines. Its 64 cells show use by jobs, outstanding promises, other use including reserves, and free capacity. Cap reported job use at physical use on that machine for this illustration. The comparable machine and job rows retain the common byte scale in DEC-20261226-1bd279. Missing history leaves a gap in both line and fill.
+The fleet illustration shows the share of physical RAM across current readable machines. Its 64 cells show use by jobs, outstanding promises, other use including reserves, and free capacity. Cap reported job use at physical use on that machine for this illustration. Expose amounts by touch and keyboard. Omit the illustration when reported totals cannot describe a physical share. The comparable machine and job rows retain the common byte scale in DEC-20261226-1bd279. Missing history leaves a gap in both line and fill.
 
 **Why** The full set of filters competed with the values people check first. A summary with a stable size keeps those readings visible as machines join or go silent. The list still needs a common scale to compare their actual sizes.
 
